@@ -180,3 +180,51 @@ TEST(TheTriggerHeldBeforeTheModifiersDoesNotOpen) {
     CHECK(!repeat.swallow && repeat.event == Event::None);
     CHECK(!t.IsOpen());
 }
+
+// Win+L locks the machine, and Win's release happens on the lock screen where the hook never sees
+// it. The hook checks the modifiers with the system before judging the trigger, so Shift+Z on its
+// own (or Z on its own, if Shift was lost the same way) must not open a Win+Shift+Z wheel.
+TEST(AMissedModifierReleaseDoesNotOpenTheChordWithoutIt) {
+    ChordTracker t(WinShiftZ());
+    t.OnKey(VK_LWIN, true);
+    t.OnKey(VK_LSHIFT, true);
+    CHECK(!t.OnKey('L', true).swallow);  // locks; neither release is ever reported
+    t.OnKey('L', false);
+    // Back at the desktop: Z alone. The system says no modifier is down.
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, false);
+    const Verdict z = t.OnKey('Z', true);
+    CHECK(!z.swallow && z.event == Event::None);
+    t.OnKey('Z', false);
+    // Shift+Z.
+    t.OnKey(VK_LSHIFT, true);
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, true);
+    const Verdict shiftZ = t.OnKey('Z', true);
+    CHECK(!shiftZ.swallow && shiftZ.event == Event::None);
+    t.OnKey('Z', false);
+    t.OnKey(VK_LSHIFT, false);
+    // The real chord still works.
+    Summon(t);
+}
+
+// The opposite: Win went down while an elevated window was in front, so the hook missed the press.
+// The system knows it is held, and the chord opens; letting go of Win then commits as usual.
+TEST(AMissedModifierPressStillOpensTheChord) {
+    ChordTracker t(WinShiftZ());
+    t.OnKey(VK_LSHIFT, true);
+    t.SyncModifier(VK_LWIN, true);
+    t.SyncModifier(VK_LSHIFT, true);
+    const Verdict z = t.OnKey('Z', true);
+    CHECK(z.swallow && z.event == Event::Open);
+    const Verdict winUp = t.OnKey(VK_LWIN, false);
+    CHECK(!winUp.swallow && winUp.event == Event::Commit);
+}
+
+TEST(SyncingIgnoresKeysThatAreNotModifiers) {
+    ChordTracker t(WinShiftZ());
+    t.SyncModifier('Z', true);  // would otherwise make the next press look like a repeat
+    t.SyncModifier(VK_LWIN, true);
+    t.SyncModifier(VK_LSHIFT, true);
+    CHECK(t.OnKey('Z', true).event == Event::Open);
+}

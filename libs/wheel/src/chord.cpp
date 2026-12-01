@@ -110,6 +110,14 @@ void ChordTracker::Disown(uint32_t vk) {
         if (k == vk) k = 0;
 }
 
+void ChordTracker::SyncModifier(uint32_t vk, bool down) {
+    const int bit = ModifierBit(vk);
+    if (bit < 0) return;
+    held_[vk] = down;
+    if (down) modDown_ |= static_cast<uint8_t>(1u << bit);
+    else modDown_ &= static_cast<uint8_t>(~(1u << bit));
+}
+
 void ChordTracker::Close() {
     open_ = false;
     for (bool& s : steer_) s = false;

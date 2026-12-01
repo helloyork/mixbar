@@ -31,6 +31,15 @@ LRESULT CALLBACK KeyboardHook::Proc(int code, WPARAM wp, LPARAM lp) {
         const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         if (k->dwExtraInfo != kInjectTag) {
             const bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
+            if (down && k->vkCode == g_active->tracker_.chord().vk) {
+                // Whether this press opens the wheel depends on the modifiers, so ask the system
+                // rather than trust our own count, which misses releases (see SyncModifier). The
+                // asynchronous state is updated after the hook runs, but only for the key being
+                // reported; the modifiers pressed before it are already current.
+                static constexpr int kModifiers[] = {VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU,
+                                                     VK_LSHIFT,   VK_RSHIFT,   VK_LWIN,  VK_RWIN};
+                for (int m : kModifiers) g_active->tracker_.SyncModifier(m, GetAsyncKeyState(m) < 0);
+            }
             const Verdict v = g_active->tracker_.OnKey(k->vkCode, down);
             if (v.event != Event::None) g_active->Dispatch(v);
             if (v.swallow) return 1;

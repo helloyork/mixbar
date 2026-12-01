@@ -52,6 +52,15 @@ public:
     // VK_RSHIFT, ...). `down` is true for key-down and auto-repeat.
     Verdict OnKey(uint32_t vk, bool down);
 
+    // Corrects what the tracker believes about one modifier key (VK_LSHIFT, VK_RWIN, ...; other
+    // keys are ignored). Its belief comes from the events it is shown, and some releases never
+    // reach a low-level hook: the one after Win+L happens on the lock screen, and one made while
+    // an elevated window is in front is withheld from a hook that is not elevated. Left alone, a
+    // missed release keeps the modifier "held" for good and the chord opens without it (Shift+Z,
+    // or Z alone, opening a Win+Shift+Z wheel). So before a press of the trigger key is judged,
+    // the hook asks the system which modifiers are really down and passes each of them here.
+    void SyncModifier(uint32_t vk, bool down);
+
     // Ends an open wheel from outside. Keys whose press was swallowed still have their release
     // swallowed, so the foreground program never sees half a keystroke.
     void Close();
