@@ -1,0 +1,405 @@
+<!doctype html>
+<!--
+  A stand-in for a game that hides the cursor, for trying Mixbar's wheel in its "locked" mouse mode.
+  Open it in a browser, pick a mode, then hold Win+Shift+Z over it. While Win+Shift is held, the
+  page records what reached it (mouse movement, keys, scroll, clicks, focus and lock), which is what
+  a real game would have received while the wheel was open.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mixbar 锁定光标测试</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07090d;
+    --panel: rgba(14, 16, 22, 0.86);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #e9ebf1;
+    --dim: #8b91a1;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --accent: #8b7bff;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font: 13px/1.55 "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  body.no-cursor, body.no-cursor * { cursor: none !important; }
+  .panel {
+    position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 16px; backdrop-filter: blur(8px);
+  }
+  .hud { top: 16px; left: 16px; width: 290px; }
+  .report { top: 16px; right: 16px; width: 390px; max-height: calc(100% - 32px); overflow: auto; }
+  h1 { font-size: 15px; margin: 0 0 8px; font-weight: 600; }
+  h2 { font-size: 12px; margin: 14px 0 6px; color: var(--dim); font-weight: 600; }
+  p { margin: 0 0 8px; color: var(--dim); }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 1px 0; }
+  .row > span:first-child { color: var(--dim); flex: none; }
+  .row > span:last-child { text-align: right; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .kbd {
+    display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px;
+    background: rgba(255, 255, 255, 0.05); font: 12px "Cascadia Mono", Consolas, monospace; color: var(--text);
+  }
+  .log { font: 12px/1.6 "Cascadia Mono", Consolas, monospace; color: var(--dim); white-space: pre-wrap; }
+  .start { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(4, 6, 10, 0.6); }
+  .start[hidden] { display: none; }
+  .card { position: static; width: min(540px, calc(100% - 32px)); padding: 20px 22px; }
+  .card h1 { font-size: 18px; }
+  .modes { display: grid; gap: 8px; margin: 14px 0; }
+  .mode {
+    text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line);
+    background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; cursor: pointer;
+  }
+  .mode:hover, .mode:focus-visible { border-color: var(--accent); outline: none; background: rgba(139, 123, 255, 0.08); }
+  .mode b { display: block; font-weight: 600; }
+  .mode small { color: var(--dim); }
+  ol { margin: 0; padding-left: 20px; color: var(--dim); }
+  li { margin: 2px 0; }
+  .session { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 10px; }
+  .session:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+  .session .title { font-weight: 600; margin-bottom: 4px; }
+  .session .title small { color: var(--dim); font-weight: 400; }
+  .note { color: var(--dim); font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div class="panel hud">
+  <h1>“游戏”状态</h1>
+  <div class="row"><span>模式</span><span id="s-mode">未进入</span></div>
+  <div class="row"><span>指针锁定</span><span id="s-lock">—</span></div>
+  <div class="row"><span>窗口焦点</span><span id="s-focus">—</span></div>
+  <div class="row"><span>Win+Shift</span><span id="s-chord">松开</span></div>
+  <div class="row"><span>视角</span><span id="s-view">—</span></div>
+  <h2>最近收到的按键</h2>
+  <div class="log" id="s-keys">—</div>
+</div>
+
+<div class="panel report">
+  <h1>轮盘打开期间，“游戏”收到了什么</h1>
+  <div id="sessions"><div class="log">还没有。进入画面后按住 Win+Shift+Z 试一次。</div></div>
+</div>
+
+<div class="start" id="start">
+  <div class="panel card">
+    <h1>Mixbar 锁定光标测试</h1>
+    <p>一个把光标藏起来的“游戏”：移动鼠标转视角。选一种方式进入：</p>
+    <div class="modes">
+      <button class="mode" data-mode="lock"><b>锁定指针</b>
+        <small>Pointer Lock：光标隐藏并锁在窗口里，大多数 FPS 是这样</small></button>
+      <button class="mode" data-mode="raw"><b>锁定指针 + 原始输入</b>
+        <small>同上，再要求 unadjustedMovement，跳过系统的指针加速</small></button>
+      <button class="mode" data-mode="hide"><b>只隐藏光标，不锁定</b>
+        <small>cursor: none，光标看不见但还在移动；有些游戏、视频播放器这样</small></button>
+    </div>
+    <ol>
+      <li>进入后按住 <span class="kbd">Win+Shift+Z</span>，甩鼠标选扇区，看中心弧线跟不跟手；松开执行。</li>
+      <li>右边列出按住 Win+Shift 的这段时间里，“游戏”收到的鼠标位移、按键、滚轮、点击，以及有没有丢焦点、丢锁定。</li>
+      <li><span class="kbd">Esc</span> 回到这里。轮盘开着时按 Esc 只会取消轮盘，“游戏”收不到。</li>
+      <li>Mixbar 的日志 <span class="kbd">%LOCALAPPDATA%\Mixbar\mixbar.log</span> 每次呼出会写明这次鼠标是
+        <span class="kbd">locked</span> 还是 <span class="kbd">follows the cursor</span>。</li>
+    </ol>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+const SENSITIVITY = 0.12;  // degrees of view per unit of mouse movement
+const FOV = 90;
+
+const canvas = document.getElementById("view");
+const ctx = canvas.getContext("2d");
+const startEl = document.getElementById("start");
+const $ = (id) => document.getElementById(id);
+
+let W = 0, H = 0;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  W = innerWidth; H = innerHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener("resize", resize);
+resize();
+
+// ---------------------------------------------------------------- the "game"
+
+let mode = null;  // "lock" | "raw" | "hide" | null while on the start card
+let yaw = 0, pitch = 0;
+const MODE_NAMES = { lock: "锁定指针", raw: "锁定指针 + 原始输入", hide: "只隐藏光标" };
+
+// A ring of pillars around the player, compass letters every 90 degrees.
+const pillars = [];
+for (let i = 0; i < 36; i++) {
+  pillars.push({
+    angle: i * 10,
+    height: 1.4 + 1.6 * Math.abs(Math.sin(i * 1.7)),
+    hue: (i * 37) % 360,
+    label: i % 9 === 0 ? ["北", "东", "南", "西"][i / 9] : i % 3 === 0 ? String(i * 10) : "",
+  });
+}
+
+const rad = (d) => d * Math.PI / 180;
+const wrap180 = (d) => ((d + 180) % 360 + 360) % 360 - 180;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function draw() {
+  const focal = (W / 2) / Math.tan(rad(FOV / 2));
+  const horizon = H / 2 + Math.tan(rad(pitch)) * focal;
+  const eye = 1;  // eye height above the ground
+
+  let g = ctx.createLinearGradient(0, 0, 0, Math.max(1, horizon));
+  g.addColorStop(0, "#070b18"); g.addColorStop(1, "#1a2244");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, Math.max(0, horizon));
+  g = ctx.createLinearGradient(0, horizon, 0, H);
+  g.addColorStop(0, "#151a24"); g.addColorStop(1, "#06080c");
+  ctx.fillStyle = g; ctx.fillRect(0, horizon, W, H - horizon);
+
+  // Camera space: x to the right, z straight ahead. Yaw turns clockwise seen from above.
+  const cy = Math.cos(rad(yaw)), sy = Math.sin(rad(yaw));
+  const toCamera = (wx, wz) => [wx * cy - wz * sy, wx * sy + wz * cy];
+  const project = (x, y, z) => [W / 2 + x * focal / z, horizon - y * focal / z];
+
+  // A ground grid, clipped at a near plane so lines behind the viewer do not wrap around.
+  ctx.strokeStyle = "rgba(140, 160, 210, 0.10)"; ctx.lineWidth = 1;
+  const near = 0.3, span = 24, step = 2;
+  const segment = (ax, az, bx, bz) => {
+    let [x0, z0] = toCamera(ax, az), [x1, z1] = toCamera(bx, bz);
+    if (z0 < near && z1 < near) return;
+    if (z0 < near) { const t = (near - z0) / (z1 - z0); x0 += (x1 - x0) * t; z0 = near; }
+    if (z1 < near) { const t = (near - z1) / (z0 - z1); x1 += (x0 - x1) * t; z1 = near; }
+    const [px0, py0] = project(x0, -eye, z0), [px1, py1] = project(x1, -eye, z1);
+    ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(px1, py1); ctx.stroke();
+  };
+  for (let v = -span; v <= span; v += step) { segment(v, -span, v, span); segment(-span, v, span, v); }
+
+  // Pillars, far ones first.
+  const visible = [];
+  for (const p of pillars) {
+    const rel = wrap180(p.angle - yaw);
+    if (Math.abs(rel) > FOV / 2 + 10) continue;
+    visible.push({ p, rel, z: 9 * Math.cos(rad(rel)) });
+  }
+  visible.sort((a, b) => b.z - a.z);
+  for (const { p, rel, z } of visible) {
+    const x = W / 2 + Math.tan(rad(rel)) * focal;
+    const k = focal / z;
+    const w = 0.7 * k, top = horizon - (p.height - eye) * k, bottom = horizon + eye * k;
+    ctx.fillStyle = `hsl(${p.hue} 50% 42%)`;
+    ctx.fillRect(x - w / 2, top, w, bottom - top);
+    ctx.fillStyle = `hsl(${p.hue} 75% 70% / 0.35)`;
+    ctx.fillRect(x - w / 2, top, w * 0.16, bottom - top);
+    if (p.label) {
+      ctx.fillStyle = p.label.length === 1 ? "#ffffff" : "rgba(255,255,255,0.7)";
+      ctx.font = `600 ${Math.max(11, 0.32 * k)}px "Segoe UI", "Microsoft YaHei UI"`;
+      ctx.textAlign = "center";
+      ctx.fillText(p.label, x, top - 0.15 * k);
+    }
+  }
+
+  // Compass strip.
+  ctx.save();
+  ctx.translate(W / 2, 28);
+  ctx.fillStyle = "rgba(10, 12, 18, 0.6)";
+  ctx.fillRect(-180, -14, 360, 30);
+  ctx.textAlign = "center"; ctx.font = '11px "Segoe UI"';
+  for (let d = Math.ceil((yaw - 60) / 15) * 15; d <= yaw + 60; d += 15) {
+    const x = (d - yaw) * 3;
+    const a = ((d % 360) + 360) % 360;
+    ctx.fillStyle = a % 90 === 0 ? "#ffffff" : "rgba(255,255,255,0.45)";
+    ctx.fillRect(x, -12, 1, a % 45 === 0 ? 9 : 5);
+    if (a % 45 === 0) ctx.fillText(a % 90 === 0 ? ["北", "东", "南", "西"][a / 90] : String(a), x, 12);
+  }
+  ctx.fillStyle = "#8b7bff"; ctx.fillRect(-1, -14, 2, 30);
+  ctx.restore();
+
+  // Crosshair.
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)"; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 - 4, H / 2);
+  ctx.moveTo(W / 2 + 4, H / 2); ctx.lineTo(W / 2 + 12, H / 2);
+  ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 - 4);
+  ctx.moveTo(W / 2, H / 2 + 4); ctx.lineTo(W / 2, H / 2 + 12);
+  ctx.stroke();
+}
+
+// ---------------------------------------------------------------- entering and leaving
+
+async function enter(next) {
+  mode = next;
+  startEl.hidden = true;
+  if (mode === "hide") {
+    document.body.classList.add("no-cursor");
+    return;
+  }
+  try {
+    // Chrome returns a promise and supports unadjustedMovement; other browsers may do neither.
+    const request = canvas.requestPointerLock(mode === "raw" ? { unadjustedMovement: true } : undefined);
+    if (request && request.then) await request;
+  } catch (err) {
+    if (mode === "raw") {
+      note("这个浏览器不支持 unadjustedMovement，改用普通锁定。");
+      mode = "lock";
+      try { const r = canvas.requestPointerLock(); if (r && r.then) await r; } catch (e) { leave("锁定失败：" + e.message); }
+    } else {
+      leave("锁定失败：" + err.message);
+    }
+  }
+}
+
+function leave(message) {
+  mode = null;
+  document.body.classList.remove("no-cursor");
+  if (document.pointerLockElement) document.exitPointerLock();
+  startEl.hidden = false;
+  if (message) note(message);
+}
+
+for (const button of document.querySelectorAll(".mode")) {
+  button.addEventListener("click", () => enter(button.dataset.mode));
+}
+
+document.addEventListener("pointerlockchange", () => {
+  if (!document.pointerLockElement) {
+    if (session && session.lockedAtStart) session.lostLock = true;
+    // Esc (or anything else) ended the lock: back to the start card, unless the wheel is the cause,
+    // in which case the session report says so when Win+Shift comes up.
+    if ((mode === "lock" || mode === "raw") && !session) leave();
+  }
+});
+document.addEventListener("pointerlockerror", () => leave("浏览器拒绝了指针锁定。"));
+
+// ---------------------------------------------------------------- what reaches the game
+
+let metaDown = false, shiftDown = false, session = null;
+const recentKeys = [];
+
+function keyName(e) {
+  if (e.keyCode === 232) return "0xE8";
+  return e.code || e.key || "keyCode " + e.keyCode;
+}
+const isMeta = (e) => e.key === "Meta" || e.key === "OS" || e.code === "MetaLeft" || e.code === "MetaRight";
+const isShift = (e) => e.key === "Shift";
+
+function onKey(e, down) {
+  if (e.repeat) return;
+  if (isMeta(e)) metaDown = down;
+  if (isShift(e)) shiftDown = down;
+  recentKeys.unshift((down ? "↓ " : "↑ ") + keyName(e));
+  recentKeys.length = Math.min(recentKeys.length, 10);
+  if (session && !isMeta(e) && !isShift(e)) {
+    if (e.keyCode === 232) session.guard++;
+    else session.keys.push((down ? "↓" : "↑") + keyName(e));
+  }
+  if (mode === "hide" && down && e.key === "Escape" && !session) leave();
+  if (mode) e.preventDefault();  // a game keeps its keys to itself
+  updateSession();
+}
+addEventListener("keydown", (e) => onKey(e, true), true);
+addEventListener("keyup", (e) => onKey(e, false), true);
+
+function updateSession() {
+  const held = metaDown && shiftDown;
+  if (held && !session && mode) {
+    session = {
+      start: performance.now(), mode, yaw0: yaw, pitch0: pitch, distance: 0, dx: 0, dy: 0,
+      keys: [], guard: 0, wheel: 0, clicks: 0, lostFocus: false, lostLock: false,
+      lockedAtStart: !!document.pointerLockElement,
+    };
+  } else if (!held && session) {
+    finish(session);
+    session = null;
+    if ((mode === "lock" || mode === "raw") && !document.pointerLockElement) leave();
+  }
+}
+
+addEventListener("mousemove", (e) => {
+  if (!mode) return;
+  if (mode !== "hide" && !document.pointerLockElement) return;
+  yaw = ((yaw + e.movementX * SENSITIVITY) % 360 + 360) % 360;
+  pitch = clamp(pitch - e.movementY * SENSITIVITY, -60, 60);
+  if (session) {
+    session.distance += Math.hypot(e.movementX, e.movementY);
+    session.dx += e.movementX; session.dy += e.movementY;
+  }
+});
+addEventListener("wheel", (e) => { if (session) session.wheel++; if (mode) e.preventDefault(); }, { passive: false });
+addEventListener("mousedown", () => { if (session) session.clicks++; });
+addEventListener("blur", () => {
+  if (session) session.lostFocus = true;
+  // Keys released while unfocused never arrive; do not leave Win+Shift stuck down.
+  metaDown = shiftDown = false;
+  updateSession();
+});
+
+// ---------------------------------------------------------------- the report
+
+let sessionCount = 0;
+const sessionsEl = $("sessions");
+
+function line(label, text, cls) {
+  return `<div class="row"><span>${label}</span><span class="${cls}">${text}</span></div>`;
+}
+function signed(n) { n = Math.round(n); return (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(n); }
+
+function finish(s) {
+  sessionCount++;
+  const ms = Math.round(performance.now() - s.start);
+  const turned = Math.abs(wrap180(yaw - s.yaw0)) + Math.abs(pitch - s.pitch0);
+  let html = `<div class="session"><div class="title">#${sessionCount} · 按住 ${ms} ms <small>${MODE_NAMES[s.mode]}</small></div>`;
+  html += s.distance > 0
+    ? line("鼠标位移", `收到 ${Math.round(s.distance)}（净 ${signed(s.dx)}, ${signed(s.dy)}），视角转了 ${turned.toFixed(1)}°`, "warn")
+    : line("鼠标位移", "没有收到", "ok");
+  html += s.keys.length
+    ? line("按键", s.keys.join(" "), "bad")
+    : line("按键", "没有收到其他键（Z、I/J/K/L、Esc 都被拦下）", "ok");
+  html += line("滚轮", s.wheel ? `收到 ${s.wheel} 次` : "没有收到", s.wheel ? "warn" : "ok");
+  html += line("鼠标点击", s.clicks ? `收到 ${s.clicks} 次` : "没有", s.clicks ? "warn" : "ok");
+  html += line("窗口焦点", s.lostFocus ? "丢失了" : "一直保持", s.lostFocus ? "bad" : "ok");
+  if (s.lockedAtStart) html += line("指针锁定", s.lostLock ? "丢失了" : "一直保持", s.lostLock ? "bad" : "ok");
+  if (s.guard) html += `<div class="note">另收到 ${s.guard} 次 0xE8：Mixbar 补发的未分配按键，用来防止松开 Win 时弹出开始菜单。</div>`;
+  html += "</div>";
+  if (sessionCount === 1) sessionsEl.innerHTML = "";
+  sessionsEl.insertAdjacentHTML("afterbegin", html);
+  while (sessionsEl.children.length > 8) sessionsEl.lastElementChild.remove();
+}
+
+function note(text) {
+  if (sessionCount === 0 && sessionsEl.querySelector(".log")) sessionsEl.innerHTML = "";
+  sessionsEl.insertAdjacentHTML("afterbegin", `<div class="session"><div class="note">${text}</div></div>`);
+}
+
+// ---------------------------------------------------------------- HUD
+
+function hud() {
+  $("s-mode").textContent = mode ? MODE_NAMES[mode] : "未进入";
+  const locked = !!document.pointerLockElement;
+  $("s-lock").textContent = locked ? "已锁定" : "未锁定";
+  $("s-lock").className = locked ? "ok" : mode === "lock" || mode === "raw" ? "bad" : "";
+  const focused = document.hasFocus();
+  $("s-focus").textContent = focused ? "有" : "没有";
+  $("s-focus").className = focused ? "ok" : "bad";
+  $("s-chord").textContent = session ? "按住（轮盘应已打开）" : "松开";
+  $("s-chord").className = session ? "warn" : "";
+  $("s-view").textContent = `${yaw.toFixed(0)}° / ${pitch.toFixed(0)}°`;
+  $("s-keys").textContent = recentKeys.length ? recentKeys.join("\n") : "—";
+}
+
+function frame() {
+  draw();
+  hud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

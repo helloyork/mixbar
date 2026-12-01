@@ -1,0 +1,33 @@
+#pragma code_page(65001)
+
+#include <winver.h>
+#include "mixbar/version.h"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    MIXBAR_VERSION_MAJOR, MIXBAR_VERSION_MINOR, MIXBAR_VERSION_PATCH, MIXBAR_BUILD
+ PRODUCTVERSION MIXBAR_VERSION_MAJOR, MIXBAR_VERSION_MINOR, MIXBAR_VERSION_PATCH, 0
+ FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+ FILEFLAGS      0
+ FILEOS         VOS_NT_WINDOWS32
+ FILETYPE       VFT_APP
+ FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      MIXBAR_COMPANY
+            VALUE "FileDescription",  "Mixbar sound wheel"
+            VALUE "FileVersion",      MIXBAR_FILE_VERSION
+            VALUE "InternalName",     "mixbar.exe"
+            VALUE "LegalCopyright",   MIXBAR_COPYRIGHT
+            VALUE "OriginalFilename", "mixbar.exe"
+            VALUE "ProductName",      MIXBAR_DISPLAY_NAME
+            VALUE "ProductVersion",   MIXBAR_VERSION
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

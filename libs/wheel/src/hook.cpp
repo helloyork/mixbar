@@ -1,0 +1,110 @@
+#include "wheel/hook.h"
+
+namespace wheel {
+
+namespace {
+
+// The hook callback has no context argument, so the one running hook is kept here.
+KeyboardHook* g_active = nullptr;
+
+// Marks keys we inject ourselves, so the hook lets them through untouched.
+constexpr ULONG_PTR kInjectTag = 0x4D584252;  // "MXBR"
+
+// Thread message asking the hook thread to close the tracker.
+constexpr UINT kMsgCloseWheel = WM_APP + 1;
+
+// Win pressed and released with nothing in between opens the Start menu. Any key event while it is
+// held prevents that, so after taking a Win chord we send an unassigned key (0xE8) down and up.
+void GuardStartMenu() {
+    INPUT in[2] = {};
+    in[0].type = in[1].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = in[1].ki.wVk = 0xE8;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    in[0].ki.dwExtraInfo = in[1].ki.dwExtraInfo = kInjectTag;
+    SendInput(2, in, sizeof(INPUT));
+}
+
+}  // namespace
+
+LRESULT CALLBACK KeyboardHook::Proc(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION && g_active) {
+        const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
+        if (k->dwExtraInfo != kInjectTag) {
+            const bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
+            const Verdict v = g_active->tracker_.OnKey(k->vkCode, down);
+            if (v.event != Event::None) g_active->Dispatch(v);
+            if (v.swallow) return 1;
+        }
+    }
+    return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+void KeyboardHook::Dispatch(const Verdict& v) {
+    LPARAM lp = 0;
+    if (v.event == Event::Open) {
+        if (tracker_.chord().mods & kModWin) GuardStartMenu();
+        lp = reinterpret_cast<LPARAM>(GetForegroundWindow());
+    } else if (v.event == Event::Steer) {
+        lp = static_cast<LPARAM>(v.direction);
+    }
+    PostMessageW(target_, message_, static_cast<WPARAM>(v.event), lp);
+}
+
+DWORD WINAPI KeyboardHook::ThreadMain(void* param) {
+    auto* self = static_cast<KeyboardHook*>(param);
+    // Every keystroke on the machine waits on this thread while the hook runs, so it must never
+    // queue behind ordinary work, least of all a game's.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    MSG msg;
+    PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);  // create the queue before Start returns
+    HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, Proc, GetModuleHandleW(nullptr), 0);
+    self->installed_ = hook != nullptr;
+    SetEvent(self->ready_);
+    if (!hook) return 1;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.hwnd == nullptr && msg.message == kMsgCloseWheel) self->tracker_.Close();
+    }
+    UnhookWindowsHookEx(hook);
+    return 0;
+}
+
+bool KeyboardHook::Start(const Chord& chord, HWND target, UINT message, SteerKeys keys) {
+    if (g_active) return false;
+    tracker_ = ChordTracker(chord, keys);
+    target_ = target;
+    message_ = message;
+    g_active = this;
+    ready_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    thread_ = CreateThread(nullptr, 0, ThreadMain, this, 0, &threadId_);
+    if (!thread_) {
+        g_active = nullptr;
+        return false;
+    }
+    WaitForSingleObject(ready_, 5000);
+    if (!installed_) {
+        Stop();
+        return false;
+    }
+    return true;
+}
+
+void KeyboardHook::Stop() {
+    if (thread_) {
+        PostThreadMessageW(threadId_, WM_QUIT, 0, 0);
+        WaitForSingleObject(thread_, 2000);
+        CloseHandle(thread_);
+        thread_ = nullptr;
+    }
+    if (ready_) {
+        CloseHandle(ready_);
+        ready_ = nullptr;
+    }
+    if (g_active == this) g_active = nullptr;
+    installed_ = false;
+}
+
+void KeyboardHook::CloseWheel() {
+    if (thread_) PostThreadMessageW(threadId_, kMsgCloseWheel, 0, 0);
+}
+
+}  // namespace wheel

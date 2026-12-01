@@ -1,0 +1,182 @@
+#include <windows.h>
+
+#include "check.h"
+#include "wheel/chord.h"
+
+using namespace wheel;
+
+namespace {
+
+wheel::Chord WinShiftZ() {
+    wheel::Chord c;
+    ParseChord(L"win+shift+z", &c);
+    return c;
+}
+
+// Presses Win+Shift+Z and checks the wheel opened.
+void Summon(ChordTracker& t) {
+    CHECK(!t.OnKey(VK_LWIN, true).swallow);
+    CHECK(!t.OnKey(VK_LSHIFT, true).swallow);
+    const Verdict v = t.OnKey('Z', true);
+    CHECK(v.swallow && v.event == Event::Open);
+    CHECK(t.IsOpen());
+}
+
+}  // namespace
+
+TEST(ChordsParseAndFormat) {
+    wheel::Chord c;
+    CHECK(ParseChord(L"Win+Shift+Z", &c) && c.mods == (kModWin | kModShift) && c.vk == 'Z');
+    CHECK(FormatChord(c) == L"Win+Shift+Z");
+    CHECK(ParseChord(L" ctrl + alt + f13 ", &c) && c.mods == (kModCtrl | kModAlt) && c.vk == VK_F13);
+    CHECK(FormatChord(c) == L"Ctrl+Alt+F13");
+    CHECK(ParseChord(L"9", &c) && c.mods == 0 && c.vk == '9');
+    CHECK(!ParseChord(L"win+shift", &c));
+    CHECK(!ParseChord(L"win+z+x", &c));
+    CHECK(!ParseChord(L"win+f25", &c));
+    CHECK(!ParseChord(L"hyper+z", &c));
+    CHECK(!ParseChord(L"", &c));
+}
+
+TEST(ReleasingTheTriggerCommits) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    CHECK(t.OnKey('Z', true).swallow);  // auto-repeat
+    CHECK(t.OnKey('Z', true).event == Event::None);
+    const Verdict up = t.OnKey('Z', false);
+    CHECK(up.swallow && up.event == Event::Commit);
+    CHECK(!t.IsOpen());
+    // The modifiers' releases always reach the system.
+    CHECK(!t.OnKey(VK_LSHIFT, false).swallow);
+    CHECK(!t.OnKey(VK_LWIN, false).swallow);
+}
+
+TEST(ReleasingAModifierFirstCommitsAndTheTriggerStaysOurs) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    const Verdict shiftUp = t.OnKey(VK_LSHIFT, false);
+    CHECK(!shiftUp.swallow && shiftUp.event == Event::Commit);
+    CHECK(!t.IsOpen());
+    // Z's press was swallowed, so its repeats and release must be too.
+    CHECK(t.OnKey('Z', true).swallow);
+    const Verdict zUp = t.OnKey('Z', false);
+    CHECK(zUp.swallow && zUp.event == Event::None);
+    // And after that Z is an ordinary key again.
+    CHECK(!t.OnKey('Z', true).swallow);
+}
+
+TEST(EitherSideOfAModifierCounts) {
+    ChordTracker t(WinShiftZ());
+    t.OnKey(VK_RWIN, true);
+    t.OnKey(VK_RSHIFT, true);
+    CHECK(t.OnKey('Z', true).event == Event::Open);
+    // Holding the other Shift as well and letting go of one keeps the chord held.
+    t.OnKey(VK_LSHIFT, true);
+    CHECK(t.OnKey(VK_RSHIFT, false).event == Event::None);
+    CHECK(t.IsOpen());
+}
+
+TEST(TheChordMustMatchExactly) {
+    ChordTracker t(WinShiftZ());
+    t.OnKey(VK_LWIN, true);
+    const Verdict noShift = t.OnKey('Z', true);
+    CHECK(!noShift.swallow && noShift.event == Event::None);
+    t.OnKey('Z', false);
+    t.OnKey(VK_LSHIFT, true);
+    t.OnKey(VK_LCONTROL, true);
+    CHECK(t.OnKey('Z', true).event == Event::None);  // an extra Ctrl is a different chord
+    CHECK(!t.IsOpen());
+}
+
+TEST(SteeringKeysSpellAndLatchADirection) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    Verdict v = t.OnKey('J', true);
+    CHECK(v.swallow && v.event == Event::Steer && v.direction == Direction::Left);
+    v = t.OnKey('K', true);
+    CHECK(v.swallow && v.event == Event::Steer && v.direction == Direction::DownLeft);
+    // Repeats and releases are swallowed but do not change the direction: the diagonal survives
+    // the two keys not being let go of at the same instant.
+    v = t.OnKey('K', true);
+    CHECK(v.swallow && v.event == Event::None);
+    v = t.OnKey('J', false);
+    CHECK(v.swallow && v.event == Event::None);
+    v = t.OnKey('K', false);
+    CHECK(v.swallow && v.event == Event::None);
+    // A fresh press starts over from what is held now.
+    v = t.OnKey('I', true);
+    CHECK(v.event == Event::Steer && v.direction == Direction::Up);
+}
+
+TEST(OppositeSteeringKeysCancel) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('J', true);
+    const Verdict v = t.OnKey('L', true);
+    CHECK(v.event == Event::Steer && v.direction == Direction::None);
+}
+
+TEST(SteeringKeysHeldPastTheCommitStayOurs) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('L', true);
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+    CHECK(t.OnKey('L', true).swallow);   // its auto-repeat after the wheel closed
+    CHECK(t.OnKey('L', false).swallow);  // and its release
+    CHECK(!t.OnKey('L', true).swallow);  // then it types again
+}
+
+TEST(KeysHeldBeforeTheWheelOpenedStayWithTheirProgram) {
+    ChordTracker t(WinShiftZ());
+    // A game has J held down when the wheel opens.
+    CHECK(!t.OnKey('J', true).swallow);
+    Summon(t);
+    const Verdict repeat = t.OnKey('J', true);
+    CHECK(!repeat.swallow && repeat.event == Event::None);
+    CHECK(!t.OnKey('J', false).swallow);  // the game must see J come back up
+    // A fresh press while open steers as usual.
+    CHECK(t.OnKey('J', true).event == Event::Steer);
+}
+
+TEST(EscCancels) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('I', true);
+    const Verdict esc = t.OnKey(VK_ESCAPE, true);
+    CHECK(esc.swallow && esc.event == Event::Cancel);
+    CHECK(!t.IsOpen());
+    CHECK(t.OnKey(VK_ESCAPE, false).swallow);
+    // The trigger's release after a cancel commits nothing.
+    const Verdict zUp = t.OnKey('Z', false);
+    CHECK(zUp.swallow && zUp.event == Event::None);
+}
+
+TEST(OtherKeysPassThroughWhileOpen) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    const Verdict w = t.OnKey('W', true);
+    CHECK(!w.swallow && w.event == Event::None);
+    CHECK(!t.OnKey('W', false).swallow);
+    CHECK(t.IsOpen());
+}
+
+TEST(ClosingFromOutsideKeepsHeldKeysSwallowed) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('K', true);
+    t.Close();
+    CHECK(!t.IsOpen());
+    CHECK(t.OnKey('K', false).swallow);
+    const Verdict zUp = t.OnKey('Z', false);
+    CHECK(zUp.swallow && zUp.event == Event::None);
+}
+
+TEST(TheTriggerHeldBeforeTheModifiersDoesNotOpen) {
+    ChordTracker t(WinShiftZ());
+    CHECK(!t.OnKey('Z', true).swallow);  // typing a z
+    t.OnKey(VK_LWIN, true);
+    t.OnKey(VK_LSHIFT, true);
+    const Verdict repeat = t.OnKey('Z', true);  // its auto-repeat, now with the modifiers held
+    CHECK(!repeat.swallow && repeat.event == Event::None);
+    CHECK(!t.IsOpen());
+}
