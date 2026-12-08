@@ -187,6 +187,9 @@ void Window::Impl::ArmTimer() {
     }
     const double at = scene.Now() + wait;
     if (timerAt >= 0 && std::fabs(at - timerAt) < 0.001) return;
+    // Nor is one set again that is due. It would be put off with every message: no timer takes less than 10 ms, and
+    // while something moves there is a frame every 6 on a fast display.
+    if (timerAt >= 0 && wait <= 0 && timerAt <= at) return;
     SetTimer(hwnd, kTimer, static_cast<UINT>(std::ceil(wait * 1000)), nullptr);
     timerAt = at;
 }
