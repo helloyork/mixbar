@@ -15,8 +15,9 @@
 # the styles, and no program is ever in front, so hiding behind a full-screen program is left to the unit tests.
 #
 # About a minute. -Cost measures instead what Mixbar uses with one waveform while there is sound, in silence and hidden,
-# and with three, and whether anything is left behind each time it comes and goes (three minutes). The waveform draws with DWM's frames, so this starts with how often there is one: when
-# the monitors are off it is about four times a second, and the numbers say nothing about a screen that is on.
+# and with three, and what it holds after a waveform has come and gone many times (three minutes). The waveform draws with
+# DWM's frames, so this starts with how often there is one: when the monitors are off it is about four times a second, and
+# the numbers say nothing about a screen that is on.
 param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
@@ -415,7 +416,9 @@ function Measure-Widgets {
         Measure-Mixbar 'hidden'
         [void](Stop-Mixbar)
     }
-    # What is left behind may be there once. It must not grow.
+    # The numbers are for reading, not checked. Handles rise by some 30, together with a few threads, and stay level
+    # after about 120 times hidden and shown, which is more than there are here: to see that, let the first loop run 9 times
+    # and give the tones and run-hidden.ps1 the minutes it takes.
     Say 'one of them, again and again'
     $music = Start-Tone 'music' $playing
     Set-Widgets 1 $false
