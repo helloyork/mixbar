@@ -236,11 +236,14 @@ bool Wheel::Impl::PaintSurface(IDCompositionSurface* surface, int px, F&& paint)
     ComPtr<ID2D1DeviceContext> dc;
     POINT offset{};
     if (FAILED(surface->BeginDraw(nullptr, IID_PPV_ARGS(&dc), &offset))) return false;
-    // DirectComposition surfaces live in pixels; drawing happens in DIPs at the monitor's DPI.
+    // DirectComposition surfaces live in pixels; drawing happens in DIPs. The scale is in the transform, not in the
+    // context's DPI: Direct2D puts the baseline of text on whole units of the context, and unless those are
+    // pixels, icons and labels are blurred by up to half a pixel at every scale but 100 %.
     const float k = 96.0f / dpi;
     const float size = px * k;
-    dc->SetDpi(static_cast<float>(dpi), static_cast<float>(dpi));
-    dc->SetTransform(D2D1::Matrix3x2F::Translation(offset.x * k, offset.y * k));
+    dc->SetDpi(96, 96);
+    dc->SetTransform(D2D1::Matrix3x2F::Scale(1 / k, 1 / k) *
+                     D2D1::Matrix3x2F::Translation(static_cast<float>(offset.x), static_cast<float>(offset.y)));
     // The context may target a larger shared atlas: stay inside this surface's rectangle.
     dc->PushAxisAlignedClip(D2D1::RectF(0, 0, size, size), D2D1_ANTIALIAS_MODE_ALIASED);
     dc->Clear(D2D1::ColorF(0, 0, 0, 0));
@@ -317,6 +320,7 @@ void Wheel::Impl::Select(int s) {
     if (s == selected) return;
     selected = s;
     Draw();
+    if (owner->onSelect) owner->onSelect(s);
 }
 
 // Turns the pointer's current position into the indicator and the selection.

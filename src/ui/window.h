@@ -47,8 +47,9 @@ public:
     Scene& GetScene() const;  // also before Create
 
     // In physical pixels on the virtual screen. The scene takes its scale from the monitor most of it is
-    // on, so ask for the scale of that monitor (MonitorScale) to turn DIPs into these.
-    void SetBounds(const RECT& bounds);
+    // on, so ask for the scale of that monitor (MonitorScale) to turn DIPs into these. Another `scale` than
+    // the monitor's is for trying out a screen that is not there.
+    void SetBounds(const RECT& bounds, float scale = 0);
 
     // Draws everything, so that Show only has to show it. Not needed for small scenes.
     void Prepare();
@@ -66,6 +67,15 @@ public:
     // The monitors, their scales or the taskbar have changed. The window is where Windows left it:
     // call SetBounds again. The scene has been laid out for the new scale already.
     std::function<void()> onMonitorsChanged;
+
+    // ---- For a window that takes the focus.
+
+    // A key went down, as a virtual-key code; not while Alt is held.
+    std::function<void(UINT vk)> onKey;
+    // A click is about to give it the focus. GetForegroundWindow is still the window that has it now.
+    std::function<void()> onActivating;
+    // Alt+F4, or somebody else asks it to close. It stays: hide it, or do not.
+    std::function<void()> onCloseAsked;
 
 private:
     struct Impl;

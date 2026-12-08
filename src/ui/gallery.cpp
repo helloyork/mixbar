@@ -9,6 +9,7 @@
 #include "ui/layout.h"
 #include "ui/notice_card.h"
 #include "ui/offscreen.h"
+#include "ui/panel_frame.h"
 #include "ui/picture.h"
 #include "ui/scroll.h"
 
@@ -185,7 +186,7 @@ bool RenderControls(const std::wstring& folder, int dpi) {
     return out.Save(folder + Fmt(L"\\controls-%d.png", dpi));
 }
 
-// ---- a panel such as the overlay will have
+// ---- a panel such as those of the overlay
 
 struct Program {
     std::wstring name, path;
@@ -260,19 +261,10 @@ bool RenderPanel(const std::wstring& folder, int dpi) {
     s.scene.AddLayer().SetFill(Black(0.35f));  // the overlay's dimmed screen
     s.scene.Layers().front()->SetBounds({0, 0, window.w, window.h});
     Layer& layer = s.scene.AddLayer();
-    layer.SetOutset(theme::kPanelShadow.Extent());
-    auto& card = layer.SetRoot<Card>();
-    auto& header = card.Add<Row>(10.0f);
-    header.SetPadding({16, 0, 8, 0});
-    header.SetHeight(48);
-    header.Add<Icon>(wchar_t(0xE9E9), 16.0f, theme::Accent().bright);  // Equalizer
-    auto& title = header.Add<Label>(L"应用音量", TextStyle::Title);
-    title.SetGrow(1);
-    header.Add<IconButton>(wchar_t(0xE70E), 12.0f);  // ChevronUp
-    header.Add<IconButton>(wchar_t(0xE8BB), 10.0f);  // ChromeClose
-    card.Add<Divider>();
-    auto& list = card.Add<List>();
-    list.SetGrow(1);
+    auto& frame = layer.SetRoot<PanelFrame>(L"应用音量", wchar_t(0xE9E9));  // Equalizer
+    auto content = std::make_unique<List>();
+    List& list = *content;
+    frame.SetContent(std::move(content));
     list.Content().SetPadding(8);
     list.Content().SetGap(2);
     const auto refresh = [&] {

@@ -2,66 +2,20 @@
 
 #include <windows.h>
 
-#include <psapi.h>
-
 #include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "core/log.h"
+#include "core/measure.h"
 #include "ui/device.h"
 
 namespace mixbar::ui {
 
 namespace {
 
-double Milliseconds() {
-    LARGE_INTEGER f, c;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return c.QuadPart * 1000.0 / f.QuadPart;
-}
-
-double CpuMilliseconds() {
-    FILETIME created, ended, kernel, user;
-    GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user);
-    const auto ms = [](const FILETIME& t) { return ((static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e4; };
-    return ms(kernel) + ms(user);
-}
-
-// How many cycles a running thread counts in a millisecond. The most of a few tries: another thread may
-// get in between.
-double CyclesPerMillisecond() {
-    double most = 0;
-    for (int i = 0; i < 5; ++i) {
-        ULONG64 from = 0, to = 0;
-        QueryThreadCycleTime(GetCurrentThread(), &from);
-        const double start = Milliseconds();
-        double now = start;
-        while (now - start < 2) now = Milliseconds();
-        QueryThreadCycleTime(GetCurrentThread(), &to);
-        most = std::max(most, (to - from) / (now - start));
-    }
-    return most;
-}
-
-void LogHeld(const wchar_t* when) {
-    PROCESS_MEMORY_COUNTERS_EX m{};
-    m.cb = sizeof(m);
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m), sizeof(m));
-    DWORD handles = 0;
-    GetProcessHandleCount(GetCurrentProcess(), &handles);
-    Log(L"check: %ls: private %.2f MB, %u handles, %u GDI, %u USER", when, m.PrivateUsage / 1048576.0, handles,
-        GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS));
-}
-
-void LogTimes(const wchar_t* what, std::vector<double>& ms) {
-    if (ms.empty()) return;
-    std::sort(ms.begin(), ms.end());
-    Log(L"check: %ls: %zu times, median %.2f ms, 95%% %.2f ms, worst %.2f ms", what, ms.size(), ms[ms.size() / 2],
-        ms[ms.size() * 95 / 100], ms.back());
-}
+using namespace measure;
 
 struct Check {
     NoticeCard* card = nullptr;
@@ -70,8 +24,7 @@ struct Check {
     std::vector<double> again, replaced;
     struct Slow {
         int number;
-        double ms;
-        ULONG64 cycles;  // of this thread
+        double ms, ran;
     };
     std::vector<Slow> slow;  // the later ones that took more than 5 ms
     bool loggedFirst = false;
@@ -105,16 +58,15 @@ void CALLBACK Next(HWND, UINT, UINT_PTR id, DWORD) {
         const int i = c.shown % 4;
         const Notice n{names[i], c.shown % 2 ? L"已静音" : L"已取消静音", *programs[i] ? windows + std::wstring(programs[i]) : L"",
                        static_cast<wchar_t>(c.shown % 2 ? 0xE74F : 0xE767), static_cast<Notice::Tone>(c.shown % 3)};
-        ULONG64 ran = 0, ranBefore = 0;
-        QueryThreadCycleTime(GetCurrentThread(), &ranBefore);
+        const double ranBefore = ThreadMilliseconds();
         const double before = Milliseconds();
         c.card->Show(n);
         const double took = Milliseconds() - before;
-        QueryThreadCycleTime(GetCurrentThread(), &ran);
+        const double ran = ThreadMilliseconds() - ranBefore;
         if (c.shown == 0) c.first = took;
         else if (c.shown == c.count / 2) c.lost = took;
         else (visible ? c.replaced : c.again).push_back(took);
-        if (c.shown > 0 && took > 5) c.slow.push_back({c.shown + 1, took, ran - ranBefore});
+        if (c.shown > 0 && took > 5) c.slow.push_back({c.shown + 1, took, ran});
         ++c.shown;
         return In(30);
     }
@@ -122,10 +74,8 @@ void CALLBACK Next(HWND, UINT, UINT_PTR id, DWORD) {
         Log(L"check: the first Show: %.2f ms; with the device lost: %.2f ms", c.first, c.lost);
         LogTimes(L"Show in place of another", c.replaced);
         LogTimes(L"Show after the last has gone", c.again);
-        // On a busy machine the thread mostly waits: for a processor, or in Commit for the software renderer.
-        const double perMs = CyclesPerMillisecond();
         for (const Check::Slow& s : c.slow)
-            Log(L"check: number %d took %.2f ms; the thread ran for %.2f ms of it", s.number, s.ms, s.cycles / perMs);
+            Log(L"check: number %d took %.2f ms; the thread ran for %.2f ms of it", s.number, s.ms, s.ran);
         c.step = Check::Step::Gone;
     }
     if (c.step == Check::Step::Gone) {

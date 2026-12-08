@@ -50,6 +50,9 @@ public:
     // Room on the surface round the bounds, for a shadow. Nothing there takes the pointer.
     void SetOutset(float outset);
     float Outset() const { return outset_; }
+    // How far outside the bounds the pointer is still on this layer, for edges that can be grabbed from outside.
+    // The root is asked what is there (HitTest), as for any other point.
+    void SetReach(float reach) { reach_ = reach; }
 
     // Run by DWM on its own clock, from wherever the layer is now. 0 seconds: at once.
     void MoveTo(Point at, float seconds, Curve curve = kEaseOut);
@@ -86,12 +89,13 @@ private:
 
     void ReplaceRoot(std::unique_ptr<View> root);
     void Invalidate(const Rect& area);
+    bool Covers(Point p) const { return bounds_.Outset(reach_).Contains(p); }
 
     Scene& scene_;
     const uint64_t id_;
     std::shared_ptr<View> root_;
     Rect bounds_;
-    float outset_ = 0;
+    float outset_ = 0, reach_ = 0;
     Transition x_, y_, opacity_{1}, scale_{1};
     Point scaleOrigin_;
     unsigned scaleOriginRevision_ = 1;
@@ -120,6 +124,8 @@ public:
     // A press has landed on this layer, or on none of them (null). Comes before the view is told, so
     // that a panel can come to the front first.
     std::function<void(Layer*)> onPress;
+    // A click beside all layers: pressed there and released there.
+    std::function<void()> onClickAway;
 
     // Runs `fn` once, after this time. The window has a system timer only while something waits.
     using Timer = unsigned;
@@ -198,6 +204,7 @@ private:
     bool hoverStale_ = false;
     View* captured_ = nullptr;
     bool dropping_ = false;  // the button is down, and the view that was pressed gave the pointer up
+    bool away_ = false;      // the button is down, and was pressed beside all layers
     bool pointerIn_ = false;
     Point pointer_;
     Point pressedAt_;
