@@ -1,5 +1,6 @@
 #include "features/features.h"
 
+#include "features/media.h"
 #include "features/output.h"
 
 namespace mixbar {
@@ -34,6 +35,7 @@ void RegisterFeatures(Services& services, Actions& actions) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
     RegisterOutput(services, actions);
+    RegisterMedia(services, actions, std::make_shared<media::Players>());
 }
 
 }  // namespace mixbar
