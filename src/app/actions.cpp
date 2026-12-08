@@ -30,7 +30,7 @@ const Default kDefaults[] = {
 std::vector<std::wstring> SectorIds(const Store& settings) {
     std::vector<std::wstring> ids;
     for (const json::Value& v : settings.Root()[L"wheel"][L"sectors"].Items())
-        if (ids.size() < kMaxSectors) ids.push_back(v.AsString());
+        if (const std::wstring id = v.AsString(); !id.empty() && ids.size() < kMaxSectors) ids.push_back(id);
     if (ids.empty())
         for (const Default& d : kDefaults) ids.push_back(d.id);
     return ids;
