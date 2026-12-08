@@ -200,6 +200,27 @@ TEST(DeskTheRailBringsACoveredPanelForward) {
     CHECK(s.a->Since() == "vs");
 }
 
+TEST(DeskPanelsThatWereOpenedAloneStepAsideForEachOther) {
+    DeskStage s;
+    s.Show();
+    for (int i : {0, 0, 1}) s.Click(s.RailButton(i));
+    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 400, 300}));
+    s.Drag({475, 100}, {535, 100});  // wider
+    s.Click(s.RailButton(0));        // its place is taken
+    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{548, 12, 360, 400}));
+    s.Click(s.RailButton(1));
+    s.Click(s.RailButton(0));
+    s.Click(s.RailButton(0));
+    s.Click(s.RailButton(1));
+    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{548, 12, 360, 400}));
+    s.Drag({600, 30}, {600, 60});  // a little lower, so that both title bars are seen: that is the user's choice
+    s.Click(s.RailButton(1));
+    s.Drag({600, 60}, {158, 100});
+    const Rect chosen = s.Bounds(*s.a);
+    s.Click(s.RailButton(1));
+    CHECK(s.Bounds(*s.a) == chosen && s.Bounds(*s.b) == (Rect{76, 12, 460, 300}));
+}
+
 TEST(DeskPanelsRunFromTheStartToTheEndWhetherSeenOrNot) {
     DeskStage s;
     s.Show();

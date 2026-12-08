@@ -56,6 +56,12 @@ Rect Fit(Rect r, const Rect& room) {
     return r;
 }
 
+bool RightOnTop(const Rect& r, const std::vector<Rect>& others) {
+    return std::any_of(others.begin(), others.end(), [&](const Rect& o) {
+        return std::fabs(o.x - r.x) < kCascade / 2 && std::fabs(o.y - r.y) < kCascade / 2;
+    });
+}
+
 Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room) {
     const Rect first = Fit({room.x, room.y, size.w, size.h}, room);
     std::vector<float> xs{first.x, room.Right() - first.w}, ys{first.y, room.Bottom() - first.h};
@@ -80,11 +86,7 @@ Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room) {
         }
     }
     // Every title bar can be reached: step aside until no other begins here.
-    for (size_t i = 0; i < others.size(); ++i) {
-        const bool taken = std::any_of(others.begin(), others.end(), [&](const Rect& o) {
-            return std::fabs(o.x - best.x) < kCascade / 2 && std::fabs(o.y - best.y) < kCascade / 2;
-        });
-        if (!taken) break;
+    for (size_t i = 0; i < others.size() && RightOnTop(best, others); ++i) {
         best.x += kCascade;
         best.y += kCascade;
         if (best.Bottom() > room.Bottom()) best.y = room.y;

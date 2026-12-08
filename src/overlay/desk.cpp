@@ -341,8 +341,11 @@ void Desk::Open(Panel& panel) {
         SaveOpen();
     }
     if (shown_ && fresh) {
-        if (!item.placed) FindPlaceFor(item);
         item.collapsed = false;
+        if (!item.placed) FindPlaceFor(item);
+        // Each panel that is opened alone gets the same first place, so two of them may meet there later.
+        else if (const std::vector<Rect> others = Others(item); RightOnTop(BoundsOf(item), others))
+            item.place = FindPlace({item.place.w, item.place.h}, others, room_);
         Build(item);
         item.layer->SetScaleOrigin({item.layer->Bounds().w / 2, item.layer->Bounds().h / 2});
         item.layer->ScaleTo(0.97f, 0);

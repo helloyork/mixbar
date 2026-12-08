@@ -28,6 +28,9 @@ Rect Fit(Rect r, const Rect& room);
 // far to the left. When there is none, where it covers the least, and never right on top of another.
 Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room);
 
+// Whether one of the others begins where this one does, so that one title bar hides the other.
+bool RightOnTop(const Rect& r, const std::vector<Rect>& others);
+
 // The same place in another room. It is as far from the nearer edge as it was, so a panel in the right bottom
 // corner is in that corner on every screen. Where the new room is too small for that, what was in the middle
 // is in the middle again.
