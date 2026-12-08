@@ -1,0 +1,305 @@
+// The controls. Each is a View with a few setters, which never call back, and callbacks for what the
+// user does. They size themselves; put them in a Row or a Column.
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "ui/motion.h"
+#include "ui/text.h"
+#include "ui/theme.h"
+#include "ui/view.h"
+
+namespace mixbar::ui {
+
+// ---- Text and icons
+
+// One line, which ends in an ellipsis where it does not fit; or wrapped over as many as it needs. Next
+// to other things in a Row, give it SetGrow(1), so that it is the one that gives way.
+class Label : public View {
+public:
+    explicit Label(std::wstring text = {}, TextStyle style = TextStyle::Body);
+
+    void SetText(std::wstring text);
+    const std::wstring& Text() const { return text_.Text(); }
+    void SetStyle(TextStyle style);
+    void SetColor(Color color);  // else kText, and kTextDim for a Caption
+    void SetWrap(bool wrap);
+    void SetTextAlign(TextAlign align);
+    bool Trimmed() const { return text_.Trimmed(); }
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+
+private:
+    TextBlock text_;
+    std::optional<Color> color_;
+};
+
+// A glyph by its code point in Segoe Fluent Icons.
+class Icon : public View {
+public:
+    explicit Icon(wchar_t glyph = 0, float size = theme::kIcon, Color color = theme::kText);
+    void SetGlyph(wchar_t glyph);
+    void SetColor(Color color);
+
+protected:
+    Size OnMeasure(Size) override { return {size_, size_}; }
+    void Paint(Canvas& canvas) override;
+
+private:
+    wchar_t glyph_;
+    float size_;
+    Color color_;
+};
+
+// ---- Things to press
+
+// What all of them share: a click is a press and a release on the same view; leaving it with the button
+// down takes the press back. The highlight is there in the first frame and fades when the pointer goes.
+class Pressable : public View {
+public:
+    std::function<void()> onClick;
+
+protected:
+    bool TakesPointer() const override { return true; }
+    void OnHoverChanged() override;
+    void OnPress(const PointerEvent& e) override;
+    void OnDrag(const PointerEvent& e) override;
+    void OnRelease(const PointerEvent& e) override;
+    void OnCancel() override;
+    void OnReset() override;
+    void OnFrame(double now) override;
+    // A click, before onClick is called.
+    virtual void OnClick() {}
+
+    float Light() const { return light_.At(Now()); }  // 0 at rest, 1 under the pointer
+    bool Down() const { return down_; }               // pressed, and the pointer still on it
+    // The fill for this state, from one that is there at rest.
+    Color Surface(Color rest, Color hover, Color press) const;
+
+private:
+    Transition light_;
+    bool down_ = false;
+};
+
+// A button with an icon and nothing else: 32 by 32, or as SetSize says.
+class IconButton : public Pressable {
+public:
+    explicit IconButton(wchar_t glyph = 0, float glyphSize = theme::kIcon);
+    void SetGlyph(wchar_t glyph);
+    // For a button that is also a state: something is on (the accent) or silenced (kOff). The icon takes
+    // the colour and the button a trace of it. Change the glyph as well, so colour is not all there is.
+    void SetTint(std::optional<Color> tint);
+
+protected:
+    Size OnMeasure(Size) override { return {theme::kControlHeight, theme::kControlHeight}; }
+    void Paint(Canvas& canvas) override;
+
+private:
+    wchar_t glyph_;
+    float glyphSize_;
+    std::optional<Color> tint_;
+};
+
+class Button : public Pressable {
+public:
+    enum class Kind { Normal, Primary };  // one Primary at most in a panel
+    explicit Button(std::wstring text, Kind kind = Kind::Normal, wchar_t glyph = 0);
+    void SetText(std::wstring text);
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+
+private:
+    TextBlock text_;
+    Kind kind_;
+    wchar_t glyph_;
+};
+
+// A switch. Its label is a Label next to it.
+class Toggle : public Pressable {
+public:
+    explicit Toggle(bool on = false) : on_(on), knob_(on ? 1.0f : 0.0f) {}
+    void SetOn(bool on);
+    bool On() const { return on_; }
+    std::function<void(bool on)> onChange;
+
+protected:
+    Size OnMeasure(Size) override;
+    void Paint(Canvas& canvas) override;
+    void OnClick() override;
+    void OnFrame(double now) override;
+
+private:
+    void Move(bool on);
+
+    bool on_;
+    Transition knob_;
+};
+
+// ---- Sliders
+
+// Where the cap of a slider is for a value, and the other way round. All in the slider's own DIPs.
+struct SliderTrack {
+    float left = 0, width = 0;  // the whole track
+    float cap = 0;              // the cap's width: its middle travels the track less half a cap at each end
+
+    float Travel() const { return std::max(0.0f, width - cap); }
+    float CapCenter(float value) const { return left + cap / 2 + value * Travel(); }
+    float ValueAt(float center) const {
+        return Travel() > 0 ? std::clamp((center - left - cap / 2) / Travel(), 0.0f, 1.0f) : 0;
+    }
+};
+
+// `notches` of the mouse wheel from `value`, at one percent each. Lands on whole percents: from 41.6%
+// one notch up is 43%, and one down 41%. Parts of a notch are collected in `remainder`.
+float StepByPercent(float value, float notches, float* remainder);
+
+// A fader: 0 to 1. Pressing the cap takes hold of it where it was touched; pressing beside it brings
+// it there and goes on as a drag. While it is held, the value is exactly where the pointer is, and
+// SetValue does nothing: what the system reports back from a moment ago does not pull it out of the hand.
+class Slider : public View {
+public:
+    explicit Slider(float value = 0);
+
+    void SetValue(float value);
+    float Value() const { return value_; }
+    std::function<void(float value)> onChange;  // with every movement
+    std::function<void(float value)> onCommit;  // when it is let go, and after each turn of the wheel
+
+    // Where the track and the cap are now, for tests and for views drawn around a slider.
+    SliderTrack Track() const;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+    bool TakesPointer() const override { return true; }
+    void OnHoverChanged() override;
+    void OnPress(const PointerEvent& e) override;
+    void OnDrag(const PointerEvent& e) override;
+    void OnRelease(const PointerEvent& e) override;
+    void OnCancel() override;
+    void OnReset() override;
+    bool OnWheel(const PointerEvent& e, float notches) override;
+    void OnFrame(double now) override;
+
+    // Draws the part of the track below the value; `r` is what there is room for.
+    virtual void PaintFill(Canvas& canvas, const Rect& r);
+    Rect TrackRect() const;
+
+private:
+    void Follow(float value);
+    void MoveCap(Transition& value, float to, float seconds);
+
+    float value_;
+    bool dragging_ = false;
+    float grab_ = 0;  // from the cap's middle to the pointer
+    float wheelRemainder_ = 0;
+    Transition light_, hold_;
+    bool capMoving_ = false;
+};
+
+// How much of a meter a peak fills. Both from 0 to 1; the peak is linear, as Windows reports it. The root
+// spreads what people listen to (peaks of 0.05 to 0.5) over most of the bar.
+float MeterLength(float peak);
+
+// A volume slider that shows what the program is playing: the part below the cap is dim, and the sound
+// lights it up from the left. Full volume and full sound reach the cap.
+class LevelSlider : public Slider {
+public:
+    using Slider::Slider;
+
+    // The program's peak before its own volume, as IAudioMeterInformation reports it for a session. Call
+    // it as often as there is something new. It rises at once and falls smoothly, on frames that stop
+    // when it has arrived.
+    void SetLevel(float peak);
+    // A slider that has no effect at the moment: grey, without a level, and still to be used.
+    void SetMuted(bool muted);
+
+protected:
+    void PaintFill(Canvas& canvas, const Rect& r) override;
+    void OnFrame(double now) override;
+    void OnReset() override;
+
+private:
+    float target_ = 0, level_ = 0;
+    double last_ = 0;  // when level_ was last moved
+    bool levelMoving_ = false;
+    bool muted_ = false;
+};
+
+// ---- Choices
+
+struct Choice {
+    std::wstring text;
+    wchar_t glyph = 0;
+    bool operator==(const Choice&) const = default;
+};
+
+// A few choices side by side, one of them taken. Chooses on the press, not the release.
+class Segmented : public View {
+public:
+    explicit Segmented(std::vector<Choice> choices = {}, int selected = 0);
+    void SetChoices(std::vector<Choice> choices);
+    void SetSelected(int selected);
+    int Selected() const { return selected_; }
+    std::function<void(int selected)> onSelect;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+    bool TakesPointer() const override { return true; }
+    void OnHoverChanged() override;
+    void OnMove(const PointerEvent& e) override;
+    void OnPress(const PointerEvent& e) override;
+    void OnFrame(double now) override;
+
+private:
+    int At(Point p) const;
+    Rect Segment(float index) const;
+
+    std::vector<Choice> choices_;
+    std::vector<TextBlock> texts_;
+    int selected_;
+    int hot_ = -1;
+    Transition pill_;  // the selected one's index, on its way from the last
+};
+
+// One of many. The list opens in the same window, on the press: the button can be held, dragged to an
+// entry and let go there, or clicked and an entry clicked after it.
+class DropDown : public Pressable {
+public:
+    explicit DropDown(std::vector<Choice> choices = {}, int selected = -1);
+    ~DropDown() override;
+    void SetChoices(std::vector<Choice> choices);  // closes the list if they differ
+    void SetSelected(int selected);                // -1: none
+    int Selected() const { return selected_; }
+    bool IsOpen() const { return open_; }
+    void SetPlaceholder(std::wstring text);        // shown while nothing is selected
+    std::function<void(int selected)> onSelect;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+    void OnPress(const PointerEvent& e) override;
+    void OnReset() override;
+
+private:
+    void Open();
+    void CloseList();
+    void Choose(int index);
+    void ShowSelected();
+
+    std::vector<Choice> choices_;
+    int selected_;
+    std::wstring placeholder_;
+    TextBlock text_;
+    bool open_ = false;
+};
+
+}  // namespace mixbar::ui
