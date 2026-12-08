@@ -169,7 +169,7 @@ public:
                            .glyph = kEqualizer,
                            .intent = Intent::Control,
                            .size = {380, 460},
-                           .least = {260, 246},  // the device, a program and Solo
+                           .least = {260, 241},  // the device, and two programs or one and Solo, without a piece of the next
                            .refresh = 0.033f,
                            .openAtFirst = true}),
           sessions_(std::move(sessions)),
