@@ -434,6 +434,8 @@ void Work(Shared& shared) {
 DWORD WINAPI ThreadMain(void* param) {
     const std::unique_ptr<std::shared_ptr<Shared>> shared(static_cast<std::shared_ptr<Shared>*>(param));
     SetThreadDescription(GetCurrentThread(), L"Mixbar sessions");
+    // Somebody has pressed a key and is waiting, often with a game taking every processor.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     // Windows reports new sessions only to a multithreaded apartment.
     const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     Work(**shared);

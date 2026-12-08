@@ -105,7 +105,8 @@ public:
     virtual void Read(HWND front, Handler done) = 0;
 
     // Changes sessions, in order with everything else asked for. Returns the ticket that lists carry
-    // in `applied` from then on. `done` gets a list read afterwards.
+    // in `applied` from then on. `done` gets the list with the changes in it; unless somebody is subscribed, what
+    // others changed in the last moment may not be.
     virtual uint64_t Apply(std::vector<Change> changes, Handler done = {}) = 0;
     // The same, waiting for it: for the way out, when nothing can come back to the UI thread any more.
     // Nothing if it took longer than `ms`.
