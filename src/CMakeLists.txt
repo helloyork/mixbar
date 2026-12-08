@@ -1,6 +1,7 @@
 # Mixbar itself. Each directory lists its own sources, so that work in one does not touch another.
 add_subdirectory(core)
 add_subdirectory(audio)
+add_subdirectory(media)
 add_subdirectory(ui)
 add_subdirectory(features)
 

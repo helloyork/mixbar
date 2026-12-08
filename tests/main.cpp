@@ -1,9 +1,16 @@
 // Runs every TEST, or only those whose name contains the first argument.
+#include <windows.h>
+#include <objbase.h>
+
 #include <cstring>
 
 #include "check.h"
 
 int main(int argc, char** argv) {
+    // As in Mixbar itself, the main thread has COM for as long as the process runs. Work in the background
+    // keeps objects from one piece to the next, and the code behind them is unloaded when the last thread
+    // that has COM lets go of it.
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
     const char* filter = argc > 1 ? argv[1] : nullptr;
     int run = 0, failed = 0;
     for (const check::Case& c : check::Cases()) {
