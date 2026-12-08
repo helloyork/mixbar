@@ -1,5 +1,9 @@
 #include "features/features.h"
 
+#include "audio/sessions.h"
+#include "features/mute.h"
+#include "features/solo.h"
+
 namespace mixbar {
 
 namespace {
@@ -31,6 +35,9 @@ private:
 void RegisterFeatures(Services& services, Actions& actions) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
+    const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
+    RegisterMute(services, actions, sessions);
+    RegisterSolo(services, actions, sessions);
 }
 
 }  // namespace mixbar

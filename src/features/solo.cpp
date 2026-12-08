@@ -1,0 +1,177 @@
+#include "features/solo.h"
+
+#include "core/log.h"
+#include "features/solo_rules.h"
+
+namespace mixbar {
+
+namespace {
+
+constexpr wchar_t kHeadphone = 0xE7F6, kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
+constexpr wchar_t kSection[] = L"solo";  // in state.json
+
+// How long exiting may take to give the sound back. It takes a few milliseconds unless the audio service
+// hangs, and then the next start does it.
+constexpr DWORD kExitMs = 2000;
+
+// A file on a drive that is not there at the moment may come back with it.
+bool MayExist(const std::wstring& path) {
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return true;
+    const DWORD error = GetLastError();
+    if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) return true;
+    return GetFileAttributesW(path.substr(0, 3).c_str()) == INVALID_FILE_ATTRIBUTES;
+}
+
+class Solo : public SectorAction {
+public:
+    Solo(Services& services, std::shared_ptr<audio::Sessions> sessions, std::function<bool(const std::wstring&)> exists)
+        : services_(services), sessions_(std::move(sessions)) {
+        if (!services_.state.Root().Find(kSection)) return;
+        rules_.Load(services_.state.Root()[kSection], exists ? exists : MayExist);
+        Store();  // without what Load dropped
+        if (!rules_.Owes()) return;
+        Log(L"solo: %zu sessions are still to be unmuted from an earlier run", rules_.Records());
+        Listen();
+    }
+
+    // Exiting ends Solo. Nothing can come back to the UI thread any more, so this waits.
+    ~Solo() override {
+        alive_.reset();
+        targetEnd_.reset();
+        rules_.Stop();
+        std::vector<audio::Change> changes;
+        while (rules_.Owes()) {
+            const std::optional<audio::Listing> now = sessions_->ApplyAndWait(std::move(changes), kExitMs);
+            if (!now) {
+                Log(L"solo: the audio service does not answer; the sound is restored at the next start");
+                break;
+            }
+            changes = rules_.Step(now->sessions);
+            if (changes.empty()) break;  // done, or what is left is not running
+        }
+        Store();
+    }
+
+    wheel::Item Describe(HWND) override {
+        if (rules_.On()) return {L"Solo", kHeadphone, true, rules_.Target().name};
+        return {L"Solo", kHeadphone};
+    }
+
+    void Run(HWND foreground) override {
+        if (rules_.On() || starting_) {
+            End(foreground, L"Solo 已结束，其他程序的声音已恢复");
+            return;
+        }
+        starting_ = ++requests_;
+        // Subscribed first, so that nothing that starts to play from here on is missed.
+        Listen();
+        sessions_->Read(foreground, Alive([this, foreground, request = starting_](const audio::Listing& l) {
+            if (request == starting_) Begin(foreground, l);
+        }));
+    }
+
+private:
+    // Callbacks can be on their way when Windows shuts down and the features are destroyed.
+    template <typename F>
+    audio::Sessions::Handler Alive(F f) {
+        return [alive = std::weak_ptr<int>(alive_), f = std::move(f)](const audio::Listing& l) {
+            if (!alive.expired()) f(l);
+        };
+    }
+
+    void Listen() {
+        if (!listening_) listening_ = sessions_->Subscribe(Alive([this](const audio::Listing& l) { Act(l); }));
+    }
+
+    void Begin(HWND window, const audio::Listing& l) {
+        starting_ = 0;
+        if (!l.front) {
+            Log(L"solo: no program in front (%ls)", DescribeWindow(window).c_str());
+            services_.notices.Show(
+                {L"没有聚焦的程序", L"先点一下要单独听的窗口", {}, kSilent, ui::Notice::Tone::Quiet, window});
+            Act(l);
+            return;
+        }
+        rules_.Start(l.front);
+        if (!Act(l, true)) {
+            // Without a record of what to restore, a crash would leave every program silent.
+            services_.notices.Show({l.front.name, L"不能保存恢复声音所需的记录，Solo 没有开启", l.front.path, kSilent,
+                                    ui::Notice::Tone::Quiet, window});
+            return;
+        }
+        Log(L"solo: on for %ls (pid %u), %zu sessions muted", l.front.path.c_str(), l.front.pid, rules_.Records());
+        WatchTarget();
+        services_.notices.Show(
+            {l.front.name, L"Solo 已开启，其他程序已静音", l.front.path, kHeadphone, ui::Notice::Tone::Plain, window});
+        services_.sectorsChanged();
+    }
+
+    void End(HWND window, const wchar_t* text) {
+        starting_ = 0;
+        targetEnd_.reset();
+        const audio::Target target = rules_.Target();
+        const bool wasOn = rules_.On();
+        rules_.Stop();
+        // A list from now: the last one we had may be from before the latest mutes.
+        sessions_->Read(nullptr, Alive([this](const audio::Listing& l) { Act(l); }));
+        if (!wasOn) return;
+        Log(L"solo: off, %zu sessions to unmute", rules_.Records());
+        services_.notices.Show({target.name, text, target.path, kVolume, ui::Notice::Tone::Plain, window});
+        services_.sectorsChanged();
+    }
+
+    // Does what the rules say about these sessions. False if Solo is starting and did not, because what
+    // to restore could not be written down.
+    bool Act(const audio::Listing& l, bool starting = false) {
+        // Read before our last change was carried out: in it, what we have just muted looks as if the
+        // user had unmuted it. A list that has the change in it follows.
+        if (l.applied < applied_) return true;
+        std::vector<audio::Change> changes = rules_.Step(l.sessions);
+        // In the file before the first of them is muted.
+        const bool refused = !Store() && starting;
+        if (refused) {
+            rules_.Stop();
+            changes = rules_.Step(l.sessions);  // forgets the new records: those sessions can all be heard
+        }
+        for (const audio::Change& c : changes)
+            for (const audio::Session& s : l.sessions)
+                if (s.instance == c.instance) Log(L"solo: %ls %ls (pid %u)", *c.muted ? L"mute" : L"unmute", s.name.c_str(), s.pid);
+        if (!changes.empty()) applied_ = sessions_->Apply(std::move(changes));
+        if (!rules_.On() && !starting_ && !rules_.Owes()) listening_.reset();
+        return !refused;
+    }
+
+    bool Store() {
+        services_.state.Section(kSection) = rules_.Save();
+        return services_.state.Save();
+    }
+
+
+    void WatchTarget() {
+        targetEnd_ = sessions_->WhenProcessEnds(rules_.Target().pid, [this] {
+            // The program may have another window, or have started itself again.
+            sessions_->Read(nullptr, Alive([this](const audio::Listing& l) {
+                if (!rules_.On()) return;
+                if (rules_.GoOnWithAnother(l.sessions)) WatchTarget();
+                else End(nullptr, L"程序已退出，Solo 已结束");
+            }));
+        });
+    }
+
+    Services& services_;
+    std::shared_ptr<audio::Sessions> sessions_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>();
+    SoloRules rules_;
+    int requests_ = 0, starting_ = 0;  // the request that is waiting for its first list; 0 for none
+    uint64_t applied_ = 0;             // ticket of our last change
+    std::unique_ptr<audio::Subscription> listening_, targetEnd_;
+};
+
+}  // namespace
+
+void RegisterSolo(Services& services, Actions& actions, std::shared_ptr<audio::Sessions> sessions,
+                  std::function<bool(const std::wstring&)> exists) {
+    actions.Add(L"solo", std::make_unique<Solo>(services, std::move(sessions), std::move(exists)));
+}
+
+}  // namespace mixbar

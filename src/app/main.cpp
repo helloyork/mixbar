@@ -16,6 +16,7 @@
 #include "app/actions.h"
 #include "app/tray.h"
 #include "audio/master_volume.h"
+#include "audio/sessions.h"
 #include "core/log.h"
 #include "core/store.h"
 #include "core/ui_thread.h"
@@ -154,6 +155,11 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:
         DestroyWindow(hwnd);
+        return 0;
+    case WM_ENDSESSION:
+        // Windows ends the process as soon as this returns, without the rest of Run. Features undo now what
+        // they undo on exit, or a Solo would outlast the restart.
+        if (app && wp) app->actions = Actions();
         return 0;
     case WM_DESTROY:
         if (app) app->tray.Remove();
@@ -349,6 +355,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (GetFullPathNameW(data->c_str(), MAX_PATH, full, nullptr)) SetDataDir(full);
     }
     LogInit(DataDir() + L"\\mixbar.log");
+    // --sessions-under <folder>: for checks on a computer somebody is listening to. Only the sound of
+    // programs inside this folder is seen or changed.
+    if (const std::wstring* folder = Arg(args, L"--sessions-under")) audio::LimitSessionsTo(*folder);
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;
     int rc;
