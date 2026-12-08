@@ -43,7 +43,9 @@ struct Session {
     bool active = false;  // a stream is running in it, silent or not
     bool muted = false;
     float volume = 1;  // 0 to 1, relative to the device's volume
-    float peak = 0;    // the loudest sample of the last few milliseconds, 0 to 1
+    // The loudest sample of the last few milliseconds, 0 to 1, as the program plays it: before `volume`
+    // and `muted`. What is heard of it is peak * volume, or nothing.
+    float peak = 0;
 };
 
 struct Program {
@@ -57,7 +59,7 @@ struct Program {
     bool active = false;  // one of its sessions is
     bool muted = false;   // all of its sessions are
     float volume = 0;     // of the loudest-set session
-    float peak = 0;       // of the loudest session
+    float peak = 0;       // of the loudest session, before volume and mute
 };
 
 struct Listing {

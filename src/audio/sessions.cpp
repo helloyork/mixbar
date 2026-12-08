@@ -29,6 +29,10 @@ const GUID kEventContext = {0x0f6b7a52, 0x91c4, 0x4d0e, {0xb3, 0x2a, 0x7c, 0x15,
 constexpr DWORD kRetryMs = 1000;
 constexpr int kRetries = 30;
 
+// Whoever reads the sessions mostly changes some of them right after. What was opened for the reading is
+// kept for this long, because opening it takes nearly all of the time.
+constexpr DWORD kLingerMs = 100;
+
 std::wstring g_onlyUnder;  // see LimitSessionsTo
 
 std::wstring Lower(std::wstring s) {
@@ -380,11 +384,13 @@ void Work(Shared& shared) {
         }
         const bool listen = !subscribers.empty();
         if (!listen && jobs.empty()) {
-            mixer.Close();
+            if (mixer.Listening() || WaitForSingleObject(shared.signal->wake, kLingerMs) == WAIT_TIMEOUT) mixer.Close();
             continue;  // and look once more before ending
         }
 
-        const unsigned stale = shared.signal->stale.exchange(0);
+        unsigned stale = shared.signal->stale.exchange(0);
+        // Nobody tells us what changed since the last job. A change finds its session all the same.
+        if (!listen && std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return !j.ticket || j.wait; })) stale |= kSessions;
         if (!mixer.IsOpen() || listen != mixer.Listening()) mixer.Open(listen);
         else if (stale) mixer.ReadAgain(stale);
 
