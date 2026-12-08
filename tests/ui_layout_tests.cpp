@@ -1,7 +1,10 @@
 // These measure real text with DirectWrite, which needs no desktop. They compare texts with each other,
 // not with numbers: fonts differ from one Windows to the next.
+#include <algorithm>
+
 #include "check.h"
 #include "ui/controls.h"
+#include "ui/notice_card.h"
 #include "ui_stage.h"
 
 using namespace mixbar::ui;
@@ -144,4 +147,37 @@ TEST(UiNeighboursTouchAtEveryScale) {
         for (size_t i = 1; i < rows.size(); ++i) CHECK(Near(rows[i]->Bounds().y, rows[i - 1]->Bounds().Bottom()));
         CHECK(OnPixel(rows[3]->Bounds().y, scale));
     }
+}
+
+TEST(UiNoticeCardFitsWhatItSays) {
+    const auto fits = [](float scale, float most, const Notice& notice) {
+        Stage s(scale, {640, 120});
+        Layer& layer = s.Add({0, 0, 10, 10});
+        auto& view = layer.SetRoot<NoticeView>();
+        view.Set(notice);
+        const Size size = layer.Measure({most, 100});
+        CHECK(size.w >= 200 && size.w <= std::min(most, 480.0f) && size.h == 64);
+        layer.SetBounds({0, 0, size.w, size.h});
+        s.scene.Layout();
+        // Nothing in the row sticks out of the card, at either end.
+        const View& row = *view.Children()[0];
+        for (auto& c : row.Children())
+            if (c->Visible()) CHECK(c->Bounds().x >= 13 && c->Bounds().Right() <= size.w - 13);
+    };
+    for (const float scale : {1.0f, 1.5f, 2.0f})
+        for (const float most : {640.0f, 300.0f})
+            for (const std::wstring& title : kNames)
+                for (const std::wstring& text : {std::wstring(L"已静音"), kNames[3], std::wstring()})
+                    for (const wchar_t* icon : {L"C:\\no-such-program.exe", L""})
+                        fits(scale, most, {title, text, icon, 0xE74F, Notice::Tone::Off});
+}
+
+TEST(UiNoticeStaysAsLongAsItTakesToRead) {
+    const float usual = NoticeCard::Hold({L"Spotify", L"已静音"});
+    CHECK(usual == NoticeCard::Hold({L"", L""}));
+    CHECK(usual == NoticeCard::Hold({L"网易云音乐", L"已取消静音"}));
+    const float device = NoticeCard::Hold({L"扬声器 (Realtek(R) Audio)", L"已设为输出设备，但通话声音仍用原来的设备"});
+    CHECK(device > usual + 0.5f);
+    const float longest = NoticeCard::Hold({kNames[2], kNames[3]});
+    CHECK(longest >= device && longest < 3);
 }

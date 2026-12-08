@@ -24,6 +24,7 @@
 #include "core/ui_thread.h"
 #include "features/features.h"
 #include "mixbar/version.h"
+#include "ui/notice_card.h"
 #include "wheel/chord.h"
 #include "wheel/hook.h"
 #include "wheel/wheel.h"
@@ -35,12 +36,6 @@ namespace {
 constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
 constexpr UINT kMsgWheel = WM_APP + 10;  // from the keyboard hook: wParam = wheel::Event
-
-// Until there is a card to show, a notice is a line in the log.
-class LogNotices : public ui::Notices {
-public:
-    void Show(const ui::Notice& n) override { Log(L"notice: %ls: %ls", n.title.c_str(), n.text.c_str()); }
-};
 
 // Until there is an overlay and there are widgets.
 class NoShell : public Shell {
@@ -54,7 +49,7 @@ public:
 struct App {
     HWND host = nullptr;
     Store settings, state;
-    LogNotices notices;
+    ui::NoticeCard notices;
     NoShell shell;
     Services services{settings, state, notices, shell};
     Actions actions;
