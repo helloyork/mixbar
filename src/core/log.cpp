@@ -13,12 +13,33 @@ namespace {
 
 std::mutex g_lock;
 std::wstring g_path;
+HANDLE g_file = INVALID_HANDLE_VALUE;
 std::wstring g_dataDir;
 
 std::wstring VFmt(const wchar_t* fmt, va_list ap) {
     wchar_t buf[2048];
     _vsnwprintf_s(buf, _TRUNCATE, fmt, ap);
     return buf;
+}
+
+void CloseFile() {
+    if (g_file != INVALID_HANDLE_VALUE) CloseHandle(g_file);
+    g_file = INVALID_HANDLE_VALUE;
+}
+
+// The log stays open between lines: closing a file that was written to makes virus scanners read it, which
+// took 5 to 8 ms for each line on the developer's machine, and over 100 when it was busy. Others may read it,
+// add to it (a second Mixbar started for a check) or delete it in the meantime.
+bool EnsureOpen() {
+    // Deleted, or thrown into the recycle bin, which only moves it: start another.
+    if (g_file != INVALID_HANDLE_VALUE && GetFileAttributesW(g_path.c_str()) == INVALID_FILE_ATTRIBUTES) CloseFile();
+    if (g_file != INVALID_HANDLE_VALUE) return true;
+    g_file = CreateFileW(g_path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_file == INVALID_HANDLE_VALUE) return false;
+    DWORD wrote;
+    if (GetLastError() != ERROR_ALREADY_EXISTS) WriteFile(g_file, "\xEF\xBB\xBF", 3, &wrote, nullptr);
+    return true;
 }
 
 }  // namespace
@@ -47,6 +68,7 @@ std::wstring DataDir() {
 
 void LogInit(const std::wstring& path) {
     std::lock_guard<std::mutex> hold(g_lock);
+    CloseFile();
     g_path = path;
 }
 
@@ -61,15 +83,18 @@ void Log(const wchar_t* fmt, ...) {
     wchar_t stamp[32];
     swprintf_s(stamp, L"%04u-%02u-%02u %02u:%02u:%02u.%03u  ", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute,
                st.wSecond, st.wMilliseconds);
-    const std::wstring line = stamp + msg + L"\n";
+    const std::wstring line = stamp + msg + L"\r\n";
     OutputDebugStringW(line.c_str());
 
+    const int wide = static_cast<int>(line.size());
+    std::string utf8(static_cast<size_t>(wide) * 3, '\0');
+    utf8.resize(WideCharToMultiByte(CP_UTF8, 0, line.c_str(), wide, utf8.data(), static_cast<int>(utf8.size()), nullptr, nullptr));
+
     std::lock_guard<std::mutex> hold(g_lock);
-    if (g_path.empty()) return;
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, g_path.c_str(), L"a, ccs=UTF-8") != 0 || !f) return;
-    fputws(line.c_str(), f);
-    fclose(f);
+    if (g_path.empty() || !EnsureOpen()) return;
+    // In one piece and without a buffer of ours: readers see whole lines at once, and a crash loses none.
+    DWORD wrote;
+    if (!WriteFile(g_file, utf8.data(), static_cast<DWORD>(utf8.size()), &wrote, nullptr)) CloseFile();
 }
 
 std::wstring Fmt(const wchar_t* fmt, ...) {
