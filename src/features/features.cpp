@@ -4,6 +4,7 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/panels/media_panel.h"
 #include "features/panels/output_panel.h"
 #include "features/panels/volume_panel.h"
 #include "features/solo.h"
@@ -48,6 +49,7 @@ void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
     const std::shared_ptr<SoloStatus> solo = RegisterSolo(services, actions, sessions);
     panels.Add(MakeVolumePanel(services, sessions, solo));
     panels.Add(MakeOutputPanel(services, outputs));
+    panels.Add(MakeMediaPanel(services, players));
 }
 
 }  // namespace mixbar
