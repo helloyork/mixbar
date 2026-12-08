@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A pull request's newer push cancels the run in progress, since only its latest commit matters.
+# A push to master lets the run in progress finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  x64:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake --preset x64 -DMIXBAR_BUILD=${{ github.run_number }}
+
+      - name: Build
+        run: cmake --build --preset x64-release
+
+      # The runner has no sound card: tests that need one belong in tools/, not here.
+      - name: Test
+        run: ctest --preset x64-release --verbose
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mixbar-x64
+          path: build/x64/bin/Release/mixbar.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  # Cross-built on an x64 runner, so its tests are built but not run.
+  arm64:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake --preset arm64 -DMIXBAR_BUILD=${{ github.run_number }}
+
+      - name: Build
+        run: cmake --build --preset arm64-release

@@ -6,6 +6,8 @@ CMakeUserPresets.json
 
 # Local notes, never committed.
 /CLAUDE.md
+/docs/plan/
+/.claude/
 
 # Editors and OS
 .vscode/

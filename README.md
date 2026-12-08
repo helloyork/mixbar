@@ -4,6 +4,7 @@ Windows 上的「声音 Game Bar」：一个热键呼出轮盘，一层叠层完
 
 - 策划：[docs/design.md](docs/design.md)
 - 技术方案：[docs/architecture.md](docs/architecture.md)
+- 更新日志：[CHANGELOG.md](CHANGELOG.md)
 
 ## 现状
 
