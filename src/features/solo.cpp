@@ -143,7 +143,14 @@ private:
         Tell();
     }
 
-    void Tell() { status_->Set(rules_.On(), rules_.On() ? rules_.Target() : audio::Target{}); }
+    void Tell() {
+        // Windows ends programs one after the other when it logs off, and the sound of one that has ended cannot be given
+        // back: it would be silent in the next session. So as long as others are muted, Mixbar's turn comes before theirs.
+        // Not otherwise, because who comes first is gone already when somebody else stops the log-off.
+        constexpr DWORD kFirst = 0x3FF, kAsUsual = 0x280;
+        SetProcessShutdownParameters(rules_.On() ? kFirst : kAsUsual, 0);
+        status_->Set(rules_.On(), rules_.On() ? rules_.Target() : audio::Target{});
+    }
 
     // Does what the rules say about these sessions. False if Solo is starting and did not, because what
     // to restore could not be written down.

@@ -475,6 +475,24 @@ TEST(ExitingMixbarEndsSolo) {
     CHECK(b.OwesNothing());
 }
 
+TEST(WhenWindowsLogsOffMixbarComesBeforeWhomItHasMuted) {
+    const auto level = [] {
+        DWORD now = 0, flags = 0;
+        return GetProcessShutdownParameters(&now, &flags) ? now : 0;
+    };
+    Bench b;
+    b.sessions->Play(L"game", 1);
+    b.sessions->Play(L"music", 2);
+    const DWORD others = level();  // what every program has that does not ask for another
+    b.Press(1, L"game");
+    CHECK(b.On() && level() > others);
+    b.Press(1, L"game");
+    CHECK(!b.On() && level() == others);
+    b.Press(1, L"game");
+    b.actions.reset();
+    CHECK(level() == others);
+}
+
 TEST(ExitingWhileTheAudioServiceHangsLeavesTheRecord) {
     Bench b;
     b.sessions->Play(kGame, 1);
