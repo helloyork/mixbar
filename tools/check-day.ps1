@@ -8,10 +8,10 @@
 # at 90 dB below full scale. Its windows get the messages that the keyboard hook and the mouse would send. It does not
 # touch the output device or the master volume (src\core\reach.h), and the sector of the devices is not in this wheel.
 #
-# -Openings opens everything that many times afterwards, the wheel, the overlay, every panel, a notice and the widget,
-# and says now and then what Mixbar holds. The screen must have room for all panels side by side, as the one above and
-# the usual one have; the rail brings a panel behind another forward instead of closing it. 800 take about ten
-# minutes. These numbers are for reading, not checked.
+# -Openings measures each panel alone, then opens everything that many times, the wheel, the overlay, every panel, a
+# notice and the widget, and says now and then what Mixbar holds. The screen must have room for all panels side by
+# side, as the one above and the usual one have; the rail brings a panel behind another forward instead of closing it.
+# 800 take about a quarter of an hour. These numbers are for reading, not checked.
 #
 # Prints a line for each step and ends with the number of steps that went wrong. Pictures are in <Work>\*.png.
 param(
@@ -362,6 +362,10 @@ function Test-Day {
 }
 
 function Test-Openings([IntPtr]$game) {
+    Say '-- each panel alone'
+    Hook 5 $game
+    foreach ($id in $rail.Keys) { Click-Rail $id; Leave; Say-Held "$id on the screen" 10; Click-Rail $id }
+    Hook 5 $game
     Say "-- everything, $Openings times"
     $step = [Math]::Max(1, [int]($Openings / 8))
     foreach ($i in 1..$Openings) {

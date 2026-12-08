@@ -87,7 +87,8 @@ function Get-StartLog {
     if (-not (Test-Path -LiteralPath $script:guardLog)) { return '' }
     $reader = New-Object IO.StreamReader ([IO.File]::Open($script:guardLog, 'Open', 'Read', 'ReadWrite, Delete')), ([Text.Encoding]::UTF8)
     try { $text = $reader.ReadToEnd() } finally { $reader.Close() }
-    $text.Substring([Math]::Min($script:guardFrom, $text.Length))
+    if ($text.Length -lt $script:guardFrom) { return $text }  # it had grown too long, and this Mixbar began another
+    $text.Substring($script:guardFrom)
 }
 function Start-Guarded([string]$exe, [string]$arguments, [string]$log) {
     $script:guardLog = $log
