@@ -153,18 +153,23 @@ private:
         if (l.applied < applied_) return true;
         std::vector<audio::Change> changes = rules_.Step(l.sessions);
         // In the file before the first of them is muted.
-        const bool refused = !Store() && starting;
+        const bool stored = Store();
+        const bool refused = !stored && starting;
         if (refused) {
             rules_.Stop();
             changes = rules_.Step(l.sessions);  // forgets the new records: those sessions can all be heard
             news_ = L" not started, because state.json could not be written;";
+        } else if (!stored) {
+            // The disk has become full since. Whoever starts to play now is heard: better than silent for good, should
+            // Mixbar not get to give the sound back.
+            rules_.TakeBackMutes(&changes);
         }
         if (!changes.empty()) {
             const std::wstring what = Summary(changes, l.sessions);
             applied_ = sessions_->Apply(std::move(changes));
             news_ += what;
         }
-        // One line, and after the sound has been seen to: every line opens the file again.
+        // One line, and after the sound has been seen to.
         if (!news_.empty()) Log(L"solo:%ls", news_.c_str());
         news_.clear();
         if (!rules_.On() && !starting_ && !rules_.Owes()) listening_.reset();

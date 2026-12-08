@@ -301,6 +301,55 @@ TEST(SoloDoesNotStartWhenItCannotBeRecorded) {
     CHECK(b.On() && b.sessions->Muted(2));
 }
 
+// The disk became full while Solo was on. Who comes now cannot be written down, so a crash would leave them silent.
+TEST(ANewcomerThatCannotBeRecordedIsHeard) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    CreateDirectoryW((b.path + L".tmp").c_str(), nullptr);
+    b.sessions->Play(kChat, 3);
+    b.sessions->Pump();
+    CHECK(b.On() && b.sessions->Muted(2) && !b.sessions->Muted(3));
+    b.Kill();
+    b.Restart();
+    CHECK(!b.sessions->Muted(2) && !b.sessions->Muted(3));
+
+    // With room again, the next news about the sessions has them muted.
+    b.Press(1, kGame);
+    CHECK(!b.On());
+    RemoveDirectoryW((b.path + L".tmp").c_str());
+    b.Press(1, kGame);
+    CreateDirectoryW((b.path + L".tmp").c_str(), nullptr);
+    b.sessions->Play(L"C:\\late.exe", 4);
+    b.sessions->Pump();
+    CHECK(b.On() && b.sessions->Muted(3) && !b.sessions->Muted(4));
+    RemoveDirectoryW((b.path + L".tmp").c_str());
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(b.sessions->Muted(4));
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2) && !b.sessions->Muted(3) && !b.sessions->Muted(4) && b.OwesNothing());
+}
+
+// Cut off in the middle of a record: those before it are there, and so is as much of it as is needed.
+TEST(AFileThatWasCutOffStillRestores) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kChat, 3);
+    b.Press(1, kGame);
+    CHECK(b.sessions->Muted(2) && b.sessions->Muted(3));
+    b.Kill();
+    const std::string file = b.File();
+    const size_t last = file.rfind("\"instance\"");
+    CHECK(last != std::string::npos);
+    std::ofstream(b.path, std::ios::binary) << file.substr(0, last + 14);
+    b.Restart();
+    CHECK(!b.sessions->Muted(2) && !b.sessions->Muted(3) && b.OwesNothing());
+    DeleteFileW((b.path + L".bak").c_str());
+}
+
 TEST(AfterACrashTheNextStartRestores) {
     Bench b;
     b.sessions->Play(kGame, 1);

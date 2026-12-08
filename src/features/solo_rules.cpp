@@ -123,6 +123,15 @@ std::vector<Change> SoloRules::Step(const std::vector<Session>& sessions) {
     return changes;
 }
 
+void SoloRules::TakeBackMutes(std::vector<Change>* changes) {
+    std::erase_if(*changes, [this](const Change& c) {
+        if (!c.muted || !*c.muted) return false;
+        std::erase_if(records_, [&](const Record& r) { return r.instance == c.instance; });
+        seen_.erase(c.instance);
+        return true;
+    });
+}
+
 bool SoloRules::GoOnWithAnother(const std::vector<Session>& sessions) {
     for (const Session& s : sessions)
         if (s.pid != target_.pid && audio::SamePath(s.path, target_.path)) {

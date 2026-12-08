@@ -33,6 +33,9 @@ public:
     // What to change now. Records of new mutes exist before it returns: store them (Save) before
     // carrying the changes out, so that a crash in between loses nothing.
     std::vector<audio::Change> Step(const std::vector<audio::Session>& sessions);
+    // The records could not be stored: takes the mutes out of what Step has just returned, and forgets that it ever
+    // decided on them. The next Step does so again.
+    void TakeBackMutes(std::vector<audio::Change>* changes);
 
     // Whether there are mutes of Solo's still to undo: every one while it is on, and afterwards those
     // of programs that are not running or whose device is gone.
