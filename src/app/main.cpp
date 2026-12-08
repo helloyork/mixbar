@@ -436,12 +436,25 @@ std::vector<wheel::Chord> OverlayHotkey(const Store& settings, const wheel::Chor
     return {chord};
 }
 
+// Somebody has pressed a key and is waiting, often while a game or a build takes every processor. Mixbar has only
+// milliseconds of work to do then, but at the usual priority it queues for them with everybody else, and twice: what
+// is drawn in software is finished by threads of the renderer, and the UI thread waits for those when it hands a
+// picture to DWM. With all processors taken, a notice took 90 ms instead of 2 and the overlay up to 0.5 s instead of
+// 10 ms. The whole process goes one step ahead, because the renderer's threads are not ours to set. Started with
+// another priority than the usual one, it keeps that.
+void GoAheadOfOthers() {
+    if (GetPriorityClass(GetCurrentProcess()) == NORMAL_PRIORITY_CLASS)
+        SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS);
+}
+
 int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     HANDLE singleton = checks.separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
     if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(nullptr, L"Mixbar 已经在运行了（看任务栏右下角的托盘）。", L"Mixbar", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
+
+    GoAheadOfOthers();
 
     // There is nothing to type into. When the overlay takes the focus, Windows would load the input method into this
     // process, for good: some 200 handles, 45 GDI objects and 3 MB. Whoever adds a text box has to do without this.
