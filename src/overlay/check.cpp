@@ -192,12 +192,14 @@ void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
     measure::LogHeld(L"panels running, before the first opening");
 
     // Until Show returns everything is drawn and handed to DWM. `taken` is when DWM has it, for its next frame.
-    std::vector<double> shown, taken, whileShown;
+    std::vector<double> shown, ran, taken, whileShown;
     const std::shared_ptr<ui::Device> device = ui::Device::Get(ui::Renderer::Software);
     for (int i = 0; i < count; ++i) {
+        const double ranBefore = measure::ThreadMilliseconds();
         const double start = measure::Milliseconds();
         overlay.Show();
         shown.push_back(measure::Milliseconds() - start);
+        ran.push_back(measure::ThreadMilliseconds() - ranBefore);
         if (device->Compositor()) device->Compositor()->WaitForCommitCompletion();
         taken.push_back(measure::Milliseconds() - start);
         Pump(300, &whileShown);
@@ -208,6 +210,7 @@ void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
     }
     if (count > 0) Log(L"check: the first opening: %.2f ms until it was drawn, %.2f ms until DWM had it", shown.front(), taken.front());
     measure::LogTimes(L"opening, until everything is drawn", shown);
+    measure::LogTimes(L"  the thread ran for", ran);
     measure::LogTimes(L"opening, until DWM has it", taken);
     measure::LogTimes(L"messages over 0.5 ms while it stands there", whileShown);
     measure::LogHeld(L"after the last opening");

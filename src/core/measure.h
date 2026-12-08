@@ -9,6 +9,9 @@ namespace mixbar::measure {
 
 double Milliseconds();     // of a clock that runs on, to take differences
 double CpuMilliseconds();  // that this process has used until now
+// That this thread has run until now. On a busy machine a step takes longer than that: the thread waits for a
+// processor, or for the software renderer. The first call takes 10 ms.
+double ThreadMilliseconds();
 
 // What the process holds: memory, handles, GDI and USER objects, threads.
 struct Held {

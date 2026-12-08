@@ -25,6 +25,27 @@ double CpuMilliseconds() {
     return ms(kernel) + ms(user);
 }
 
+double ThreadMilliseconds() {
+    const auto cycles = [] {
+        ULONG64 n = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &n);
+        return static_cast<double>(n);
+    };
+    // How many cycles a running thread counts in a millisecond. The most of a few tries: another thread may get in
+    // between.
+    static const double perMillisecond = [&] {
+        double most = 0;
+        for (int i = 0; i < 5; ++i) {
+            const double from = cycles(), start = Milliseconds();
+            double now = start;
+            while (now - start < 2) now = Milliseconds();
+            most = std::max(most, (cycles() - from) / (now - start));
+        }
+        return most;
+    }();
+    return cycles() / perMillisecond;
+}
+
 Held Now() {
     Held held;
     PROCESS_MEMORY_COUNTERS_EX m{};
