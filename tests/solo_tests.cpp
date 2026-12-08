@@ -1,0 +1,504 @@
+#include <windows.h>
+
+#include <fstream>
+#include <iterator>
+
+#include "check.h"
+#include "fake_sessions.h"
+#include "features/solo.h"
+
+using namespace mixbar;
+
+namespace {
+
+constexpr wchar_t kGame[] = L"C:\\game.exe", kMusic[] = L"C:\\music.exe", kChat[] = L"C:\\chat.exe";
+const HWND kWindow = reinterpret_cast<HWND>(0x1234);
+
+// A Mixbar with nothing in it but Solo, and a state.json of its own. Kill and Restart are a crash and
+// the next start; leaving the scope is an orderly exit.
+struct Bench {
+    Bench() {
+        wchar_t dir[MAX_PATH], file[MAX_PATH];
+        GetTempPathW(MAX_PATH, dir);
+        GetTempFileNameW(dir, L"mxb", 0, file);
+        path = file;
+        DeleteFileW(file);
+        Restart();
+    }
+    ~Bench() {
+        actions.reset();
+        DeleteFileW(path.c_str());
+    }
+    void Restart() {
+        actions.reset();
+        state = std::make_unique<Store>();
+        state->Load(path);
+        services = std::make_unique<Services>(Services{settings, *state, notices, shell});
+        services->sectorsChanged = [this] { ++sectorsChanged; };
+        actions = std::make_unique<Actions>();
+        RegisterSolo(*services, *actions, sessions, [this](const std::wstring& p) { return p != uninstalled; });
+        sessions->Pump();
+    }
+    // The process is gone from one moment to the next: nothing it would do on exit happens.
+    void Kill() {
+        const bool was = sessions->dead;
+        sessions->dead = true;  // what the destructor tries comes to nothing
+        const std::string file = File();
+        actions.reset();
+        std::ofstream(path, std::ios::binary) << file;
+        sessions->dead = was;
+    }
+    void Press(DWORD pid, const wchar_t* program) {
+        sessions->front = {pid, program, program};
+        Solo().Run(kWindow);
+        sessions->Pump();
+    }
+    SectorAction& Solo() { return *actions->Find(L"solo"); }
+    bool On() { return Solo().Describe(kWindow).on; }
+    std::string File() const {
+        std::ifstream f(path, std::ios::binary);
+        return {std::istreambuf_iterator<char>(f), {}};
+    }
+    bool OwesNothing() const { return File().find("\"session\"") == std::string::npos; }
+
+    std::wstring path, uninstalled;
+    Store settings;
+    std::unique_ptr<Store> state;
+    FakeNotices notices;
+    FakeShell shell;
+    std::unique_ptr<Services> services;
+    std::shared_ptr<FakeSessions> sessions = std::make_shared<FakeSessions>();
+    std::unique_ptr<Actions> actions;
+    int sectorsChanged = 0;
+};
+
+}  // namespace
+
+TEST(SoloMutesEverybodyElseAndGivesItBack) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kMusic, 2, L"headset");
+    b.sessions->PlaySystemSounds();
+    b.Press(1, kGame);
+    CHECK(b.On());
+    CHECK(!b.sessions->Muted(1) && b.sessions->world[1].muted && b.sessions->world[2].muted);
+    CHECK(b.sessions->world[3].muted);  // the system sounds are one of the others
+    b.Press(1, kGame);
+    CHECK(!b.On());
+    for (const audio::Session& s : b.sessions->world) CHECK(!s.muted);
+    CHECK(b.OwesNothing());
+}
+
+TEST(TheSectorShowsWhoseSoloItIs) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    wheel::Item item = b.Solo().Describe(kWindow);
+    CHECK(!item.on && item.detail.empty());
+    b.Press(1, kGame);
+    item = b.Solo().Describe(nullptr);
+    CHECK(item.on && item.detail == kGame);
+    CHECK(b.sectorsChanged == 1);
+}
+
+TEST(WhatWasMutedBeforeSoloStaysMuted) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kChat, 3);
+    b.sessions->MuteByHand(3, true);
+    b.Press(1, kGame);
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2));
+    CHECK(b.sessions->Muted(3));
+}
+
+// Two windows of one player share an identifier, and only one of them was muted by us.
+TEST(TheMutedOneOfTwoWindowsStaysMuted) {
+    for (const bool mutedFirst : {true, false}) {
+        Bench b;
+        b.sessions->Play(kGame, 1);
+        b.sessions->Play(kMusic, 2);
+        b.sessions->Play(kMusic, 3);
+        const DWORD muted = mutedFirst ? 2 : 3, heard = mutedFirst ? 3 : 2;
+        b.sessions->MuteByHand(muted, true);
+        b.Press(1, kGame);
+        CHECK(b.sessions->Muted(heard));
+        b.Press(1, kGame);
+        CHECK(b.sessions->Muted(muted) && !b.sessions->Muted(heard));
+        CHECK(b.OwesNothing());
+    }
+}
+
+TEST(WhatTheUserUnmutesDuringSoloIsLeftAsTheyPutIt) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kChat, 3);
+    b.Press(1, kGame);
+    b.sessions->MuteByHand(2, false);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.sessions->Muted(2));  // not muted again
+    // The program opens a second session: the user wants to hear it, so that one is left alone as well.
+    b.sessions->Play(kMusic, 2, L"headset");
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.sessions->world.back().muted);
+    // They mute it again, and that too is their doing: it outlasts Solo.
+    b.sessions->MuteByHand(2, true);
+    b.sessions->Tell();
+    b.Press(1, kGame);
+    CHECK(b.sessions->Muted(2));
+    CHECK(!b.sessions->Muted(3));
+    CHECK(b.OwesNothing());
+}
+
+TEST(ANewcomerIsMutedAndRestoredWithTheRest) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.Press(1, kGame);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(b.sessions->Muted(2));
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2));
+}
+
+// A second process of a program we muted starts with that mute. It is ours, not the user's.
+TEST(ANewcomerThatInheritsOurMuteIsRestoredToo) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    CHECK(b.sessions->Play(kMusic, 3).muted);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2) && !b.sessions->Muted(3));
+    // Also when it starts in the very moment Solo ends.
+    b.Press(1, kGame);
+    b.sessions->Play(kMusic, 4);
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(4));
+}
+
+TEST(ANewSessionOfTheTargetIsHeard) {
+    Bench b;
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);  // it has no sound yet
+    CHECK(b.On() && b.sessions->Muted(2));
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(L"C:\\webview.exe", 9).helperOf = {1};
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.sessions->Muted(1) && !b.sessions->Muted(9));
+}
+
+TEST(SoloEndsFromAnyProgram) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.Press(2, kMusic);
+    CHECK(!b.On());
+    CHECK(!b.sessions->Muted(1) && !b.sessions->Muted(2));
+}
+
+// Ended and started again for the other program at once, before the first one's mutes were undone.
+TEST(TheNextTargetIsFreedOfTheLastSolosMute) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->front = {2, kMusic, kMusic};
+    b.Solo().Run(kWindow);
+    b.Solo().Run(kWindow);
+    b.sessions->Pump();
+    CHECK(b.On() && b.sessions->Muted(1) && !b.sessions->Muted(2));
+    b.Press(2, kMusic);
+    CHECK(!b.sessions->Muted(1) && !b.sessions->Muted(2));
+    CHECK(b.OwesNothing());
+}
+
+// A program that still has a mute of ours on file starts, silent, and is the one to be heard.
+TEST(ATargetThatComesBackSilentIsHeard) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(2);
+    b.Press(1, kGame);
+    CHECK(b.sessions->Play(kMusic, 7).muted);
+    b.Press(7, kMusic);
+    CHECK(b.On() && !b.sessions->Muted(7) && b.sessions->Muted(1));
+    b.Press(7, kMusic);
+    CHECK(!b.sessions->Muted(7) && !b.sessions->Muted(1));
+    CHECK(b.OwesNothing());
+}
+
+TEST(SoloEndsWhenItsTargetExits) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(1);
+    b.sessions->Pump();
+    CHECK(!b.On());
+    CHECK(!b.sessions->Muted(2));
+    CHECK(b.sessions->Subscribers() == 0);
+}
+
+TEST(SoloGoesOnWithAnotherWindowOfItsTarget) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kGame, 5);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(1);
+    b.sessions->Pump();
+    CHECK(b.On() && b.sessions->Muted(2) && !b.sessions->Muted(5));
+    b.sessions->Quit(5);
+    b.sessions->Pump();
+    CHECK(!b.On() && !b.sessions->Muted(2));
+}
+
+TEST(WhatToRestoreIsInTheFileBeforeAnythingIsMuted) {
+    Bench b;
+    int mutes = 0;
+    b.sessions->beforeApply = [&](const std::vector<audio::Change>& changes) {
+        const auto saved = json::Parse(b.File());
+        for (const audio::Change& c : changes) {
+            if (!*c.muted) continue;
+            ++mutes;
+            bool found = false;
+            if (saved)
+                for (const json::Value& v : (*saved)[L"solo"][L"muted"].Items()) found |= v[L"instance"].AsString() == c.instance;
+            CHECK(found);
+        }
+    };
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Play(kChat, 3);  // and the same for a newcomer
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(mutes == 2);
+}
+
+TEST(SoloDoesNotStartWhenItCannotBeRecorded) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    CreateDirectoryW((b.path + L".tmp").c_str(), nullptr);  // the store cannot write its temporary file
+    b.Press(1, kGame);
+    RemoveDirectoryW((b.path + L".tmp").c_str());
+    CHECK(!b.On() && !b.sessions->Muted(2) && b.sessions->applies == 0);
+    CHECK(b.notices.shown.size() == 1 && b.notices.shown[0].tone == ui::Notice::Tone::Quiet);
+    b.Press(1, kGame);
+    CHECK(b.On() && b.sessions->Muted(2));
+}
+
+TEST(AfterACrashTheNextStartRestores) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kChat, 3);
+    b.sessions->MuteByHand(3, true);
+    b.Press(1, kGame);
+    b.Kill();
+    CHECK(b.sessions->Muted(2));
+    b.Restart();
+    CHECK(!b.On());
+    CHECK(!b.sessions->Muted(2) && b.sessions->Muted(3));
+    CHECK(b.OwesNothing());
+    CHECK(b.sessions->Subscribers() == 0);
+}
+
+TEST(AfterACrashTheMutedOneOfTwoWindowsStaysMuted) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.sessions->Play(kMusic, 3);
+    b.sessions->MuteByHand(3, true);
+    b.Press(1, kGame);
+    b.Kill();
+    b.Restart();
+    CHECK(!b.sessions->Muted(2) && b.sessions->Muted(3));
+}
+
+// Windows would let the program start silent, weeks later perhaps.
+TEST(AProgramThatIsNotRunningIsRestoredWhenItPlaysAgain) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(2);
+    b.Press(1, kGame);
+    CHECK(!b.On());
+    CHECK(!b.OwesNothing());
+    // Mixbar starts again in between, twice, once after a crash.
+    b.Restart();
+    b.Kill();
+    b.Restart();
+    CHECK(!b.OwesNothing());
+    CHECK(b.sessions->Play(kMusic, 7).muted);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.sessions->Muted(7));
+    CHECK(b.OwesNothing());
+    CHECK(b.sessions->Subscribers() == 0);
+}
+
+TEST(AProgramThatRestartsDuringSoloIsRestoredOnce) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(2);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    b.sessions->Play(kMusic, 3);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(b.sessions->Muted(3));
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(3));
+    CHECK(b.OwesNothing());
+}
+
+TEST(UnmutingARestartedProgramByHandSettlesItsOldRecord) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->Quit(2);
+    b.sessions->Play(kMusic, 3);
+    b.sessions->Tell();
+    b.sessions->Pump();
+    b.sessions->MuteByHand(3, false);
+    b.sessions->Tell();
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(3));
+    CHECK(b.OwesNothing() && b.sessions->Subscribers() == 0);
+}
+
+TEST(AnUnpluggedDeviceIsRestoredWhenItComesBack) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2, L"headset");
+    b.Press(1, kGame);
+    b.sessions->Quit(2);  // its session went with the headset
+    b.Press(1, kGame);
+    b.sessions->Play(kMusic, 2, L"speakers");  // another device has its own volume and mute
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.OwesNothing());
+    b.sessions->Play(kMusic, 2, L"headset");
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(!b.sessions->world.back().muted && b.OwesNothing());
+}
+
+TEST(AnUninstalledProgramIsOwedNothing) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    // What counts is the executable that plays, because Windows files the mute under that one. It may be
+    // a helper of a program that is still there: the WebView2 runtime moves with every update.
+    b.sessions->Play(kMusic, 2).ownerPath = kChat;
+    b.Press(1, kGame);
+    b.sessions->Quit(2);
+    b.Press(1, kGame);
+    b.uninstalled = kMusic;
+    b.Restart();
+    CHECK(b.OwesNothing() && b.sessions->Subscribers() == 0);
+}
+
+TEST(ExitingMixbarEndsSolo) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.actions.reset();  // without another Pump: nothing comes back to the UI thread any more
+    CHECK(!b.sessions->Muted(2));
+    CHECK(b.OwesNothing());
+}
+
+TEST(ExitingWhileTheAudioServiceHangsLeavesTheRecord) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    b.Press(1, kGame);
+    b.sessions->dead = true;
+    b.actions.reset();
+    CHECK(b.sessions->Muted(2) && !b.OwesNothing());
+    b.sessions->dead = false;
+    b.Restart();
+    CHECK(!b.sessions->Muted(2) && b.OwesNothing());
+}
+
+TEST(SoloListensOnlyWhileItIsOn) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    CHECK(b.sessions->Subscribers() == 0);
+    b.Press(1, kGame);
+    CHECK(b.sessions->Subscribers() == 1 && b.sessions->ends.size() == 1);
+    b.Press(1, kGame);
+    CHECK(b.sessions->Subscribers() == 0 && b.sessions->ends.empty());
+}
+
+// A list that was read before our mutes were carried out shows everybody unmuted. That is not the user.
+TEST(AListFromBeforeOurChangeIsNotTheUsersDoing) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    const audio::Listing old = b.sessions->List();
+    b.Press(1, kGame);
+    b.sessions->Tell(old);
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2));
+}
+
+TEST(SoloNeedsAProgramInFront) {
+    Bench b;
+    b.sessions->Play(kMusic, 2);
+    b.sessions->front = {};
+    b.Solo().Run(nullptr);
+    b.sessions->Pump();
+    CHECK(!b.On() && !b.sessions->Muted(2));
+    CHECK(b.notices.shown.size() == 1 && b.notices.shown[0].tone == ui::Notice::Tone::Quiet);
+    CHECK(b.sessions->Subscribers() == 0);
+}
+
+TEST(SoloWorksWithoutAnySession) {
+    Bench b;
+    b.Press(1, kGame);
+    CHECK(b.On());
+    b.sessions->Play(kMusic, 2);  // a device was plugged in, and somebody plays
+    b.sessions->Tell();
+    b.sessions->Pump();
+    CHECK(b.sessions->Muted(2));
+    b.Press(1, kGame);
+    CHECK(!b.sessions->Muted(2));
+}
+
+TEST(SoloHoldsWithManySessions) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    for (DWORD i = 0; i < 30; ++i) b.sessions->Play(L"C:\\app" + std::to_wstring(i) + L".exe", 100 + i);
+    for (DWORD i = 0; i < 30; i += 3) b.sessions->MuteByHand(100 + i, true);
+    b.Press(1, kGame);
+    for (DWORD i = 0; i < 30; ++i) CHECK(b.sessions->Muted(100 + i));
+    b.Press(1, kGame);
+    for (DWORD i = 0; i < 30; ++i) CHECK(b.sessions->Muted(100 + i) == (i % 3 == 0));
+}
+
+TEST(ADamagedRecordIsHarmless) {
+    Bench b;
+    b.Kill();
+    std::ofstream(b.path, std::ios::binary) << R"({"solo":{"muted":[1,{"session":""},{"name":"x"}],"left":"no"}})";
+    b.Restart();
+    CHECK(!b.On() && b.sessions->Subscribers() == 0);
+}

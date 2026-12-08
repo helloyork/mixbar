@@ -19,6 +19,7 @@
 #include "app/tray.h"
 #include "audio/background.h"
 #include "audio/master_volume.h"
+#include "audio/sessions.h"
 #include "core/log.h"
 #include "core/store.h"
 #include "core/ui_thread.h"
@@ -220,6 +221,14 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         DestroyWindow(hwnd);
         return 0;
+    case WM_ENDSESSION:
+        // Windows ends the process as soon as this returns, without the rest of Run. Features undo now what
+        // they undo on exit, or a Solo would outlast the restart.
+        if (app && wp) {
+            app->scrolled = nullptr;
+            app->actions = Actions();
+        }
+        return 0;
     case WM_DESTROY:
         if (app) app->tray.Remove();
         PostQuitMessage(0);
@@ -261,14 +270,19 @@ float AimArg(const std::vector<std::wstring>& args) {
     return aim ? static_cast<float>(_wtof(aim->c_str())) : -1.0f;
 }
 
-// --render-wheel <png> [--dpi N] [--select N] [--aim DEG]: paints the default wheel into a PNG and exits.
+// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N]: paints the default wheel into a PNG and
+// exits. --on paints these sectors as switches that are on.
 int RenderWheel(HINSTANCE instance, const std::vector<std::wstring>& args) {
     wheel::Wheel w;
     if (!w.Create(instance)) {
         Log(L"render: could not create the wheel");
         return 2;
     }
-    w.SetItems(DescribeSectors(SectorIds(Store()), Actions(), nullptr));
+    std::vector<wheel::Item> items = DescribeSectors(SectorIds(Store()), Actions(), nullptr);
+    if (const std::wstring* on = Arg(args, L"--on"))
+        for (const wchar_t digit : *on)
+            if (digit >= L'0' && digit < L'0' + static_cast<int>(items.size())) items[digit - L'0'].on = true;
+    w.SetItems(std::move(items));
     audio::MasterVolume volume;
     volume.Acquire();
     w.SetCenter(CenterFor(volume));
@@ -453,6 +467,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (GetFullPathNameW(data->c_str(), MAX_PATH, full, nullptr)) SetDataDir(full);
     }
     LogInit(DataDir() + L"\\mixbar.log");
+    // --sessions-under <folder>: for checks on a computer somebody is listening to. Only the sound of
+    // programs inside this folder is seen or changed.
+    if (const std::wstring* folder = Arg(args, L"--sessions-under")) audio::LimitSessionsTo(*folder);
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;
     int rc;

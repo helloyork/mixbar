@@ -34,6 +34,8 @@ private:
     static LRESULT CALLBACK Proc(int code, WPARAM wp, LPARAM lp);
     static DWORD WINAPI ThreadMain(void* param);
     void Dispatch(const Verdict& v);
+    void SyncModifiers();
+    void WatchWhileOpen();
 
     ChordTracker tracker_{Chord{}};
     HWND target_ = nullptr;
@@ -42,6 +44,7 @@ private:
     DWORD threadId_ = 0;
     HANDLE ready_ = nullptr;
     bool installed_ = false;
+    UINT_PTR watch_ = 0;  // hook thread's timer, only while the wheel is open
 };
 
 }  // namespace wheel

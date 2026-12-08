@@ -44,7 +44,7 @@ private:
     ComPtr<ID2D1PathGeometry> Sector(D2D1_POINT_2F c, float r0, float r1, float a0, float a1) const;
 
     ComPtr<ID2D1Factory1> factory_;
-    ComPtr<IDWriteTextFormat> glyph_, label_, detail_, value_, caption_;
+    ComPtr<IDWriteTextFormat> glyph_, glyphOn_, label_, detail_, value_, caption_;
 };
 
 // The system accent colour, as the taskbar and Start show it.
