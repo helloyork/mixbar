@@ -4,6 +4,9 @@
 //        the waveform in every style, on dark and on light, at 100, 150 and 200 % (wave-96.png, -144, -192), and ten
 //        pictures in a row of each style, a sixtieth of a second apart (wave-frames.png). Of made-up music, or of
 //        what the program with this process id plays during the next seconds (tone.exe, say)
+//   widgets screens <folder>
+//        whole screens, with made-up music: two waveforms on the overlay with the settings of one, one of them being
+//        dragged, and both after the overlay has gone (card-96.png, drag-96.png, alone-96.png, and at 144 and 192)
 //   widgets cost [--width 360] [--height 96] [--dpi 144]
 //        how long one picture of the waveform takes to work out, in every style
 //   widgets live <file> --pid N [--count 1] [--drive]
@@ -27,6 +30,7 @@
 #include "audio/capture.h"
 #include "core/measure.h"
 #include "core/ui_thread.h"
+#include "screens.h"
 #include "ui/offscreen.h"
 #include "ui/window.h"
 #include "widgets/wave.h"
@@ -205,6 +209,13 @@ int Draw(const std::wstring& folder) {
     return good ? 0 : 1;
 }
 
+int Screens(const std::wstring& folder) {
+    const Sound sound = MadeUp();
+    if (DrawScreens(folder, sound.ring, sound.end)) return 0;
+    std::printf("a picture could not be made: is the folder there?\n");
+    return 1;
+}
+
 int Cost() {
     const float scale = static_cast<float>(Number(L"--dpi", 144)) / 96;
     const float width = static_cast<float>(Number(L"--width", kWidth)), height = static_cast<float>(Number(L"--height", kHeight));
@@ -332,6 +343,7 @@ int wmain(int argc, wchar_t** argv) {
     ui_thread::Init();
     int result = 2;
     if (g_args.size() >= 2 && g_args[0] == L"wave") result = Draw(g_args[1]);
+    else if (g_args.size() >= 2 && g_args[0] == L"screens") result = Screens(g_args[1]);
     else if (!g_args.empty() && g_args[0] == L"cost") result = Cost();
     else if (g_args.size() >= 2 && g_args[0] == L"live") result = Live(g_args[1]);
     else std::printf("see the top of tools/widgets/widgets.cpp\n");
