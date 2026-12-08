@@ -335,7 +335,7 @@ public:
         scroll.SetGrow(1);
         MakeSettings(scroll.Content());
         root->Add<Divider>();
-        auto& foot = root->Add<Label>(L"收起叠层后继续录。关闭面板就停止，没存下的声音随即清除。", TextStyle::Caption);
+        auto& foot = root->Add<Label>(L"面板开着就一直录，收起叠层、重启 Mixbar 后也会继续。关闭面板就停止，没存下的声音随即清除。", TextStyle::Caption);
         foot.SetWrap(true);
         foot.SetMargin({theme::kPadding, 9, theme::kPadding, 11});
 

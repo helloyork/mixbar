@@ -271,7 +271,7 @@ try {
     Start-Mixbar
     $log = LogSince
     Check 'the panel that was open runs before the overlay is shown' (($log -match 'panel volume starts; it was open') -and -not (Seen))
-    Check 'the others do not' (-not ($log -match 'panel (output|media) starts'))
+    Check 'the others do not' (-not ($log -match 'panel (output|media|who|noise|replay) starts'))
     Hook 5 (GameWindow)
     Check 'the hotkey shows the overlay' (Seen)
     Check 'on the screen it was told' ((LogSince) -match 'overlay shown on 1920x1080 at 96 dpi')
@@ -345,8 +345,9 @@ try {
     $open = (State).open
     Check 'its cross closes the panel' (((LogSince) -match 'panel volume stops') -and @($open) -notcontains 'volume')
     [Win]::Shot((Overlay), "$Work\8-closed.png")
-    # The first button of the rail, which is in the middle of the left edge: a name, then three buttons of 44.
-    Click 38 507
+    # The first button of the rail, which is in the middle of the left edge: three groups with a name each, and six
+    # buttons of 44 in all. It moves when a panel is added.
+    Click 38 413
     $open = (State).open
     Check 'its button on the rail opens it' (((LogSince) -match 'panel volume starts') -and (@($open) -join ' ') -eq 'volume') (@($open) -join ' ')
     Check 'where it was' ((Place 'volume') -eq $panelAt) (Place 'volume')
