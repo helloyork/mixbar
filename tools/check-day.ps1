@@ -38,9 +38,11 @@ if (-not $Inner) {
     foreach ($old in 'result.txt', 'data\state.json', 'data\mixbar.log') { if (Test-Path "$Work\$old") { Remove-Item "$Work\$old" } }
     Get-ChildItem $Work -Filter *.png | Remove-Item
     Get-ChildItem "$Work\saved" -Filter *.wav | Remove-Item
-    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds (300 + 2 * $Openings) -WorkingDirectory $Work `
+    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds (600 + 2 * $Openings) -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Screen $Screen -Openings $Openings -Inner"
-    Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8
+    $said = @(Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8)
+    $said
+    if ($said[-1] -notmatch '^\d+ wrong$') { 'WRONG it was ended before it was through'; '1 wrong' }
     Show-Sound $heard
     return
 }
@@ -222,7 +224,7 @@ function Click-Rail([string]$id, [int]$wait = 300) { Click 38 ($height / $scale 
 
 $script:tone = @{}
 function Start-Tone([string]$name, [string]$arguments) {
-    $p = Start-Process "$tones\$name.exe" "--seconds $(280 + 2 * $Openings) --db -90 $arguments" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Work\$name.out"
+    $p = Start-Process "$tones\$name.exe" "--seconds $(580 + 2 * $Openings) --db -90 $arguments" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$Work\$name.out"
     $null = $p.Handle
     $script:tone[$name] = $p
 }
