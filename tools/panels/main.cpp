@@ -195,19 +195,22 @@ std::vector<Shot> VolumeShots() {
         shots.push_back(shot);
     }
     {
-        // One program has exited and another has come while the pointer is there; Solo has just been ended with it.
+        // Solo for a program whose name does not fit. One program has exited and another has come while the pointer is
+        // there.
+        const std::wstring alone = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
         World world = UsualPrograms();
         Shot shot = world.Make(L"held");
-        shot.make = [world](Surroundings& around) {
+        shot.make = [world, alone](Surroundings& around) {
             *world.sessions = *UsualPrograms().sessions;
-            world.solo->Set(true, {100, L"", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"});
+            for (auto& s : world.sessions->world) s.muted = s.name != alone;
+            world.solo->Set(true, {100, L"", alone});
             return MakeVolumePanel(around.services, world.sessions, world.solo, [device = world.device] { return device; });
         };
         shot.pose = [world](PanelStage& stage) {
             PointAtARow(stage);
             world.sessions->Quit(101);
             World more = world;
-            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
+            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f, true);
             world.sessions->Tell();
         };
         shots.push_back(shot);
