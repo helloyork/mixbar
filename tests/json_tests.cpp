@@ -98,6 +98,59 @@ TEST(StoreKeepsAFileItCannotParse) {
     DeleteFileW((path + L".bad").c_str());
 }
 
+TEST(StoreSavesSoonWhatItHeldWhenAsked) {
+    const std::wstring path = TempFile(L"soon.json");
+    DeleteFileW(path.c_str());
+    {
+        Store a;
+        a.Load(path);
+        for (int i = 1; i <= 50; ++i) {
+            a.Section(L"panels").Set(L"x", i);
+            a.SaveSoon();
+        }
+        a.Finish();
+        Store b;
+        CHECK(b.Load(path));
+        CHECK(b.Root()[L"panels"][L"x"].AsInt() == 50);
+        a.Section(L"panels").Set(L"x", 51);
+        a.SaveSoon();
+    }  // going away finishes it as well
+    Store c;
+    CHECK(c.Load(path));
+    CHECK(c.Root()[L"panels"][L"x"].AsInt() == 51);
+    CHECK(!Exists(path + L".tmp"));
+    DeleteFileW(path.c_str());
+}
+
+// What has to be on the disk now is there when Save returns, and the older text that was waiting for its turn
+// does not come after it.
+TEST(StoreKeepsTheOrderOfSaveAndSaveSoon) {
+    const std::wstring path = TempFile(L"order.json");
+    DeleteFileW(path.c_str());
+    Store a;
+    a.Load(path);
+    for (int i = 0; i < 20; ++i) {
+        a.Section(L"panels").Set(L"x", i);
+        a.SaveSoon();
+        a.Section(L"solo").Set(L"muted", i);
+        CHECK(a.Save());
+        if (i % 2) a.Finish();
+        Store b;
+        CHECK(b.Load(path));
+        CHECK(b.Root()[L"panels"][L"x"].AsInt(-1) == i && b.Root()[L"solo"][L"muted"].AsInt(-1) == i);
+    }
+    DeleteFileW(path.c_str());
+}
+
+TEST(StoreWithoutAFileWritesNothing) {
+    Store s;
+    s.Section(L"a").Set(L"b", 1);
+    s.SaveSoon();
+    s.Finish();
+    CHECK(!s.Save());
+    CHECK(!Exists(L".tmp"));
+}
+
 TEST(StoreNeverOverwritesAFileItCouldNotOpen) {
     const std::wstring path = TempFile(L"locked.json");
     WriteText(path, "{\"a\": 1}");
