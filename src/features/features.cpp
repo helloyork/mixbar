@@ -4,6 +4,7 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/panels/who_panel.h"
 #include "features/replay.h"
 #include "features/solo.h"
 
@@ -35,7 +36,7 @@ private:
 
 }  // namespace
 
-void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Panels& panels) {
+void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
     RegisterOutput(services, actions);
@@ -44,6 +45,8 @@ void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Pan
     RegisterMute(services, actions, sessions);
     RegisterSolo(services, actions, sessions);
     RegisterReplay(services, actions, std::make_shared<Replay>(services.settings));
+    const auto listening = std::make_shared<Listening>(sessions);
+    RegisterWho(services, actions, panels, listening);
 }
 
 }  // namespace mixbar
