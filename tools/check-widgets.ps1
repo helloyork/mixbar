@@ -15,7 +15,7 @@
 # the styles, and no program is ever in front, so hiding behind a full-screen program is left to the unit tests.
 #
 # About a minute. -Cost measures instead what Mixbar uses with one waveform while there is sound, in silence and hidden,
-# and with three (two minutes). The waveform draws with DWM's frames, so this starts with how often there is one: when
+# and with three, and whether anything is left behind each time it comes and goes (three minutes). The waveform draws with DWM's frames, so this starts with how often there is one: when
 # the monitors are off it is about four times a second, and the numbers say nothing about a screen that is on.
 param(
     [Parameter(Mandatory)][string]$Work,
@@ -36,7 +36,7 @@ if (-not $Inner) {
     foreach ($old in 'result.txt', 'data\state.json', 'data\mixbar.log') { if (Test-Path "$Work\$old") { Remove-Item "$Work\$old" } }
     Get-ChildItem $Work -Filter *.png | Remove-Item
     $more = if ($Cost) { '-Cost' } else { '' }
-    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 240 -WorkingDirectory $Work `
+    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 300 -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" $more -Inner"
     Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8
     return
@@ -237,7 +237,7 @@ function Start-Tone([string]$name, [string]$arguments) {
     $null = $p.Handle
     $p
 }
-$playing = '--seconds 230 --db -50 --hz 300 --on 700 --off 300'
+$playing = '--seconds 290 --db -50 --hz 300 --on 700 --off 300'
 function Wait-Until([scriptblock]$what, [int]$ms) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while (-not (& $what)) { if ($clock.ElapsedMilliseconds -gt $ms) { return $false }; Start-Sleep -Milliseconds 50 }
@@ -392,6 +392,11 @@ function Measure-Mixbar([string]$what) {
     Say ("  {0,-26} {1,7:0.0} ms of CPU in {2:0.0} s = {3:0.00} % of a core | {4} of {5} windows shown | {6} threads, {7} of them listen | {8:0.0} MB" -f `
         $what, $ms, ($took / 1000), ($ms / $took * 100), (ShownWindows).Count, (Windows).Count, $script:mixbar.Threads.Count, $listening, ($script:mixbar.PrivateMemorySize64 / 1MB))
 }
+function Say-Held([string]$what) {
+    Start-Sleep -Seconds 3
+    $script:mixbar.Refresh()
+    Say ("  {0,-40} {1} handles | {2} threads | {3:0.0} MB" -f $what, $script:mixbar.HandleCount, $script:mixbar.Threads.Count, ($script:mixbar.PrivateMemorySize64 / 1MB))
+}
 function Measure-Widgets {
     $flush = [Win]::FlushMs()
     Say ("DWM has a frame every {0:0.0} ms, {1:0} a second{2}" -f $flush, (1000 / $flush), $(if ($flush -gt 40) { ': the monitors are off, and the numbers with sound are too low' }))
@@ -410,6 +415,21 @@ function Measure-Widgets {
         Measure-Mixbar 'hidden'
         [void](Stop-Mixbar)
     }
+    # What is left behind may be there once. It must not grow.
+    Say 'one of them, again and again'
+    $music = Start-Tone 'music' $playing
+    Set-Widgets 1 $false
+    Start-Mixbar
+    foreach ($round in 1..3) {
+        foreach ($i in 1..40) { foreach ($event in 1, 2, 3) { [void][Win]::PostMessageW($script:main, 0x8000 + 10, [IntPtr]$event, [IntPtr]::Zero); Start-Sleep -Milliseconds 70 } }
+        Say-Held 'hidden and shown 20 times'
+    }
+    foreach ($round in 1..3) {
+        foreach ($i in 1..40) { [void][Win]::PostMessageW($script:main, 0x8000 + 10, [IntPtr]5, [IntPtr]::Zero); Start-Sleep -Milliseconds 220 }
+        Say-Held 'the overlay shown and put away 20 times'
+    }
+    Check 'it is still there' ((ShownWindows).Count -eq 1 -and (Captures) -eq 1 -and -not (Seen))
+    [void](Stop-Mixbar)
 }
 
 $perMs = [Win]::CyclesPerMs()
