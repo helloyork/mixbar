@@ -58,7 +58,7 @@ bool KeyboardHook::EscapeIsOurs() const {
     const HWND window = escapeFor_;
     if (!window) return false;
     const HWND front = GetForegroundWindow();
-    if (!front || front == window) return true;
+    if (!front || front == window || front == escapeFrom_) return true;
     if (MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) return false;
     // Few windows are ever above one that is always on top. The limit is for a stack that changes meanwhile.
     HWND above = window;

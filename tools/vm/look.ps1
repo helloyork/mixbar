@@ -62,7 +62,17 @@ try {
         $at = [Desk]::RectOf((Get-Overlay))
         Check 'with the pointer on the second monitor, the overlay opens there' ($at[0] -eq $b.X -and $at[1] -eq $b.Y) "$at; monitor $b"
         Look 'two-second' 'the overlay on the second monitor, both panels inside it'
-        $null = Hide-Overlay
+        # The program in front is on the first monitor, and Windows may have left the focus there.
+        Check 'Esc puts it away, although the program that was in front is on the other monitor' (Hide-Overlay) (Get-Front)
+        $null = Show-Overlay
+        Click-At ($b.X + 190) ($b.Y + 84)
+        $had = Get-Front
+        Set-Front $game.MainWindowHandle
+        [Desk]::Tap($VK.Esc)
+        Start-Sleep -Milliseconds 800
+        Check 'after a click on that program Esc is for the program, and the overlay stays' (Test-Overlay) "in front: $had, then $(Get-Front)"
+        Press-Overlay
+        Check 'the hotkey puts it away' (Wait-For { -not (Test-Overlay) } 3000)
         [Desk]::MoveTo(500, 900)
         $null = Show-Overlay
         $at = [Desk]::RectOf((Get-Overlay))

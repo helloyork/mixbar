@@ -476,7 +476,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     app.panels.Add(widgets::MakeWidgetsPanel(app.services, *app.widgets));
     if (checks.samplePanels) RegisterSamplePanels(app.services, app.panels);
     app.overlay = std::make_unique<overlay::Overlay>(app.state, app.panels);
-    app.overlay->onTakeEscape = [&app](HWND window) { app.hook.TakeEscapeFor(window); };
+    app.overlay->onTakeEscape = [&app](HWND window, HWND from) { app.hook.TakeEscapeFor(window, from); };
     if (checks.screen) app.overlay->Pretend(*checks.screen);
     app.overlay->GetDesk().SetGuests(app.widgets.get());
     app.shell.overlay = app.overlay.get();

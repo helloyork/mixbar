@@ -123,8 +123,9 @@ void Overlay::Show(HWND front) {
     desk_.Show(place_.screen, {place_.monitor.left, place_.monitor.top});
     window_.Show();
     shownAt_ = GetTickCount64();
+    const HWND from = GetForegroundWindow();
     TakeFocus();
-    ui::Call(onTakeEscape, window_.Handle());
+    ui::Call(onTakeEscape, window_.Handle(), from);
     WatchFront(true);
     Log(L"overlay shown on %dx%d at %d dpi, over %ls%ls", place_.screen.width, place_.screen.height, place_.screen.dpi,
         DescribeWindow(behind_).c_str(), GetForegroundWindow() == window_.Handle() ? L"" : L"; it did not get the focus");
@@ -133,7 +134,7 @@ void Overlay::Show(HWND front) {
 void Overlay::Hide() {
     if (!Shown()) return;
     WatchFront(false);
-    ui::Call(onTakeEscape, nullptr);
+    ui::Call(onTakeEscape, nullptr, nullptr);
     GiveFocusBack();
     const float seconds = theme::Seconds(theme::kClose);
     desk_.Leave(seconds);
@@ -221,8 +222,10 @@ void CALLBACK Overlay::OnFront(HWINEVENTHOOK, DWORD, HWND window, LONG object, L
 // see it. One on another monitor can be used next to the overlay, and one that is in front of it, such as the
 // screenshot tool, is there because of it.
 void Overlay::FrontChanged(HWND front) {
-    if (!Shown() || GetTickCount64() - shownAt_ < kSettling || front != GetForegroundWindow() || IsTaskbar(front)) return;
+    if (!Shown() || GetTickCount64() - shownAt_ < kSettling || front != GetForegroundWindow()) return;
     const HWND window = window_.Handle();
+    ui::Call(onTakeEscape, window, nullptr);  // from now on, Esc on another monitor is for the window there
+    if (IsTaskbar(front)) return;
     if (MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) return;
     // Few windows are ever above one that is always on top. The limit is for a stack that changes meanwhile.
     HWND above = window;

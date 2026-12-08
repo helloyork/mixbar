@@ -56,8 +56,10 @@ public:
     // The same for a window that was in front: itself, or the one behind the overlay if it was the overlay.
     HWND Meant(HWND front) const;
 
-    // Esc should come to Escape while this window is shown, whoever has the focus; null when it is put away.
-    std::function<void(HWND window)> onTakeEscape;
+    // Esc should come to Escape while `window` is shown, whoever has the focus; null when it is put away. `from` is the
+    // window the user came from, until they go to another one or back to it: if it has kept the focus, Esc is not meant
+    // for it, not even when it is on another monitor.
+    std::function<void(HWND window, HWND from)> onTakeEscape;
 
     // For checks: every screen is this one from now on.
     void Pretend(const Screen& screen) { pretended_ = screen; }

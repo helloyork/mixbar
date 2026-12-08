@@ -33,8 +33,13 @@ public:
 
     // While `window` is not null, Esc is taken for it, whether it has the focus or not: the event is Escape, and
     // no program gets the key, not even its release after the window is gone. Except when the user is clearly
-    // somewhere else: in a window on another monitor, or in one that is in front of `window`. From any thread.
-    void TakeEscapeFor(HWND window) { escapeFor_ = window; }
+    // somewhere else: in a window on another monitor, or in one that is in front of `window`. `from` is never
+    // somewhere else: the window that was in front when `window` appeared, which may have kept the focus although
+    // the user is done with it. From any thread.
+    void TakeEscapeFor(HWND window, HWND from = nullptr) {
+        escapeFrom_ = from;
+        escapeFor_ = window;
+    }
 
     // Tells the tracker the wheel was closed some other way, from any thread.
     void CloseWheel();
@@ -55,6 +60,7 @@ private:
     HANDLE ready_ = nullptr;
     bool installed_ = false;
     std::atomic<HWND> escapeFor_ = nullptr;
+    std::atomic<HWND> escapeFrom_ = nullptr;
     UINT_PTR watch_ = 0;  // hook thread's timer, only while the wheel is open
 };
 
