@@ -308,15 +308,17 @@ float AimArg(const std::vector<std::wstring>& args) {
     return aim ? static_cast<float>(_wtof(aim->c_str())) : -1.0f;
 }
 
-// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N]: paints the default wheel into a PNG and
-// exits. --on paints these sectors as switches that are on.
+// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N]: paints the wheel that settings.json
+// asks for into a PNG and exits. --on paints these sectors as switches that are on.
 int RenderWheel(HINSTANCE instance, const std::vector<std::wstring>& args) {
     wheel::Wheel w;
     if (!w.Create(instance)) {
         Log(L"render: could not create the wheel");
         return 2;
     }
-    std::vector<wheel::Item> items = DescribeSectors(SectorIds(Store()), Actions(), nullptr);
+    Store settings;
+    settings.Load(DataDir() + L"\\settings.json");
+    std::vector<wheel::Item> items = DescribeSectors(SectorIds(settings), Actions(), nullptr);
     if (const std::wstring* on = Arg(args, L"--on"))
         for (const wchar_t digit : *on)
             if (digit >= L'0' && digit < L'0' + static_cast<int>(items.size())) items[digit - L'0'].on = true;
@@ -558,8 +560,13 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
         if (sector < 0 || sector >= static_cast<int>(app.sectors.size())) return;
         const std::wstring& id = app.sectors[sector];
         SectorAction* action = app.actions.Find(id);
-        Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": not implemented yet");
-        if (action) action->Run(app.foreground);
+        Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": there is no such sector");
+        if (action) return action->Run(app.foreground);
+        ui::Notice n;
+        n.glyph = 0xE9CE;  // Unknown, as in the wheel
+        n.title = L"没有名为 " + id + L" 的扇区";
+        n.text = L"请检查 settings.json 里的 wheel.sectors";
+        app.notices.Show(n);
     };
     app.wheel.onSelect = [&app](int) { OnSelect(app); };
     app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };

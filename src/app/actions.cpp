@@ -8,7 +8,7 @@ constexpr size_t kMaxSectors = 8;
 
 struct Default {
     const wchar_t* id;
-    wheel::Item item;  // shown until the feature behind it exists
+    wheel::Item item;  // shown until the action is asked, which is when the wheel opens
 };
 
 // Clockwise from the top: the most used controls, one diagnostic entry, and the way to the overlay
