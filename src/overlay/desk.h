@@ -8,12 +8,13 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/store.h"
+#include "overlay/dragger.h"
 #include "overlay/geometry.h"
+#include "overlay/guests.h"
 #include "overlay/layouts.h"
 #include "overlay/panel.h"
 #include "ui/panel_frame.h"
@@ -31,16 +32,20 @@ public:
     Desk(const Desk&) = delete;
     Desk& operator=(const Desk&) = delete;
 
+    // Before it is shown for the first time. They outlive it.
+    void SetGuests(Guests* guests) { guests_ = guests; }
+
     // ---- The features, shown or not.
 
     void StartPanels();  // those that were open the last time
     void StopPanels();   // they are still open the next time
 
-    // ---- Coming and going. The scene has the screen's size already.
+    // ---- Coming and going. The scene has the screen's size already. Where the screen is among the monitors
+    // (`origin`) matters to guests only.
 
-    void Show(const Screen& screen);
+    void Show(const Screen& screen, POINT origin = {});
     // The panels are somewhere else on this screen, or the screen has become another one.
-    void MoveTo(const Screen& screen);
+    void MoveTo(const Screen& screen, POINT origin = {});
     // Everything fades, and from now on answers nobody. The panels have no views any more.
     void Leave(float seconds);
     // Takes what Leave has left off the scene.
@@ -61,7 +66,8 @@ public:
     // Where an open panel is there, or is on its way to.
     Rect BoundsOf(const Panel& panel) { return BoundsOf(ItemFor(panel)); }
 
-    // Esc: closes a list that is open, or puts a panel that is being dragged back. False when there was neither.
+    // Esc: closes a list that is open, puts a panel that is being dragged back, or dismisses something of a guest's.
+    // False when there was nothing of the kind.
     bool Escape();
 
     // A click beside everything.
@@ -100,11 +106,8 @@ private:
     void ShowHint();
 
     void Grab(Item& item, unsigned sides, Point pointer);
-    void Follow(const Rect& bounds);
-    void Drop();
+    void Drop(Item& item);
     void BreakOff();
-    void EndDrag();
-    void ShowGuides(const std::vector<Guide>& guides);
 
     ui::Scene& scene_;
     Store& state_;
@@ -121,10 +124,8 @@ private:
     Rail* rail_ = nullptr;
     ui::Layer* hint_ = nullptr;  // what there is to see when no panel is open
 
-    std::optional<Drag> drag_;
-    Item* dragged_ = nullptr;
-    ui::Scene::Timer rest_ = 0;
-    std::vector<ui::Layer*> guides_;
+    Dragger dragger_;
+    Guests* guests_ = nullptr;
 };
 
 }  // namespace mixbar::overlay

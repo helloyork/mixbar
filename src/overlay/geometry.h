@@ -44,7 +44,7 @@ struct Guide {
     bool operator==(const Guide&) const = default;
 };
 
-// One drag of a panel, by its title bar or by its edges.
+// One drag of a panel, by its title bar or by its edges; or of a widget, for which there is more to line up with.
 //
 // The panel goes exactly with the pointer, until one of its edges comes near a line: the edges of the room, the
 // edges of other panels, and a gap's width beside them. Such a line catches the edge, and holds it until the
@@ -64,6 +64,10 @@ public:
         Rect room;
         std::vector<Rect> others;  // the other panels
         Size least;                // the panel's smallest size
+        float margin = kMargin;    // from the room's edges to those of the screen
+        // Its edges can also be lined up with these from inside: the screen without the taskbar, for instance.
+        std::vector<Rect> within = {};
+        bool middle = false;       // and its middle with that of the screen, if it is moved and not resized
     };
 
     // `sides` as in ui::Side, the edges that go with the pointer; 0 moves the whole panel.

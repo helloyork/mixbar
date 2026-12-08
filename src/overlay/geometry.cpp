@@ -142,8 +142,18 @@ std::vector<Drag::Line> Drag::Lines(bool horizontal) const {
         lines.push_back({isHigh ? edge - size : edge, {horizontal, at, from, to}});
     };
     // Between two things that keep a distance, the guide runs in the middle of it.
-    if (low) add(room.lo, false, room.lo - kMargin / 2, me.acrossLo, me.acrossHi);
-    if (high) add(room.hi, true, room.hi + kMargin / 2, me.acrossLo, me.acrossHi);
+    if (low) add(room.lo, false, room.lo - around_.margin / 2, me.acrossLo, me.acrossHi);
+    if (high) add(room.hi, true, room.hi + around_.margin / 2, me.acrossLo, me.acrossHi);
+    for (const Rect& r : around_.within) {
+        const Span w(r, horizontal);
+        if (low) add(w.lo, false, w.lo, me.acrossLo, me.acrossHi);
+        if (high) add(w.hi, true, w.hi, me.acrossLo, me.acrossHi);
+    }
+    if (around_.middle && whole) {
+        const Span screen({0, 0, around_.screen.w, around_.screen.h}, horizontal);
+        const float middle = screen.hi / 2;
+        lines.push_back({middle - size / 2, {horizontal, middle, screen.acrossLo, screen.acrossHi}});
+    }
     for (const Rect& other : around_.others) {
         const Span o(other, horizontal);
         const float from = std::max(me.acrossLo, o.acrossLo), to = std::min(me.acrossHi, o.acrossHi);

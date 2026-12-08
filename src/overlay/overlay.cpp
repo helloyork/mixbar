@@ -120,7 +120,7 @@ void Overlay::Show(HWND front) {
     GetCursorPos(&at);
     place_ = PlaceOn(MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY));
     window_.SetBounds(place_.monitor, place_.screen.Scale());
-    desk_.Show(place_.screen);
+    desk_.Show(place_.screen, {place_.monitor.left, place_.monitor.top});
     window_.Show();
     shownAt_ = GetTickCount64();
     TakeFocus();
@@ -176,12 +176,12 @@ void Overlay::Escape() {
 void Overlay::MonitorsChanged() {
     if (!Shown()) return;
     const Place now = PlaceOn(MonitorFromRect(&place_.monitor, MONITOR_DEFAULTTONEAREST));
-    const bool same = now.screen == place_.screen;
+    const bool same = now.screen == place_.screen && EqualRect(&now.monitor, &place_.monitor);
     place_ = now;
     window_.SetBounds(place_.monitor, place_.screen.Scale());
     if (same) return;
     Log(L"overlay now on %dx%d at %d dpi", now.screen.width, now.screen.height, now.screen.dpi);
-    desk_.MoveTo(place_.screen);
+    desk_.MoveTo(place_.screen, {place_.monitor.left, place_.monitor.top});
 }
 
 // ---- the focus
