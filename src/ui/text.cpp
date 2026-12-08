@@ -1,0 +1,196 @@
+#include "ui/text.h"
+
+#include <map>
+
+namespace mixbar::ui {
+
+using Microsoft::WRL::ComPtr;
+
+namespace {
+
+constexpr wchar_t kLocale[] = L"zh-CN";
+
+struct StyleSpec {
+    float size, line;
+    DWRITE_FONT_WEIGHT weight;
+};
+
+const StyleSpec& Spec(TextStyle style) {
+    static constexpr StyleSpec kSpecs[] = {
+        {12, 16, DWRITE_FONT_WEIGHT_NORMAL},    {13, 18, DWRITE_FONT_WEIGHT_NORMAL},
+        {13, 18, DWRITE_FONT_WEIGHT_SEMI_BOLD}, {15, 20, DWRITE_FONT_WEIGHT_SEMI_BOLD},
+        {26, 32, DWRITE_FONT_WEIGHT_SEMI_BOLD},
+    };
+    return kSpecs[static_cast<int>(style)];
+}
+
+// Everything here is made on first use and lasts as long as the process. It is never released: a
+// destructor at exit would run after the libraries it needs have begun to go.
+struct Fonts {
+    ComPtr<IDWriteFactory2> factory;
+    ComPtr<IDWriteFontFallback> fallback;
+    const wchar_t* icons = L"Segoe MDL2 Assets";
+    std::map<int, ComPtr<IDWriteTextFormat>> text;    // by TextStyle
+    std::map<float, ComPtr<IDWriteTextFormat>> glyph;  // by size
+
+    Fonts() {
+        if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory2),
+                                       reinterpret_cast<IUnknown**>(factory.GetAddressOf()))))
+            return;
+        ComPtr<IDWriteFontCollection> fonts;
+        UINT32 index = 0;
+        BOOL exists = FALSE;
+        if (SUCCEEDED(factory->GetSystemFontCollection(&fonts)) &&
+            SUCCEEDED(fonts->FindFamilyName(L"Segoe Fluent Icons", &index, &exists)) && exists)
+            icons = L"Segoe Fluent Icons";
+
+        // Han, with the punctuation and full-width forms that go with it, always from YaHei UI. Left to
+        // itself the system chooses by the user's language list, and an English Windows may take a
+        // Japanese font for half of the characters. Everything else falls back as it does elsewhere.
+        ComPtr<IDWriteFontFallbackBuilder> builder;
+        ComPtr<IDWriteFontFallback> system;
+        if (FAILED(factory->CreateFontFallbackBuilder(&builder)) || FAILED(factory->GetSystemFontFallback(&system))) return;
+        const DWRITE_UNICODE_RANGE han[] = {{0x2E80, 0x2FDF}, {0x3000, 0x303F}, {0x3100, 0x312F}, {0x3400, 0x4DBF},
+                                            {0x4E00, 0x9FFF}, {0xF900, 0xFAFF}, {0xFE30, 0xFE4F}, {0xFF00, 0xFFEF}};
+        const wchar_t* yahei[] = {L"Microsoft YaHei UI"};
+        if (SUCCEEDED(builder->AddMapping(han, ARRAYSIZE(han), yahei, 1)) && SUCCEEDED(builder->AddMappings(system.Get())))
+            builder->CreateFontFallback(&fallback);
+    }
+
+    ComPtr<IDWriteTextFormat> Make(const wchar_t* family, float size, float line, float baseline, DWRITE_FONT_WEIGHT weight) {
+        ComPtr<IDWriteTextFormat> f;
+        if (!factory || FAILED(factory->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL,
+                                                         DWRITE_FONT_STRETCH_NORMAL, size, kLocale, &f)))
+            return nullptr;
+        f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+        f->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, line, baseline);
+        return f;
+    }
+};
+
+Fonts& GetFonts() {
+    static Fonts* fonts = new Fonts;
+    return *fonts;
+}
+
+IDWriteTextFormat* StyleFormat(TextStyle style) {
+    Fonts& fonts = GetFonts();
+    auto& f = fonts.text[static_cast<int>(style)];
+    if (!f) {
+        const StyleSpec& s = Spec(style);
+        // Puts the middle of the line half way up the capitals (0.7 of the size in Segoe UI), which is
+        // also close to the middle of a Chinese character.
+        f = fonts.Make(L"Segoe UI", s.size, s.line, s.line / 2 + 0.355f * s.size, s.weight);
+        ComPtr<IDWriteTextFormat1> f1;
+        if (f && fonts.fallback && SUCCEEDED(f.As(&f1))) f1->SetFontFallback(fonts.fallback.Get());
+        ComPtr<IDWriteInlineObject> dots;
+        if (f && SUCCEEDED(fonts.factory->CreateEllipsisTrimmingSign(f.Get(), &dots))) {
+            const DWRITE_TRIMMING t{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+            f->SetTrimming(&t, dots.Get());
+        }
+    }
+    return f.Get();
+}
+
+}  // namespace
+
+float LineHeight(TextStyle style) {
+    return Spec(style).line;
+}
+
+IDWriteTextFormat* GlyphFormat(float size) {
+    Fonts& fonts = GetFonts();
+    auto& f = fonts.glyph[size];
+    // The icon fonts draw in a square as high as the type size that stands on the baseline.
+    if (!f) {
+        f = fonts.Make(fonts.icons, size, size, size, DWRITE_FONT_WEIGHT_NORMAL);
+        if (f) f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
+    return f.Get();
+}
+
+Point GlyphOffset(wchar_t glyph, float size) {
+    IDWriteTextFormat* format = glyph ? GlyphFormat(size) : nullptr;
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_OVERHANG_METRICS over{};  // how far the ink goes beyond each side; negative when it stays inside
+    if (!format || FAILED(GetFonts().factory->CreateTextLayout(&glyph, 1, format, size, size, &layout)) ||
+        FAILED(layout->GetOverhangMetrics(&over)))
+        return {};
+    return {(over.left - over.right) / 2, (over.top - over.bottom) / 2};
+}
+
+bool TextBlock::SetText(std::wstring text) {
+    if (text == text_) return false;
+    text_ = std::move(text);
+    layout_.Reset();
+    return true;
+}
+
+bool TextBlock::SetStyle(TextStyle style) {
+    if (style == style_) return false;
+    style_ = style;
+    layout_.Reset();
+    return true;
+}
+
+bool TextBlock::SetWrap(bool wrap) {
+    if (wrap == wrap_) return false;
+    wrap_ = wrap;
+    layout_.Reset();
+    return true;
+}
+
+bool TextBlock::SetAlign(TextAlign align) {
+    if (align == align_) return false;
+    align_ = align;
+    layout_.Reset();
+    return true;
+}
+
+bool TextBlock::Ensure() {
+    if (layout_) return true;
+    if (text_.empty()) return false;
+    IDWriteTextFormat* format = StyleFormat(style_);
+    std::wstring shown = text_;
+    if (!wrap_) {
+        // Titles come from other programs, line breaks and all. One line is one line.
+        for (wchar_t& c : shown)
+            if (c < 0x20 || c == 0x85 || c == 0x2028 || c == 0x2029) c = L' ';
+    }
+    if (!format || FAILED(GetFonts().factory->CreateTextLayout(shown.c_str(), static_cast<UINT32>(shown.size()), format,
+                                                               kUnbounded, kUnbounded, &layout_)))
+        return false;
+    DWRITE_TEXT_METRICS m{};
+    layout_->GetMetrics(&m);
+    natural_ = std::ceil(m.widthIncludingTrailingWhitespace);
+    naturalHeight_ = m.height;
+    layout_->SetTextAlignment(align_ == TextAlign::Near     ? DWRITE_TEXT_ALIGNMENT_LEADING
+                              : align_ == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
+                                                            : DWRITE_TEXT_ALIGNMENT_TRAILING);
+    if (wrap_) layout_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    return true;
+}
+
+Size TextBlock::Measure(float maxWidth) {
+    const float line = Spec(style_).line;
+    if (!Ensure()) return {0, line};  // an empty label keeps its line, so that nothing jumps when it fills
+    if (!wrap_ || natural_ <= maxWidth) return {std::min(natural_, std::max(0.0f, maxWidth)), naturalHeight_};
+    layout_->SetMaxWidth(std::max(1.0f, maxWidth));
+    DWRITE_TEXT_METRICS m{};
+    layout_->GetMetrics(&m);
+    return {std::min(std::ceil(m.width), maxWidth), m.height};
+}
+
+IDWriteTextLayout* TextBlock::Layout(float width) {
+    if (!Ensure()) return nullptr;
+    // Rounding to pixels can take up to one from the box a text asked for. That must not cut it short.
+    if (width < natural_ && width > natural_ - 1) width = natural_;
+    layout_->SetMaxWidth(std::max(1.0f, width));
+    return layout_.Get();
+}
+
+bool TextBlock::Trimmed() const {
+    return layout_ && !wrap_ && layout_->GetMaxWidth() < natural_;
+}
+
+}  // namespace mixbar::ui
