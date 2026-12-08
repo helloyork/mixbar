@@ -117,8 +117,8 @@ try {
     $files = Wait-Replays 4
     Check 'three more at once, and none overwritten' ($files.Count -eq 4) ($files.Name -join ', ')
     Invoke-Sector
-    Start-Sleep -Milliseconds 40
-    & "$Bin\mixbar.exe" --quit | Out-Null; $ended = $mixbar.WaitForExit(6000)
+    [void][Win.Api]::PostMessageW($script:hostWindow, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)  # WM_CLOSE, as --quit sends it, but at once
+    $ended = $mixbar.WaitForExit(6000)
     $files = Wait-Replays 5
     $sizes = @($files | ForEach-Object { $_.Length } | Sort-Object -Unique)
     Check 'Mixbar exits while it saves: the file is whole' ($ended -and $files.Count -eq 5 -and $sizes.Count -eq 1) "$($files.Count) files of $($sizes -join ', ') bytes"
