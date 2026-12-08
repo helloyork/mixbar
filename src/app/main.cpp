@@ -145,10 +145,10 @@ void OnScroll(App& app, int delta) {
     if (app.volume.Step(steps)) RefreshCenter(app);
 }
 
-// Called after every message, because the wheel does not say when the selection moves: once the sector
-// that was scrolled in is left, its candidate is forgotten and the centre goes back to the volume.
-void FollowSelection(App& app) {
-    if (!app.scrolled || !app.wheel.IsOpen() || SelectedAction(app) == app.scrolled) return;
+// Once the sector that was scrolled in is left, its candidate is forgotten and the centre goes back to the
+// volume.
+void OnSelect(App& app) {
+    if (!app.scrolled || SelectedAction(app) == app.scrolled) return;
     std::exchange(app.scrolled, nullptr)->Dismiss();
     RefreshCenter(app);
 }
@@ -211,7 +211,7 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case kMsgWheel:
-        if (app) OnWheelEvent(*app, static_cast<wheel::Event>(wp), lp);
+        if (app) OnWheelEvent(*app, static_cast<wheel::Event>(LOWORD(wp)), lp);
         return 0;
     case Tray::kCallback:
         if (app && LOWORD(lp) == WM_CONTEXTMENU) {
@@ -416,6 +416,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
         Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": not implemented yet");
         if (action) action->Run(app.foreground);
     };
+    app.wheel.onSelect = [&app](int) { OnSelect(app); };
     app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };
 
     const std::wstring chordText = wheel::FormatChord(app.chord);
@@ -435,7 +436,6 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
-        FollowSelection(app);
     }
 
     app.hook.Stop();
