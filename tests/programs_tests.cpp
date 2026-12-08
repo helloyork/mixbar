@@ -3,6 +3,7 @@
 #include "audio/programs.h"
 #include "audio/sessions.h"
 #include "check.h"
+#include "core/start.h"
 
 using namespace mixbar::audio;
 
@@ -155,6 +156,20 @@ TEST(SystemSoundsAreNobodysSession) {
 TEST(AFileWithoutADescriptionGoesByItsName) {
     CHECK(FriendlyName(L"C:\\nowhere\\Some Player.EXE") == L"Some Player");
     CHECK(FriendlyName(L"C:\\nowhere\\tool.bin") == L"tool.bin");
+}
+
+TEST(AProgramFromAPackageIsKnownByItsFolder) {
+    namespace start = mixbar::start;
+    using start::PackageOf;
+    CHECK(PackageOf(L"C:\\Program Files\\WindowsApps\\Some.Player_11.2510.7.0_x64__8wekyb3d8bbwe\\Some.Player.exe") == L"Some.Player_11.2510.7.0_x64__8wekyb3d8bbwe");
+    CHECK(PackageOf(L"D:\\windowsapps\\Game_1.0.0.0_x86_en_abc\\bin\\game.exe") == L"Game_1.0.0.0_x86_en_abc");
+    // The commands in the user's profile lie in folders by family, and beside them.
+    CHECK(PackageOf(L"C:\\Users\\a\\AppData\\Local\\Microsoft\\WindowsApps\\Some.Player_8wekyb3d8bbwe\\play.exe").empty());
+    CHECK(PackageOf(L"C:\\Users\\a\\AppData\\Local\\Microsoft\\WindowsApps\\play.exe").empty());
+    CHECK(PackageOf(L"C:\\Program Files\\Some Player\\player.exe").empty() && PackageOf(L"").empty());
+    // One that is not installed: by its file, as any other.
+    const std::wstring gone = L"C:\\Program Files\\WindowsApps\\Mixbar.Nothing_1.0.0.0_x64__8wekyb3d8bbwe\\Nothing.exe";
+    CHECK(start::IdOf(gone).empty() && FriendlyName(gone) == L"Nothing");
 }
 
 TEST(NoWindowIsNoProgram) {

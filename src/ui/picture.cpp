@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 
+#include "core/start.h"
 #include "core/ui_thread.h"
 #include "ui/canvas.h"
 
@@ -50,39 +51,53 @@ std::vector<int> IconSizes(const std::wstring& path) {
     return sizes;
 }
 
+// The two halves of an icon; there need not be a mask.
+std::shared_ptr<const Pixels> FromBitmaps(HBITMAP color, HBITMAP mask) {
+    BITMAP bm{};
+    if (!color || !GetObjectW(color, sizeof(bm), &bm) || bm.bmWidth <= 0 || bm.bmHeight <= 0) return nullptr;
+    auto out = std::make_shared<Pixels>();
+    out->width = bm.bmWidth;
+    out->height = bm.bmHeight;
+    out->data.resize(static_cast<size_t>(bm.bmWidth) * bm.bmHeight);
+    std::vector<uint32_t> hidden(out->data.size());
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), bm.bmWidth, -bm.bmHeight, 1, 32, BI_RGB};
+    const HDC dc = GetDC(nullptr);
+    GetDIBits(dc, color, 0, bm.bmHeight, out->data.data(), &bi, DIB_RGB_COLORS);
+    if (mask) GetDIBits(dc, mask, 0, bm.bmHeight, hidden.data(), &bi, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, dc);
+    // Icons from before Windows XP have no alpha channel: there the mask says what is transparent.
+    bool alpha = false;
+    for (uint32_t p : out->data) alpha = alpha || (p >> 24);
+    for (size_t i = 0; i < out->data.size(); ++i) {
+        const uint32_t p = out->data[i], a = alpha ? p >> 24 : (hidden[i] & 0xFFFFFF) ? 0 : 255;
+        uint32_t q = a << 24;
+        for (int c = 0; c < 24; c += 8) q |= (((p >> c) & 255) * a + 127) / 255 << c;
+        out->data[i] = q;
+    }
+    return out;
+}
+
 std::shared_ptr<const Pixels> FromIcon(HICON icon) {
     ICONINFO info{};
     if (!GetIconInfo(icon, &info)) return nullptr;
-    std::shared_ptr<Pixels> out;
-    BITMAP bm{};
-    if (info.hbmColor && GetObjectW(info.hbmColor, sizeof(bm), &bm) && bm.bmWidth > 0 && bm.bmHeight > 0) {
-        out = std::make_shared<Pixels>();
-        out->width = bm.bmWidth;
-        out->height = bm.bmHeight;
-        out->data.resize(static_cast<size_t>(bm.bmWidth) * bm.bmHeight);
-        std::vector<uint32_t> mask(out->data.size());
-        BITMAPINFO bi{};
-        bi.bmiHeader = {sizeof(BITMAPINFOHEADER), bm.bmWidth, -bm.bmHeight, 1, 32, BI_RGB};
-        const HDC dc = GetDC(nullptr);
-        GetDIBits(dc, info.hbmColor, 0, bm.bmHeight, out->data.data(), &bi, DIB_RGB_COLORS);
-        GetDIBits(dc, info.hbmMask, 0, bm.bmHeight, mask.data(), &bi, DIB_RGB_COLORS);
-        ReleaseDC(nullptr, dc);
-        // Icons from before Windows XP have no alpha channel: there the mask says what is transparent.
-        bool alpha = false;
-        for (uint32_t p : out->data) alpha = alpha || (p >> 24);
-        for (size_t i = 0; i < out->data.size(); ++i) {
-            const uint32_t p = out->data[i], a = alpha ? p >> 24 : (mask[i] & 0xFFFFFF) ? 0 : 255;
-            uint32_t q = a << 24;
-            for (int c = 0; c < 24; c += 8) q |= (((p >> c) & 255) * a + 127) / 255 << c;
-            out->data[i] = q;
-        }
-    }
+    std::shared_ptr<const Pixels> out = FromBitmaps(info.hbmColor, info.hbmMask);
     if (info.hbmColor) DeleteObject(info.hbmColor);
     if (info.hbmMask) DeleteObject(info.hbmMask);
     return out;
 }
 
-std::shared_ptr<const Pixels> Read(const std::wstring& path, int size) {
+// For a program that came as a package and has no icon in its file. Start has these sizes ready to hand.
+std::shared_ptr<const Pixels> FromStart(const std::wstring& path, int size) {
+    const std::wstring id = start::IdOf(path);
+    const HBITMAP bitmap = id.empty() ? nullptr : start::PictureOf(id, BestIconSize({16, 24, 32, 48, 256}, size));
+    if (!bitmap) return nullptr;
+    std::shared_ptr<const Pixels> out = FromBitmaps(bitmap, nullptr);
+    DeleteObject(bitmap);
+    return out;
+}
+
+std::shared_ptr<const Pixels> FromFile(const std::wstring& path, int size) {
     // Ask for a size the program has, so that Windows hands it over as it is, and make it smaller here:
     // left to Windows, a 256-pixel icon at 36 comes out jagged.
     const int best = BestIconSize(IconSizes(path), size);
@@ -93,6 +108,12 @@ std::shared_ptr<const Pixels> Read(const std::wstring& path, int size) {
     if (n == 0 || n == 0xFFFFFFFF || !icon) return nullptr;
     std::shared_ptr<const Pixels> pixels = FromIcon(icon);
     DestroyIcon(icon);
+    return pixels;
+}
+
+std::shared_ptr<const Pixels> Read(const std::wstring& path, int size) {
+    std::shared_ptr<const Pixels> pixels = FromFile(path, size);
+    if (!pixels) pixels = FromStart(path, size);
     if (!pixels || (pixels->width <= size && pixels->height <= size)) return pixels;
     return std::make_shared<Pixels>(Shrink(*pixels, size, size));
 }

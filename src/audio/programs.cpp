@@ -4,6 +4,7 @@
 #include <mutex>
 
 #include "core/log.h"
+#include "core/start.h"
 
 namespace mixbar::audio {
 
@@ -118,7 +119,8 @@ std::wstring FriendlyName(const std::wstring& path) {
         std::lock_guard<std::mutex> hold(lock);
         if (const auto it = known.find(path); it != known.end()) return it->second;
     }
-    std::wstring name = Description(path);
+    std::wstring name = start::NameOf(start::IdOf(path));
+    if (name.empty()) name = Description(path);
     if (name.empty()) {
         name = BaseName(path);
         if (name.size() > 4 && _wcsicmp(name.c_str() + name.size() - 4, L".exe") == 0) name.resize(name.size() - 4);

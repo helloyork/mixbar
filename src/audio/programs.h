@@ -29,7 +29,8 @@ struct Target {
 // Reads the executable's version resource the first time it meets a program, so not for the UI thread.
 Target ProgramOfWindow(HWND window);
 
-// "Google Chrome" for C:\...\chrome.exe: the file's own description, else its name without ".exe".
+// "Google Chrome" for C:\...\chrome.exe: what Start calls it if it came as a package, else the file's own
+// description, else its name without ".exe".
 // Remembered per path. From any thread; reads the file the first time.
 std::wstring FriendlyName(const std::wstring& path);
 

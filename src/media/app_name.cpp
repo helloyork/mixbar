@@ -1,29 +1,15 @@
 #include "media/app_name.h"
 
 #include <windows.h>
-#include <shlobj.h>
 #include <tlhelp32.h>
-#include <wrl/client.h>
 
 #include <vector>
+
+#include "core/start.h"
 
 namespace mixbar::media {
 
 namespace {
-
-// Programs with an entry in Start, under the id they gave themselves or, for a store app, were given.
-std::wstring NameInStart(const std::wstring& id) {
-    // The shell would take an id with a separator in it for a path, and look outside the folder.
-    if (id.find_first_of(L"\\/") != std::wstring::npos) return {};
-    Microsoft::WRL::ComPtr<IShellItem> item;
-    if (FAILED(SHCreateItemFromParsingName((L"shell:AppsFolder\\" + id).c_str(), nullptr, IID_PPV_ARGS(&item))))
-        return {};
-    PWSTR name = nullptr;
-    std::wstring s;
-    if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name) s = name;
-    CoTaskMemFree(name);
-    return s;
-}
 
 // The path of a running program by its file name.
 std::wstring PathOfRunning(const std::wstring& file) {
@@ -68,7 +54,8 @@ std::wstring Description(const std::wstring& path) {
 }  // namespace
 
 std::wstring AppName(const std::wstring& id) {
-    if (std::wstring name = NameInStart(id); !name.empty()) return name;
+    // Start lists programs under the id they gave themselves or, if they came as a package, were given.
+    if (std::wstring name = start::NameOf(id); !name.empty()) return name;
     const bool file = id.size() > 4 && _wcsicmp(id.c_str() + id.size() - 4, L".exe") == 0;
     if (!file) return id;
     const size_t slash = id.find_last_of(L'\\');
