@@ -78,9 +78,11 @@ void WavePicture::TraceCurve(const Wave& wave, const WaveLook& look, float scale
     Widen(line_, pen, &solid_);
     if (seam > 0) Widen(line_, pen + seam, &seam_);
     if (look.style != WaveStyle::Filled) return;
+    // Standing on the bottom, it reaches down as far as the line does where there is silence: one straight edge.
+    const float bottom = look.mirrored ? middle : base + pen;
     for (int i = 0; i < places; ++i) {
-        pale_[i] = {line_[i], base};
-        if (seam > 0) seam_[i].to = std::max(seam_[i].to, base);
+        pale_[i] = {line_[i], bottom};
+        if (seam > 0) seam_[i].to = std::max(seam_[i].to, bottom + seam);
     }
 }
 

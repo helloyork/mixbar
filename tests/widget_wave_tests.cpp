@@ -4,12 +4,14 @@
 #include <cmath>
 #include <functional>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "audio/ring.h"
 #include "check.h"
 #include "widgets/wave.h"
 #include "widgets/wave_picture.h"
+#include "widgets/wave_settings.h"
 
 using namespace mixbar;
 using namespace mixbar::widgets;
@@ -311,4 +313,39 @@ TEST(WavePictureOfNoSizeIsNothing) {
         picture.Paint(wave, {.style = style, .lineWidth = 6}, 2, flat);
     }
     CHECK(true);
+}
+
+TEST(WaveSettingsComeBackAsTheyWere) {
+    WaveSettings w;
+    CHECK(LoadWave(json::Value()) == w && LoadWave(SaveWave(w)) == w);
+    for (const WaveStyle style : kStyles) {
+        w = {.program = L"c:/music/player.exe", .programName = L"播放器", .style = style, .accent = false,
+             .lineWidth = 4.25f, .smoothing = 0.7f, .mirrored = false, .fade = false};
+        const std::optional<json::Value> read = json::Parse(json::Dump(SaveWave(w)));
+        CHECK(read && LoadWave(*read) == w);
+    }
+}
+
+TEST(WaveSettingsThatMakeNoSenseAreTheDefaults) {
+    const std::optional<json::Value> v = json::Parse(
+        R"({"program": 7, "programName": "gone", "style": "spiral", "colour": null, "lineWidth": 900, "smoothing": -3,
+            "mirrored": "yes", "fade": 1, "later": [1]})");
+    CHECK(v.has_value());
+    if (!v) return;
+    const WaveSettings w = LoadWave(*v);
+    CHECK(w.program.empty() && w.programName.empty());
+    CHECK(w.style == WaveSettings{}.style && w.accent && w.mirrored && w.fade);
+    CHECK(w.lineWidth == WaveSettings::kMostLine && w.smoothing == 0);
+    CHECK(SaveWave(w, *v)[L"later"].Items().size() == 1);  // from a newer Mixbar: not ours to throw away
+}
+
+TEST(WavePictureStandsOnOneStraightEdge) {
+    // Filled, from the bottom: sound and silence end at the same height.
+    Player player{.sound = Music};
+    Wave wave(7);
+    WavePicture picture;
+    Watch(player, wave, 6);
+    ui::Pixels out = Canvas(300, 60);
+    picture.Paint(wave, {.style = WaveStyle::Filled, .lineWidth = 2, .mirrored = false, .seam = 0}, 1, out);
+    for (int x = 100; x < 290; ++x) CHECK(AlphaAt(out, x, 59) > 90);
 }
