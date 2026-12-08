@@ -52,8 +52,9 @@ void Label::SetColor(Color color) {
     Invalidate();
 }
 
-void Label::SetWrap(bool wrap) {
-    if (text_.SetWrap(wrap)) InvalidateLayout();
+void Label::SetWrap(bool wrap, int maxLines) {
+    const bool lines = text_.SetMaxLines(maxLines);
+    if (text_.SetWrap(wrap) || lines) InvalidateLayout();
 }
 
 void Label::SetTextAlign(TextAlign align) {
@@ -312,12 +313,15 @@ void Slider::OnReset() {
     hold_.Set(0);
 }
 
-bool Slider::OnWheel(const PointerEvent&, float notches) {
+void Slider::Turn(float notches) {
     const float value = StepByPercent(value_, notches, &wheelRemainder_);
-    if (value != value_) {
-        Follow(value);
-        Call(onCommit, value);
-    }
+    if (value == value_) return;
+    Follow(value);
+    Call(onCommit, value);
+}
+
+bool Slider::OnWheel(const PointerEvent&, float notches) {
+    Turn(notches);
     return true;  // at the end of its range too: the list behind must not start to move instead
 }
 

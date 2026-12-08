@@ -54,7 +54,7 @@ public:
     // The same, with what is drawn in the middle instead of its square. The speakers keep to the left of
     // theirs so that they stay put while the waves come and go; alone in a circle that looks like a mistake.
     void GlyphInTheMiddle(wchar_t glyph, const Rect& box, float size, Color c);
-    void Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity = 1);
+    void Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity = 1, float radius = 0);
 
     // For anything else (a waveform is one path): Direct2D itself, with the transform and the clip set so that
     // the view's coordinates work. Leave those as you found them, and no BeginDraw or EndDraw.

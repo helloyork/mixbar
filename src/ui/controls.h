@@ -26,7 +26,7 @@ public:
     const std::wstring& Text() const { return text_.Text(); }
     void SetStyle(TextStyle style);
     void SetColor(Color color);  // else kText, and kTextDim for a Caption
-    void SetWrap(bool wrap);
+    void SetWrap(bool wrap, int maxLines = 0);  // see TextBlock
     void SetTextAlign(TextAlign align);
     bool Trimmed() const { return text_.Trimmed(); }
 
@@ -171,6 +171,8 @@ public:
     float Value() const { return value_; }
     std::function<void(float value)> onChange;  // with every movement
     std::function<void(float value)> onCommit;  // when it is let go, and after each turn of the wheel
+    // What the mouse wheel does on it, for a view round it that passes on its own.
+    void Turn(float notches);
 
     // Where the track and the cap are now, for tests and for views drawn around a slider.
     SliderTrack Track() const;

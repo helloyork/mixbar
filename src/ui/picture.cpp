@@ -1,6 +1,8 @@
 #include "ui/picture.h"
 
 #include <windows.h>
+#include <wincodec.h>
+#include <wrl/client.h>
 
 #include <list>
 #include <map>
@@ -180,6 +182,7 @@ std::shared_ptr<const Pixels> Load(const std::wstring& path, int size) {
 void Picture::SetProgram(std::wstring path) {
     if (path == program_) return;
     program_ = std::move(path);
+    glyph_ = 0xE7F4;
     pixels_ = nullptr;
     known_ = false;
     asked_ = 0;
@@ -194,6 +197,17 @@ void Picture::SetImage(std::shared_ptr<const Pixels> pixels) {
     alive_.reset();
     pixels_ = std::move(pixels);
     known_ = pixels_ != nullptr;
+    fade_.Set(1);
+    Invalidate();
+}
+
+void Picture::SetGlyph(wchar_t glyph) {
+    if (program_.empty() && !pixels_ && known_ && glyph == glyph_) return;
+    program_.clear();
+    alive_.reset();
+    pixels_ = nullptr;
+    glyph_ = glyph;
+    known_ = true;
     fade_.Set(1);
     Invalidate();
 }
@@ -246,7 +260,119 @@ void Picture::Paint(Canvas& canvas) {
         return;
     }
     canvas.Fill(r, r.w * 0.24f, White(0.10f * opacity));
-    canvas.Glyph(0xE7F4, r, std::round(r.w * 0.56f), White(0.7f * opacity));  // TVMonitor: some program
+    canvas.GlyphInTheMiddle(glyph_, r, std::round(r.w * 0.56f), White(0.7f * opacity));
+}
+
+// ---- Artwork
+
+std::shared_ptr<const Pixels> Artwork::Decode(const Encoded& encoded, int size) {
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IWICImagingFactory> wic;
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    UINT w = 0, h = 0;
+    if (size <= 0 || encoded.empty() ||
+        FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) ||
+        FAILED(wic->CreateStream(&stream)) ||
+        FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(encoded.data()), static_cast<DWORD>(encoded.size()))) ||
+        FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand, &decoder)) ||
+        FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) || !w || !h)
+        return nullptr;
+    // A few bytes can claim to be a picture that takes gigabytes to unpack.
+    if (w > 16384 || h > 16384) return nullptr;
+    const UINT side = std::min(w, h), to = std::min(side, static_cast<UINT>(size));
+    const WICRect middle{static_cast<INT>((w - side) / 2), static_cast<INT>((h - side) / 2), static_cast<INT>(side),
+                         static_cast<INT>(side)};
+    ComPtr<IWICFormatConverter> converter;
+    ComPtr<IWICBitmapScaler> scaler;
+    ComPtr<IWICBitmapClipper> clipper;
+    auto out = std::make_shared<Pixels>();
+    out->width = out->height = static_cast<int>(to);
+    out->data.resize(static_cast<size_t>(to) * to);
+    // Premultiplied before it is made smaller, or what is transparent bleeds into what is not.
+    if (FAILED(wic->CreateBitmapClipper(&clipper)) || FAILED(clipper->Initialize(frame.Get(), &middle)) ||
+        FAILED(wic->CreateFormatConverter(&converter)) ||
+        FAILED(converter->Initialize(clipper.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
+                                     WICBitmapPaletteTypeCustom)) ||
+        FAILED(wic->CreateBitmapScaler(&scaler)) ||
+        FAILED(scaler->Initialize(converter.Get(), to, to, WICBitmapInterpolationModeFant)) ||
+        FAILED(scaler->CopyPixels(nullptr, to * 4, static_cast<UINT>(out->data.size() * 4),
+                                  reinterpret_cast<BYTE*>(out->data.data()))))
+        return nullptr;
+    return out;
+}
+
+void Artwork::SetSource(std::shared_ptr<const Encoded> source) {
+    if (source == source_) return;
+    const bool same = source && source_ && *source == *source_;  // handed over once more
+    if (same) return;
+    source_ = std::move(source);
+    if (!source_) {
+        pixels_ = before_ = nullptr;
+        decoded_ = nullptr;
+    }
+    Invalidate();
+    Ask();
+}
+
+void Artwork::Ask() {
+    const int size = static_cast<int>(std::lround(std::min(Bounds().w, Bounds().h) * Scale()));
+    // One at a time: while a panel is being resized, whatever size it has when this one is done is next.
+    if (busy_ || !source_ || size <= 0 || (decoded_ == source_ && decodedSize_ == size)) return;
+    struct Job {
+        std::shared_ptr<const Encoded> source;
+        int size;
+        std::function<void(std::shared_ptr<const Pixels>)> done;
+    };
+    auto job = std::make_unique<Job>(Job{source_, size, nullptr});
+    job->done = [this, source = source_, size, alive = std::weak_ptr<int>(alive_)](std::shared_ptr<const Pixels> read) {
+        if (alive.expired()) return;
+        busy_ = false;
+        const bool another = decoded_ != source;  // and not the same one in another size
+        decoded_ = source;
+        decodedSize_ = size;
+        if (source == source_) {
+            before_ = another ? pixels_ : nullptr;
+            pixels_ = std::move(read);
+            if (another) {
+                fade_.Set(0);
+                Animate(fade_, 1, theme::kFade);
+            }
+            Invalidate();
+        }
+        Ask();
+    };
+    const auto work = [](PTP_CALLBACK_INSTANCE, void* context) {
+        const std::unique_ptr<Job> j(static_cast<Job*>(context));
+        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+        std::shared_ptr<const Pixels> read = Decode(*j->source, j->size);
+        if (SUCCEEDED(com)) CoUninitialize();
+        ui_thread::Post([done = std::move(j->done), read = std::move(read)] { done(read); });
+    };
+    busy_ = TrySubmitThreadpoolCallback(work, job.get(), nullptr);
+    if (busy_) job.release();
+}
+
+void Artwork::OnFrame(double now) {
+    Invalidate();
+    if (fade_.Moving(now)) RequestFrame();
+    else before_ = nullptr;
+}
+
+void Artwork::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    const float shown = pixels_ ? fade_.At(Now()) : 0;
+    if (shown < 1) {
+        if (before_) {
+            canvas.Image(before_, r, 1, radius_);
+        } else {
+            canvas.Fill(r, radius_, White(0.07f));
+            canvas.GlyphInTheMiddle(glyph_, r, std::max(16.0f, std::round(r.w * 0.36f / 4) * 4), White(0.34f));
+        }
+    }
+    if (pixels_) canvas.Image(pixels_, r, shown, radius_);
+    canvas.Border(r, radius_, White(0.09f));  // a black cover still has an edge
 }
 
 }  // namespace mixbar::ui
