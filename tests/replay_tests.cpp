@@ -21,11 +21,10 @@ namespace {
 constexpr audio::Ticks kStart = 777'000'000'000;
 constexpr SYSTEMTIME kTime = {2026, 12, 1, 7, 14, 3, 22, 0};
 
-double SecondsWith(json::Value chosen) {
-    Store settings;
-    settings.Section(L"replay").Set(L"seconds", std::move(chosen));
-    return ReplaySeconds(settings);
-}
+// Settings with this one in them.
+struct With : Store {
+    With(const wchar_t* key, json::Value value) { Section(L"replay").Set(key, std::move(value)); }
+};
 
 // Sound in which every frame is another: its number, in steps of a 24-bit sample.
 Frame Numbered(int64_t i) {
@@ -74,10 +73,10 @@ struct Saving {
 
 TEST(ReplayLengthComesFromTheSettingsWithinLimits) {
     CHECK(ReplaySeconds(Store()) == 30);
-    CHECK(SecondsWith(60) == 60);
-    CHECK(SecondsWith(1) == 5);
-    CHECK(SecondsWith(100000) == 300);
-    CHECK(SecondsWith(L"long") == 30);
+    CHECK(ReplaySeconds(With(L"seconds", 60)) == 60);
+    CHECK(ReplaySeconds(With(L"seconds", 1)) == 5);
+    CHECK(ReplaySeconds(With(L"seconds", 100000)) == 300);
+    CHECK(ReplaySeconds(With(L"seconds", L"long")) == 30);
 }
 
 TEST(ReplayFolderIsInTheMusicFolderUnlessChosen) {

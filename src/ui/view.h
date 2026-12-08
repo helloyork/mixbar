@@ -177,6 +177,9 @@ protected:
     // Where the children's origin is, relative to this view's: how a scrolling view scrolls.
     virtual Point ContentOffset() const { return {}; }
 
+    // Tells it and everything in it to forget what is under way (OnReset), and takes the pointer away from there.
+    void Reset();
+
     double Now() const;  // the scene's clock, for transitions
     // Sends a value on its way and asks for the frames to show it. The view's OnFrame invalidates it and
     // asks for the next one while the value is Moving. No time at all when animations are turned off.
@@ -188,7 +191,6 @@ private:
 
     void Attach(Layer* layer);
     void Detach();
-    void Reset();  // OnReset for it and everything in it
     void InvalidateLayoutBelow();
     void PaintTree(Canvas& canvas, Rect clip);
     Rect ToLayer(Rect r) const;  // clipped by everything above that clips

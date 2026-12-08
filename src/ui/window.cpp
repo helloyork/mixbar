@@ -444,7 +444,14 @@ bool Window::Impl::Handle(UINT msg, WPARAM wp, LPARAM lp, LRESULT* result) {
     *result = 0;
     switch (msg) {
     case WM_MOUSEACTIVATE:
+        if (options.activates && GetForegroundWindow() != hwnd && owner) Call(owner->onActivating);
         *result = options.activates ? MA_ACTIVATE : MA_NOACTIVATE;
+        return true;
+    case WM_KEYDOWN:
+        if (owner) Call(owner->onKey, static_cast<UINT>(wp));
+        return true;
+    case WM_CLOSE:
+        if (owner) Call(owner->onCloseAsked);
         return true;
     case WM_SETCURSOR:
         if (LOWORD(lp) != HTCLIENT) return false;
@@ -593,14 +600,16 @@ Scene& Window::GetScene() const {
     return impl_->scene;
 }
 
-void Window::SetBounds(const RECT& bounds) {
+void Window::SetBounds(const RECT& bounds, float scale) {
     Impl& w = *impl_;
-    const float scale = MonitorScale(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST));
+    if (scale <= 0) scale = MonitorScale(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST));
     const int cx = bounds.right - bounds.left, cy = bounds.bottom - bounds.top;
-    const bool same = EqualRect(&bounds, &w.bounds);
     w.bounds = bounds;
     w.scene.Resize({cx / scale, cy / scale}, scale);
-    if (!same && w.hwnd) SetWindowPos(w.hwnd, nullptr, bounds.left, bounds.top, cx, cy, SWP_NOACTIVATE | SWP_NOZORDER);
+    // Compared with where it is, not with where it was put: Windows moves windows when the monitors change.
+    RECT now{};
+    if (w.hwnd && (!GetWindowRect(w.hwnd, &now) || !EqualRect(&bounds, &now)))
+        SetWindowPos(w.hwnd, nullptr, bounds.left, bounds.top, cx, cy, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
 void Window::Prepare() {

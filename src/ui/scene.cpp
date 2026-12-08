@@ -43,9 +43,16 @@ void Layer::ReplaceRoot(std::unique_ptr<View> root) {
 }
 
 void Layer::SetBounds(const Rect& bounds) {
-    const Rect b = SnapToPixel(bounds, scene_.Scale());
-    const bool resized = b.w != bounds_.w || b.h != bounds_.h;
-    if (b == bounds_ && x_.Target() == b.x && y_.Target() == b.y && !x_.Moving(scene_.Now())) return;
+    const float scale = scene_.Scale();
+    Rect b = SnapToPixel(bounds, scale);
+    // The same size at another place comes out a hair different, at 125 % for example, or a whole pixel when that
+    // hair is the one that counts. A panel that is dragged would be drawn again for it.
+    const auto same = [scale](float a, float b, float pixels) { return std::fabs(a - b) * scale < pixels; };
+    const bool resized = !(same(bounds.w, bounds_.w, 0.05f) && same(bounds.h, bounds_.h, 0.05f)) &&
+                         !(same(b.w, bounds_.w, 0.5f) && same(b.h, bounds_.h, 0.5f));
+    if (!resized) b.w = bounds_.w, b.h = bounds_.h;
+    const double now = scene_.Now();
+    if (b == bounds_ && x_.Target() == b.x && y_.Target() == b.y && !x_.Moving(now) && !y_.Moving(now)) return;
     bounds_ = b;
     x_.Set(b.x);
     y_.Set(b.y);
@@ -242,7 +249,7 @@ Layer* Scene::LayerAt(Point at) const {
     if (popup_) return popup_->bounds_.Contains(at) ? popup_ : nullptr;
     for (size_t i = layers_.size(); i-- > 0;) {
         Layer& l = *layers_[i];
-        if (!l.fill_ && l.takesPointer_ && l.opacity_.Target() > 0 && l.bounds_.Contains(at)) return &l;
+        if (!l.fill_ && l.takesPointer_ && l.opacity_.Target() > 0 && l.Covers(at)) return &l;
     }
     return nullptr;
 }
@@ -309,7 +316,7 @@ void Scene::PointerDown(Point at) {
     clicks_ = pressedTime_ >= 0 && now - pressedTime_ <= kDoubleClick && Near(at, pressedAt_) ? clicks_ + 1 : 1;
     pressedTime_ = now;
     pressedAt_ = at;
-    dropping_ = false;
+    dropping_ = away_ = false;
     wheel_ = nullptr;
     if (captured_) return;  // a second press without a release in between: the first one goes on
     if (popup_ && !popup_->bounds_.Contains(at)) {
@@ -317,7 +324,9 @@ void Scene::PointerDown(Point at) {
         return;
     }
     if (!popup_) {
-        Call(onPress, LayerAt(at));
+        Layer* layer = LayerAt(at);
+        away_ = !layer;
+        Call(onPress, layer);
         Layout();
     }
     View* view = ViewAt(at);
@@ -336,6 +345,7 @@ void Scene::PointerUp(Point at) {
     } else if (std::exchange(dropping_, false) && !Near(at, pressedAt_)) {
         if (View* under = ViewAt(at); under && under->Enabled()) under->OnDrop(EventFor(*under, at));
     }
+    if (std::exchange(away_, false) && !LayerAt(at)) Call(onClickAway);
     hoverStale_ = true;
     Layout();
 }
@@ -366,7 +376,7 @@ void Scene::PointerLeave() {
 
 void Scene::PointerLost() {
     KeepRemoved keep;
-    dropping_ = false;
+    dropping_ = away_ = false;
     if (View* view = std::exchange(captured_, nullptr)) {
         view->pressed_ = false;
         view->OnCancel();

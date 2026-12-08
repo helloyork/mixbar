@@ -307,6 +307,167 @@ TEST(ALostReleaseLeavesTheProgramsOwnKeysAlone) {
     CHECK(!repeat.swallow && repeat.event == Event::None);
 }
 
+// ---- hotkeys next to the wheel's chord
+
+namespace {
+
+constexpr uint32_t kWinShift = kModWin | kModShift;
+
+// Win+Shift+Z for the wheel, with Win+Shift+X and Ctrl+Alt+Z as hotkeys.
+ChordTracker WithHotkeys() {
+    return ChordTracker(WinShiftZ(), {}, {{kWinShift, 'X'}, {kModCtrl | kModAlt, 'Z'}});
+}
+
+void Hold(ChordTracker& t, std::initializer_list<uint32_t> keys) {
+    for (uint32_t k : keys) CHECK(!t.OnKey(k, true).swallow);
+}
+
+}  // namespace
+
+TEST(AHotkeyIsReportedOncePerPressAndNeverTyped) {
+    ChordTracker t = WithHotkeys();
+    Hold(t, {VK_LWIN, VK_LSHIFT});
+    for (int press = 0; press < 2; ++press) {
+        const Verdict v = t.OnKey('X', true);
+        CHECK(v.swallow && v.event == Event::Hotkey && v.hotkey == 0);
+        CHECK(!t.IsOpen());
+        const Verdict repeat = t.OnKey('X', true);
+        CHECK(repeat.swallow && repeat.event == Event::None);
+        const Verdict up = t.OnKey('X', false);
+        CHECK(up.swallow && up.event == Event::None);
+    }
+    // The modifiers' releases reach the system and mean nothing here.
+    const Verdict shiftUp = t.OnKey(VK_LSHIFT, false);
+    CHECK(!shiftUp.swallow && shiftUp.event == Event::None);
+    CHECK(!t.OnKey('X', true).swallow);  // Win+X is the system's
+}
+
+TEST(AHotkeysModifiersMustMatchExactly) {
+    ChordTracker t = WithHotkeys();
+    CHECK(!t.OnKey('X', true).swallow);
+    Hold(t, {VK_LWIN, VK_LSHIFT});
+    const Verdict repeat = t.OnKey('X', true);  // typed before the modifiers came
+    CHECK(!repeat.swallow && repeat.event == Event::None);
+    t.OnKey('X', false);
+    t.OnKey(VK_LCONTROL, true);
+    CHECK(t.OnKey('X', true).event == Event::None);
+}
+
+// One key, two chords: which of them it is depends on the modifiers alone.
+TEST(AHotkeyMayShareTheWheelsKey) {
+    ChordTracker t = WithHotkeys();
+    Hold(t, {VK_LCONTROL, VK_LMENU});
+    const Verdict v = t.OnKey('Z', true);
+    CHECK(v.swallow && v.event == Event::Hotkey && v.hotkey == 1);
+    CHECK(!t.IsOpen());
+    CHECK(t.OnKey('Z', false).swallow);
+    t.OnKey(VK_LCONTROL, false);
+    t.OnKey(VK_LMENU, false);
+    Summon(t);
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+}
+
+TEST(ModifiersHeldFromOneChordServeTheNext) {
+    ChordTracker t = WithHotkeys();
+    Summon(t);
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+    CHECK(t.OnKey('X', true).event == Event::Hotkey);
+    // X is still down when the wheel opens; its repeats and its release go to nobody.
+    CHECK(t.OnKey('Z', true).event == Event::Open);
+    CHECK(t.OnKey('X', true).swallow);
+    const Verdict up = t.OnKey('X', false);
+    CHECK(up.swallow && up.event == Event::None);
+    CHECK(t.IsOpen());
+}
+
+TEST(AHotkeyDoesNothingWhileTheWheelIsOpen) {
+    ChordTracker t = WithHotkeys();
+    Summon(t);
+    const Verdict v = t.OnKey('X', true);
+    CHECK(v.swallow && v.event == Event::None);
+    CHECK(t.OnKey('X', false).swallow);
+    CHECK(t.IsOpen());
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+}
+
+TEST(SteeringKeysComeBeforeAHotkeyOnTheSameKey) {
+    ChordTracker t(WinShiftZ(), {}, {{kWinShift, 'K'}});
+    Summon(t);
+    const Verdict v = t.OnKey('K', true);
+    CHECK(v.event == Event::Steer && v.direction == Direction::Down);
+    t.OnKey('K', false);
+    t.OnKey('Z', false);
+    CHECK(t.OnKey('K', true).event == Event::Hotkey);
+}
+
+// The hotkey put the focus into an elevated window, and X was let go of there, unseen. The next press is a
+// press, not a repeat of the old one.
+TEST(AHotkeyWorksAgainAfterItsReleaseWasLost) {
+    ChordTracker t = WithHotkeys();
+    t.OnKey(VK_LWIN, true, 1000);
+    t.OnKey(VK_LSHIFT, true, 1010);
+    CHECK(t.OnKey('X', true, 1020).event == Event::Hotkey);
+    // Held: the first repeat comes late, the others quickly.
+    CHECK(t.OnKey('X', true, 2020).swallow);
+    for (uint32_t at = 2050; at < 9000; at += 30) {
+        const Verdict repeat = t.OnKey('X', true, at);
+        CHECK(repeat.swallow && repeat.event == Event::None);
+    }
+    const Verdict again = t.OnKey('X', true, 12000);
+    CHECK(again.swallow && again.event == Event::Hotkey);
+    CHECK(t.OnKey('X', false, 12050).swallow);
+}
+
+TEST(AKeyWhoseReleaseWasLostTypesAgain) {
+    ChordTracker t = WithHotkeys();
+    t.OnKey(VK_LWIN, true, 1000);
+    t.OnKey(VK_LSHIFT, true, 1010);
+    CHECK(t.OnKey('X', true, 1020).event == Event::Hotkey);
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, false);
+    const Verdict x = t.OnKey('X', true, 8000);
+    CHECK(!x.swallow && x.event == Event::None);
+    CHECK(!t.OnKey('X', false, 8050).swallow);
+}
+
+// ---- Esc for something else that is open
+
+TEST(EscIsTakenWhileItIsAskedFor) {
+    ChordTracker t = WithHotkeys();
+    CHECK(!t.OnKey(VK_ESCAPE, true).swallow);
+    CHECK(!t.OnKey(VK_ESCAPE, false).swallow);
+    t.TakeEscape(true);
+    const Verdict v = t.OnKey(VK_ESCAPE, true);
+    CHECK(v.swallow && v.event == Event::Escape);
+    // What it closed is gone, but the key is still down: no program gets the rest of it.
+    t.TakeEscape(false);
+    const Verdict repeat = t.OnKey(VK_ESCAPE, true);
+    CHECK(repeat.swallow && repeat.event == Event::None);
+    CHECK(t.OnKey(VK_ESCAPE, false).swallow);
+    CHECK(!t.OnKey(VK_ESCAPE, true).swallow);
+}
+
+TEST(EscWithAModifierStaysWithTheSystem) {
+    ChordTracker t = WithHotkeys();
+    t.TakeEscape(true);
+    t.OnKey(VK_LCONTROL, true);
+    CHECK(t.IsTrigger(VK_ESCAPE));
+    const Verdict v = t.OnKey(VK_ESCAPE, true);
+    CHECK(!v.swallow && v.event == Event::None);
+}
+
+TEST(AnOpenWheelTakesEscFirst) {
+    ChordTracker t = WithHotkeys();
+    t.TakeEscape(true);
+    Summon(t);
+    CHECK(t.OnKey(VK_ESCAPE, true).event == Event::Cancel);
+    CHECK(t.OnKey(VK_ESCAPE, false).swallow);
+    t.OnKey('Z', false);
+    t.OnKey(VK_LSHIFT, false);
+    t.OnKey(VK_LWIN, false);
+    CHECK(t.OnKey(VK_ESCAPE, true).event == Event::Escape);
+}
+
 TEST(AChordWithoutModifiersIsNeverCheckedAway) {
     wheel::Chord f9;
     ParseChord(L"f9", &f9);

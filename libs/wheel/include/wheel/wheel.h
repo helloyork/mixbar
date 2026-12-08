@@ -74,6 +74,9 @@ public:
     bool MouseLocked() const;
 
     std::function<void(int sector)> onCommit;
+    // The selection moved while the wheel is open, to this sector or to none (-1). Setting the items or the
+    // centre from here is fine.
+    std::function<void(int sector)> onSelect;
     std::function<void(int delta)> onScroll;  // mouse wheel while open; WHEEL_DELTA (120) per notch
 
     // Paints the wheel into a PNG without showing anything, for checking its look. `aim` is the

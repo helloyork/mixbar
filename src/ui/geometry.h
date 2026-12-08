@@ -34,6 +34,9 @@ struct Insets {
     bool operator==(const Insets&) const = default;
 };
 
+// The sides of a rectangle, to be added up: kLeft | kTop is a corner.
+enum Side : unsigned { kLeft = 1, kTop = 2, kRight = 4, kBottom = 8 };
+
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
 

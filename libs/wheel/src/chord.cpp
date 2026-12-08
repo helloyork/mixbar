@@ -3,10 +3,14 @@
 #include <windows.h>
 
 #include <cwctype>
+#include <utility>
 
 namespace wheel {
 
 namespace {
+
+// A key that is held repeats, the first time after a second at most. (Filter Keys can be set to take two.)
+constexpr uint32_t kLongestRepeatMs = 2500;
 
 // Which bit of ChordTracker::modDown_ a modifier key sets, or -1 if it is not a modifier.
 int ModifierBit(uint32_t vk) {
@@ -67,7 +71,8 @@ std::wstring FormatChord(const Chord& chord) {
     return s;
 }
 
-ChordTracker::ChordTracker(Chord chord, SteerKeys keys) : chord_(chord), keys_(keys) {}
+ChordTracker::ChordTracker(Chord chord, SteerKeys keys, std::vector<Chord> hotkeys)
+    : chord_(chord), keys_(keys), hotkeys_(std::move(hotkeys)) {}
 
 uint32_t ChordTracker::HeldMods() const {
     uint32_t m = 0;
@@ -80,6 +85,20 @@ uint32_t ChordTracker::HeldMods() const {
 
 bool ChordTracker::ChordModsHeld() const {
     return (HeldMods() & chord_.mods) == chord_.mods;
+}
+
+// The hotkey that a press of this key is with the modifiers that are held, or -1.
+int ChordTracker::HotkeyIndex(uint32_t vk) const {
+    for (size_t i = 0; i < hotkeys_.size(); ++i)
+        if (hotkeys_[i].vk == vk && hotkeys_[i].mods == HeldMods()) return static_cast<int>(i);
+    return -1;
+}
+
+bool ChordTracker::IsTrigger(uint32_t vk) const {
+    if (vk == chord_.vk || (vk == VK_ESCAPE && takeEscape_)) return true;
+    for (const Chord& h : hotkeys_)
+        if (h.vk == vk) return true;
+    return false;
 }
 
 int ChordTracker::SteerIndex(uint32_t vk) const {
@@ -136,14 +155,21 @@ void ChordTracker::Close() {
     for (bool& s : steer_) s = false;
 }
 
-Verdict ChordTracker::OnKey(uint32_t vk, bool down) {
+Verdict ChordTracker::OnKey(uint32_t vk, bool down, uint32_t time) {
     Verdict v;
     bool wasHeld = false;
     if (vk < 256) {
+        // Down again, but too late for a repeat: it was let go of where the hook could not see it, as happens
+        // when a hotkey brings an elevated window to the front. Ours or not, this is a new press.
+        if (!open_ && down && time && held_[vk] && downAt_[vk] && time - downAt_[vk] > kLongestRepeatMs) {
+            held_[vk] = false;
+            Disown(vk);
+        }
         wasHeld = held_[vk];
         held_[vk] = down;
+        if (down) downAt_[vk] = time;
     }
-    const bool freshPress = down && !wasHeld;
+    const bool fresh = down && !wasHeld;
 
     // Modifiers are never swallowed: the system has to see them go up as well as down, or it
     // would think they are still held. Letting go of one the chord needs is what commits.
@@ -157,63 +183,76 @@ Verdict ChordTracker::OnKey(uint32_t vk, bool down) {
         return v;
     }
 
-    if (vk == chord_.vk) {
-        if (down) {
-            if (Owned(vk)) {  // auto-repeat while held
-                v.swallow = true;
-            } else if (freshPress && !open_ && HeldMods() == chord_.mods) {
-                open_ = true;
-                for (bool& s : steer_) s = false;
-                Own(vk);
-                v.swallow = true;
-                v.event = Event::Open;
-            }
-        } else if (Owned(vk)) {
-            Disown(vk);
-            v.swallow = true;
-            if (open_) {
-                Close();
-                v.event = Event::Commit;
-            }
-        }
-        return v;
-    }
+    if (open_) return OnKeyWhileOpen(vk, down, fresh);
 
-    if (open_) {
-        if (const int i = SteerIndex(vk); i >= 0 && (freshPress || Owned(vk))) {
-            v.swallow = true;
-            if (down) {
-                Own(vk);
-                if (!steer_[i]) {
-                    // Only presses change the direction. Releases do not: two keys are never let
-                    // go of at exactly the same moment, and the diagonal they spelled must survive.
-                    steer_[i] = true;
-                    v.event = Event::Steer;
-                    v.direction = DirectionFromKeys(steer_[0], steer_[1], steer_[2], steer_[3]);
-                }
-            } else {
-                steer_[i] = false;
-                Disown(vk);
-            }
-            return v;
+    if (fresh) {
+        if (vk == chord_.vk && HeldMods() == chord_.mods) {
+            open_ = true;
+            for (bool& s : steer_) s = false;
+            v.event = Event::Open;
+        } else if (const int hotkey = HotkeyIndex(vk); hotkey >= 0) {
+            v.event = Event::Hotkey;
+            v.hotkey = hotkey;
+        } else if (vk == VK_ESCAPE && takeEscape_ && !HeldMods()) {
+            v.event = Event::Escape;
         }
-        if (vk == VK_ESCAPE && freshPress) {
-            Close();
+        if (v.event != Event::None) {
             Own(vk);
             v.swallow = true;
-            v.event = Event::Cancel;
             return v;
         }
-        return v;  // anything else passes through, so a game keeps getting its movement keys
     }
 
-    // The wheel is closed, but this key's press was swallowed while it was open: its repeats and
-    // its release are ours too.
+    // A key whose press was swallowed, whatever it was for: its repeats and its release are ours too.
     if (Owned(vk)) {
         if (!down) Disown(vk);
         v.swallow = true;
     }
     return v;
+}
+
+Verdict ChordTracker::OnKeyWhileOpen(uint32_t vk, bool down, bool fresh) {
+    Verdict v;
+    if (vk == chord_.vk && Owned(vk)) {
+        v.swallow = true;
+        if (!down) {
+            Disown(vk);
+            Close();
+            v.event = Event::Commit;
+        }
+        return v;
+    }
+    if (const int i = SteerIndex(vk); i >= 0 && (fresh || Owned(vk))) {
+        v.swallow = true;
+        if (down) {
+            Own(vk);
+            if (!steer_[i]) {
+                // Only presses change the direction. Releases do not: two keys are never let
+                // go of at exactly the same moment, and the diagonal they spelled must survive.
+                steer_[i] = true;
+                v.event = Event::Steer;
+                v.direction = DirectionFromKeys(steer_[0], steer_[1], steer_[2], steer_[3]);
+            }
+        } else {
+            steer_[i] = false;
+            Disown(vk);
+        }
+        return v;
+    }
+    if (vk == VK_ESCAPE && fresh) {
+        Close();
+        Own(vk);
+        v.swallow = true;
+        v.event = Event::Cancel;
+        return v;
+    }
+    // One thing at a time: a hotkey does nothing now, but the program in front is not to get its key either.
+    if (fresh && HotkeyIndex(vk) >= 0) Own(vk);
+    if (Owned(vk)) {
+        if (!down) Disown(vk);
+        v.swallow = true;
+    }
+    return v;  // anything else passes through, so a game keeps getting its movement keys
 }
 
 }  // namespace wheel

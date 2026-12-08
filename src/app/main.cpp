@@ -1,23 +1,26 @@
 // Mixbar: a hotkey-summoned sound wheel for Windows.
 //
-// This file ties the pieces together: the keyboard hook reports the chord, the host window turns
-// that into wheel calls on the UI thread, and the wheel's choices become actions. Between uses
-// the process does nothing but wait in GetMessage: no timers, no polling, nothing bound.
+// This file ties the pieces together: the keyboard hook reports the hotkeys, the host window turns
+// them into calls of the wheel and the overlay on the UI thread, and the wheel's choices become actions.
+// Between uses the process does nothing but wait in GetMessage: no timers, no polling, nothing bound.
+// Only the features of open panels run on.
 
 #include <windows.h>
 #include <windowsx.h>
+#include <imm.h>
 #include <objbase.h>
 #include <shellapi.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "app/actions.h"
 #include "app/tray.h"
-#include "audio/background.h"
 #include "audio/master_volume.h"
 #include "audio/sessions.h"
 #include "core/log.h"
@@ -26,6 +29,9 @@
 #include "features/features.h"
 #include "features/replay.h"
 #include "mixbar/version.h"
+#include "overlay/check.h"
+#include "overlay/overlay.h"
+#include "overlay/samples.h"
 #include "ui/gallery.h"
 #include "ui/notice_card.h"
 #include "ui/notice_check.h"
@@ -39,13 +45,21 @@ namespace {
 
 constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
-constexpr UINT kMsgWheel = WM_APP + 10;  // from the keyboard hook: wParam = wheel::Event
+constexpr wchar_t kDefaultOverlayHotkey[] = L"win+shift+x";
+constexpr UINT kMsgHook = WM_APP + 10;  // from the keyboard hook, see hook.h
 
-// Until there is an overlay and there are widgets.
-class NoShell : public Shell {
+class AppShell : public Shell {
 public:
-    void ToggleOverlay() override { Log(L"there is no overlay yet"); }
-    void ShowPanel(const std::wstring& panel) override { Log(L"there is no overlay yet to show %ls in", panel.c_str()); }
+    overlay::Overlay* overlay = nullptr;  // from when there are panels to put on it
+
+    void ToggleOverlay() override {
+        if (overlay) overlay->Toggle();
+    }
+    void ShowPanel(const std::wstring& panel) override {
+        if (overlay) overlay->ShowPanel(panel);
+    }
+    HWND Foreground() const override { return overlay ? overlay->Foreground() : GetForegroundWindow(); }
+    // Until there are widgets.
     void ToggleWidgets() override { Log(L"there are no widgets yet"); }
     bool WidgetsShown() const override { return true; }
 };
@@ -54,9 +68,10 @@ struct App {
     HWND host = nullptr;
     Store settings, state;
     ui::NoticeCard notices;
-    NoShell shell;
+    AppShell shell;
     Services services{settings, state, notices, shell};
     Panels panels;
+    std::unique_ptr<overlay::Overlay> overlay;
     Actions actions;
     Tray tray;
     wheel::Wheel wheel;
@@ -146,15 +161,15 @@ void OnScroll(App& app, int delta) {
     if (app.volume.Step(steps)) RefreshCenter(app);
 }
 
-// Called after every message, because the wheel does not say when the selection moves: once the sector
-// that was scrolled in is left, its candidate is forgotten and the centre goes back to the volume.
-void FollowSelection(App& app) {
-    if (!app.scrolled || !app.wheel.IsOpen() || SelectedAction(app) == app.scrolled) return;
+// Once the sector that was scrolled in is left, its candidate is forgotten and the centre goes back to the
+// volume.
+void OnSelect(App& app) {
+    if (!app.scrolled || SelectedAction(app) == app.scrolled) return;
     std::exchange(app.scrolled, nullptr)->Dismiss();
     RefreshCenter(app);
 }
 
-void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
+void OnHookEvent(App& app, wheel::Event event, LPARAM lp) {
     switch (event) {
     case wheel::Event::Open: {
         // The wheel comes first and fills in as the answers arrive. Finding the output device and its volume
@@ -162,7 +177,7 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
         // the sectors answer with what they know. Until then the centre is empty rather than what it was
         // at the last opening. Both are set before the wheel opens, so that it is drawn once and old values
         // are never on screen.
-        app.foreground = reinterpret_cast<HWND>(lp);
+        app.foreground = app.overlay->Meant(reinterpret_cast<HWND>(lp));
         app.scrollRemainder = 0;
         app.scrolled = nullptr;
         app.volume.Watch([&app] {
@@ -174,12 +189,8 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
         POINT at;
         GetCursorPos(&at);
         app.wheel.Open(at);
-        // Writing the line takes several milliseconds when a virus scanner looks at every file that is
-        // closed, and the volume would have to wait for it.
-        audio::RunInBackground([foreground = app.foreground, locked = app.wheel.MouseLocked()] {
-            Log(L"wheel open over %ls; mouse %ls", DescribeWindow(foreground).c_str(),
-                locked ? L"locked (cursor hidden or pinned: raw movement)" : L"follows the cursor");
-        });
+        Log(L"wheel open over %ls; mouse %ls", DescribeWindow(app.foreground).c_str(),
+            app.wheel.MouseLocked() ? L"locked (cursor hidden or pinned: raw movement)" : L"follows the cursor");
         break;
     }
     case wheel::Event::Steer:
@@ -199,6 +210,12 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
         app.wheel.Close(false);
         app.volume.Release();
         break;
+    case wheel::Event::Hotkey:  // there is one
+        app.overlay->Toggle(reinterpret_cast<HWND>(lp));
+        break;
+    case wheel::Event::Escape:
+        app.overlay->Escape();
+        break;
     case wheel::Event::None:
         break;
     }
@@ -211,13 +228,16 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
-    case kMsgWheel:
-        if (app) OnWheelEvent(*app, static_cast<wheel::Event>(wp), lp);
+    case kMsgHook:
+        if (app) OnHookEvent(*app, static_cast<wheel::Event>(LOWORD(wp)), lp);
         return 0;
     case Tray::kCallback:
-        if (app && LOWORD(lp) == WM_CONTEXTMENU) {
+        if (!app) return 0;
+        if (LOWORD(lp) == WM_CONTEXTMENU) {
             const POINT at{GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};
             if (app->tray.ShowMenu(at) == Tray::kExit) DestroyWindow(hwnd);
+        } else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT) {
+            app->overlay->ToggleFromTray();
         }
         return 0;
     case WM_CLOSE:
@@ -225,10 +245,12 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_ENDSESSION:
         // Windows ends the process as soon as this returns, without the rest of Run. Features undo now what
-        // they undo on exit, or a Solo would outlast the restart.
+        // they undo on exit, or a Solo would outlast the restart, and the panels end what they are writing.
         if (app && wp) {
             app->scrolled = nullptr;
             app->actions = Actions();
+            app->overlay->StopPanels();
+            app->state.Finish();
         }
         return 0;
     case WM_DESTROY:
@@ -343,7 +365,7 @@ void TimeWheel(App& app, int n) {
     Pump(500);
     for (int i = 0; i < n; ++i) {
         const double start = now();
-        OnWheelEvent(app, wheel::Event::Open, 0);
+        OnHookEvent(app, wheel::Event::Open, 0);
         visible.push_back(now() - start);
         // Not Pump, whose clock moves in steps of 16 ms.
         MSG msg;
@@ -351,7 +373,7 @@ void TimeWheel(App& app, int n) {
             while (!app.volume.Known() && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         filled.push_back(now() - start);
         Pump(150);
-        OnWheelEvent(app, wheel::Event::Cancel, 0);
+        OnHookEvent(app, wheel::Event::Cancel, 0);
         Pump(200);  // the fade, and whatever was started in the background
     }
     for (auto& [what, times] : {std::pair<const wchar_t*, std::vector<double>&>{L"visible", visible}, {L"volume shown", filled}}) {
@@ -368,14 +390,52 @@ int RenderUi(const std::vector<std::wstring>& args) {
     return ui::RenderGallery(*Arg(args, L"--render-ui"), dpi ? _wtoi(dpi->c_str()) : 96) ? 0 : 3;
 }
 
-// `timeOpenings` and `checkNotices`: how many to run and measure (--time-wheel, --show-notices), normally none.
-int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpenings, int checkNotices) {
-    // A run with a data directory of its own (--data) is apart from the user's Mixbar.
-    HANDLE singleton = separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
+// --render-overlay <folder> [--screen WxH@DPI]: paints the whole overlay with the sample panels into PNGs, for this
+// screen or for three usual ones.
+int RenderOverlay(const std::vector<std::wstring>& args, const std::optional<overlay::Screen>& screen) {
+    std::vector<overlay::Screen> screens{{1920, 1080, 96}, {2560, 1440, 144}, {3840, 2160, 192}};
+    if (screen) screens = {*screen};
+    return overlay::RenderOverlay(*Arg(args, L"--render-overlay"), screens) ? 0 : 3;
+}
+
+// How Mixbar runs when it is not the user's.
+struct Checks {
+    bool separate = false;      // with a data directory of its own (--data), so apart from the user's Mixbar
+    int openings = 0;           // of the wheel, to measure (--time-wheel)
+    int notices = 0;            // to show and measure (--show-notices)
+    int overlayOpenings = 0;    // to measure (--time-overlay)
+    bool samplePanels = false;  // --sample-panels, and whenever the overlay is measured
+    std::optional<overlay::Screen> screen;  // --screen WxH@DPI: the overlay takes every monitor for this one
+};
+
+// The overlay's hotkey from settings.json: "overlay": { "hotkey": "win+shift+x" }, or "none" for none.
+std::vector<wheel::Chord> OverlayHotkey(const Store& settings, const wheel::Chord& wheelChord) {
+    const std::wstring text = settings.Root()[L"overlay"][L"hotkey"].AsString(kDefaultOverlayHotkey);
+    if (text == L"none") return {};
+    wheel::Chord chord;
+    // A letter or a digit that is also typed could not be typed any more.
+    const auto typed = [](const wheel::Chord& c) { return !(c.mods & ~wheel::kModShift) && (c.vk < VK_F1 || c.vk > VK_F24); };
+    if (!wheel::ParseChord(text, &chord) || typed(chord)) {
+        Log(L"settings: %ls cannot be the overlay's hotkey; it stays %ls", text.c_str(), kDefaultOverlayHotkey);
+        wheel::ParseChord(kDefaultOverlayHotkey, &chord);
+    }
+    if (chord == wheelChord) {
+        Log(L"settings: the overlay's hotkey is the wheel's, and the wheel keeps it");
+        return {};
+    }
+    return {chord};
+}
+
+int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
+    HANDLE singleton = checks.separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
     if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(nullptr, L"Mixbar 已经在运行了（看任务栏右下角的托盘）。", L"Mixbar", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
+
+    // There is nothing to type into. When the overlay takes the focus, Windows would load the input method into this
+    // process, for good: some 200 handles, 45 GDI objects and 3 MB. Whoever adds a text box has to do without this.
+    ImmDisableIME(0);
 
     App app;
     g_app = &app;
@@ -400,6 +460,11 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
         RefreshCenter(app);
     };
     RegisterFeatures(app.services, app.actions, app.panels);
+    if (checks.samplePanels) RegisterSamplePanels(app.services, app.panels);
+    app.overlay = std::make_unique<overlay::Overlay>(app.state, app.panels);
+    app.overlay->onTakeEscape = [&app](HWND window) { app.hook.TakeEscapeFor(window); };
+    if (checks.screen) app.overlay->Pretend(*checks.screen);
+    app.shell.overlay = app.overlay.get();
     app.sectors = SectorIds(app.settings);
     // Create draws the wheel once, so that the first opening finds the glyphs rasterised. These are the
     // plain sectors: the actions are only asked when the wheel opens.
@@ -417,29 +482,33 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
         Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": not implemented yet");
         if (action) action->Run(app.foreground);
     };
+    app.wheel.onSelect = [&app](int) { OnSelect(app); };
     app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };
 
     const std::wstring chordText = wheel::FormatChord(app.chord);
-    if (!app.hook.Start(app.chord, app.host, kMsgWheel)) {
+    const std::vector<wheel::Chord> hotkeys = OverlayHotkey(app.settings, app.chord);
+    const std::wstring overlayText = hotkeys.empty() ? L"" : wheel::FormatChord(hotkeys[0]);
+    if (!app.hook.Start(app.chord, app.host, kMsgHook, {}, hotkeys)) {
         Log(L"keyboard hook failed (%u)", GetLastError());
         MessageBoxW(nullptr, L"Mixbar 没能装上键盘钩子，热键用不了。", L"Mixbar", MB_OK | MB_ICONWARNING);
     }
-    app.tray.Add(app.host, L"Mixbar\n" + chordText + L"  呼出轮盘");
-    Log(L"Mixbar %hs started; wheel on %ls", MIXBAR_VERSION, chordText.c_str());
-    if (timeOpenings > 0) {
-        TimeWheel(app, timeOpenings);
-        DestroyWindow(app.host);
-    }
-    if (checkNotices > 0) ui::StartNoticeCheck(app.notices, checkNotices);
+    app.tray.Add(app.host, L"Mixbar\n" + chordText + L"  呼出轮盘" + (hotkeys.empty() ? L"" : L"\n" + overlayText + L"  打开叠层"));
+    Log(L"Mixbar %hs started; wheel on %ls, overlay on %ls", MIXBAR_VERSION, chordText.c_str(),
+        hotkeys.empty() ? L"no hotkey" : overlayText.c_str());
+    app.overlay->StartPanels();
+    if (checks.openings > 0) TimeWheel(app, checks.openings);
+    if (checks.overlayOpenings > 0) overlay::TimeOverlay(*app.overlay, app.panels, checks.overlayOpenings);
+    if (checks.openings > 0 || checks.overlayOpenings > 0) DestroyWindow(app.host);
+    if (checks.notices > 0) ui::StartNoticeCheck(app.notices, checks.notices);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
-        FollowSelection(app);
     }
 
     app.hook.Stop();
+    app.overlay->StopPanels();
     ui_thread::Shutdown();
     g_app = nullptr;
     Log(L"Mixbar exited");
@@ -479,15 +548,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;
+    const std::wstring* screenText = Arg(args, L"--screen");
+    const std::optional<overlay::Screen> screen = screenText ? overlay::ParseScreen(*screenText) : std::nullopt;
+    if (screenText && !screen) Log(L"--screen %ls makes no sense; it wants 2560x1440@144", screenText->c_str());
     int rc;
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
     else if (Arg(args, L"--render-ui")) rc = RenderUi(args);
+    else if (Arg(args, L"--render-overlay")) rc = RenderOverlay(args, screen);
     else {
-        const std::wstring* openings = Arg(args, L"--time-wheel");
-        const std::wstring* notices = Arg(args, L"--show-notices");
-        rc = Run(instance, renderer, data != nullptr, openings ? _wtoi(openings->c_str()) : 0,
-                 notices ? _wtoi(notices->c_str()) : 0);
+        const auto count = [&](const wchar_t* name) {
+            const std::wstring* n = Arg(args, name);
+            return n ? _wtoi(n->c_str()) : 0;
+        };
+        Checks checks;
+        checks.separate = data != nullptr;
+        checks.openings = count(L"--time-wheel");
+        checks.notices = count(L"--show-notices");
+        checks.overlayOpenings = count(L"--time-overlay");
+        checks.samplePanels = Flag(args, L"--sample-panels") || checks.overlayOpenings > 0;
+        checks.screen = screen;
+        rc = Run(instance, renderer, checks);
     }
     CoUninitialize();
     return rc;
