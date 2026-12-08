@@ -272,6 +272,9 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
                                instance, nullptr);
 
     wheel::ParseChord(kDefaultChord, &app.chord);
+    app.services.sectorsChanged = [&app] {
+        if (app.wheel.IsOpen()) app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, app.foreground));
+    };
     RegisterFeatures(app.services, app.actions);
     app.sectors = SectorIds(app.settings);
     if (!app.host || !app.wheel.Create(instance, renderer)) {

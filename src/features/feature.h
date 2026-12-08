@@ -7,6 +7,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -33,6 +34,13 @@ struct Services {
     Store& state;     // state.json: what has to survive a restart or a crash
     ui::Notices& notices;
     Shell& shell;
+    // For a sector whose state takes longer to find out than Describe may take: Describe answers with
+    // what is known and has the rest looked up on a thread, and when the answer is there the feature
+    // calls this on the UI thread. The wheel then asks every sector again, with the window that is the
+    // foreground now; while it is closed nothing happens. The wheel may have closed and opened over
+    // another window since the question was put, so keep an answer together with the window it is
+    // about, and have Describe use it for that window only.
+    std::function<void()> sectorsChanged = [] {};
 };
 
 // What a wheel sector does. `foreground` is always the window that was in front when the wheel was
