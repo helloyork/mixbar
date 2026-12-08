@@ -1,5 +1,8 @@
+#include <objbase.h>
+
 #include "check.h"
 #include "ui/controls.h"
+#include "ui/picture.h"
 #include "ui_stage.h"
 
 using namespace mixbar::ui;
@@ -241,4 +244,71 @@ TEST(UiDropDownMayGoWithItsListOpen) {
         CHECK(!s.scene.Popup() && s.Still());
         CHECK(s.scene.Layers().size() == (how == 1 ? 0u : 1u));
     }
+}
+
+TEST(UiSliderTakesTheWheelOfWhatIsRoundIt) {
+    Stage s;
+    auto& slider = s.Add({0, 0, 206, 30}).SetRoot<Slider>(0.5f);
+    std::vector<float> changes, commits;
+    slider.onChange = [&](float v) { changes.push_back(v); };
+    slider.onCommit = [&](float v) { commits.push_back(v); };
+    slider.Turn(1);
+    slider.Turn(0.5f);
+    slider.Turn(0.5f);
+    CHECK(Near(slider.Value(), 0.52f) && changes.size() == 2 && commits == changes);
+    slider.SetValue(1);
+    slider.Turn(1);
+    CHECK(changes.size() == 2);  // nowhere to go
+}
+
+// ---- text of other programs
+
+TEST(UiLabelStopsAfterSoManyLines) {
+    Label one(L"短", TextStyle::Title);
+    one.SetWrap(true, 2);
+    const float line = LineHeight(TextStyle::Title);
+    CHECK(Near(one.Measure({200, kUnbounded}).h, line));
+    std::wstring words;
+    for (int i = 0; i < 40; ++i) words += L"很长的曲名 and more ";
+    Label many(words, TextStyle::Title);
+    many.SetWrap(true, 2);
+    CHECK(Near(many.Measure({200, kUnbounded}).h, 2 * line) && many.Measure({200, kUnbounded}).w <= 200);
+    // Line breaks in a title do not take lines.
+    Label broken(L"a\r\nb\nc", TextStyle::Title);
+    broken.SetWrap(true, 2);
+    CHECK(Near(broken.Measure({200, kUnbounded}).h, line));
+}
+
+// ---- pictures that have to be decoded
+
+namespace {
+
+// A bitmap file: red on the left, green in the middle, blue on the right.
+std::vector<uint8_t> Bmp(int w, int h) {
+    std::vector<uint8_t> f(54 + w * h * 4);
+    const auto put = [&](size_t at, uint32_t v, int bytes) {
+        for (int i = 0; i < bytes; ++i) f[at + i] = static_cast<uint8_t>(v >> (8 * i));
+    };
+    f[0] = 'B', f[1] = 'M';
+    put(2, static_cast<uint32_t>(f.size()), 4), put(10, 54, 4), put(14, 40, 4);
+    put(18, w, 4), put(22, h, 4), put(26, 1, 2), put(28, 32, 2), put(34, w * h * 4, 4);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) put(54 + (y * w + x) * 4, x < w / 3 ? 0xFF0000 : x < 2 * w / 3 ? 0x00FF00 : 0x0000FF, 4);
+    return f;
+}
+
+}  // namespace
+
+TEST(UiArtworkIsTheMiddleOfThePicture) {
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    const auto wide = Artwork::Decode(Bmp(300, 100), 50);
+    CHECK(wide && wide->width == 50 && wide->height == 50);
+    if (wide) CHECK(wide->data[25 * 50 + 2] == 0xFF00FF00 && wide->data[25 * 50 + 47] == 0xFF00FF00);
+    // Never made larger here, and a strip of one pixel is a picture too.
+    const auto tiny = Artwork::Decode(Bmp(30, 12), 200);
+    CHECK(tiny && tiny->width == 12);
+    CHECK(Artwork::Decode(Bmp(900, 1), 64));
+    // Not a picture, half a picture, nothing.
+    CHECK(!Artwork::Decode({1, 2, 3, 4}, 64) && !Artwork::Decode({}, 64) && !Artwork::Decode(Bmp(30, 30), 0));
+    if (SUCCEEDED(com)) CoUninitialize();
 }

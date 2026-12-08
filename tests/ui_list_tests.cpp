@@ -211,3 +211,35 @@ TEST(UiScrollingShowsARow) {
     p.Run(1);
     CHECK(p.list->Offset() == 0 && p.Still());
 }
+
+TEST(UiListRowIsPressedLikeAButtonAndItsControlsAreNot) {
+    Panel p(3);
+    ProgramRow& row = p.Row(L"程序 1");
+    int clicks = 0;
+    const Rect r = row.WindowBounds();
+    p.Click({r.x + 10, r.Center().y});
+    CHECK(clicks == 0);  // only with something to do
+    row.onClick = [&] { ++clicks; };
+    p.Click({r.x + 10, r.Center().y});
+    CHECK(clicks == 1);
+    // Dragged off it, and back on.
+    p.scene.PointerDown({r.x + 10, r.Center().y});
+    p.scene.PointerMove({r.x + 10, r.Bottom() + 5});
+    p.scene.PointerUp({r.x + 10, r.Bottom() + 5});
+    CHECK(clicks == 1);
+    p.scene.PointerDown({r.x + 10, r.Center().y});
+    p.scene.PointerMove({r.x + 10, r.Bottom() + 5});
+    p.scene.PointerMove({r.x + 20, r.Center().y});
+    p.scene.PointerUp({r.x + 20, r.Center().y});
+    CHECK(clicks == 2);
+    // The slider in it keeps its presses.
+    const Rect slider = row.volume->WindowBounds();
+    p.Click(slider.Center());
+    CHECK(clicks == 2);
+    // Gone in the middle of a press.
+    p.scene.PointerDown({r.x + 10, r.Center().y});
+    std::erase_if(p.programs, [](const Program& q) { return q.key == L"程序 1"; });
+    p.Refresh();
+    p.scene.PointerUp({r.x + 10, r.Center().y});
+    CHECK(clicks == 2);
+}

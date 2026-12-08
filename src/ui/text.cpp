@@ -140,6 +140,13 @@ bool TextBlock::SetWrap(bool wrap) {
     return true;
 }
 
+bool TextBlock::SetMaxLines(int lines) {
+    if (lines == maxLines_) return false;
+    maxLines_ = lines;
+    layout_.Reset();
+    return true;
+}
+
 bool TextBlock::SetAlign(TextAlign align) {
     if (align == align_) return false;
     align_ = align;
@@ -152,7 +159,7 @@ bool TextBlock::Ensure() {
     if (text_.empty()) return false;
     IDWriteTextFormat* format = StyleFormat(style_);
     std::wstring shown = text_;
-    if (!wrap_) {
+    if (!wrap_ || maxLines_) {
         // Titles come from other programs, line breaks and all. One line is one line.
         for (wchar_t& c : shown)
             if (c < 0x20 || c == 0x85 || c == 0x2028 || c == 0x2029) c = L' ';
@@ -168,6 +175,7 @@ bool TextBlock::Ensure() {
                               : align_ == TextAlign::Center ? DWRITE_TEXT_ALIGNMENT_CENTER
                                                             : DWRITE_TEXT_ALIGNMENT_TRAILING);
     if (wrap_) layout_->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    if (wrap_ && maxLines_) layout_->SetMaxHeight(maxLines_ * Spec(style_).line);
     return true;
 }
 
@@ -178,7 +186,8 @@ Size TextBlock::Measure(float maxWidth) {
     layout_->SetMaxWidth(std::max(1.0f, maxWidth));
     DWRITE_TEXT_METRICS m{};
     layout_->GetMetrics(&m);
-    return {std::min(std::ceil(m.width), maxWidth), m.height};
+    const float most = maxLines_ ? maxLines_ * line : kUnbounded;
+    return {std::min(std::ceil(m.width), maxWidth), std::min(m.height, most)};
 }
 
 IDWriteTextLayout* TextBlock::Layout(float width) {

@@ -166,13 +166,23 @@ void Canvas::Glyph(wchar_t glyph, const Rect& box, float size, Color c) {
     dc_->DrawTextW(&glyph, 1, format, {x, y, x + size, y + size}, Brush(c));
 }
 
-void Canvas::Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity) {
+void Canvas::Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity, float radius) {
     ID2D1Bitmap1* bitmap = device_.Bitmap(dc_, pixels);
     if (!bitmap || opacity <= 0) return;
     const Rect to = Snap(r);
     const bool exact = std::lround(to.w * scale_) == pixels->width && std::lround(to.h * scale_) == pixels->height;
-    dc_->DrawBitmap(bitmap, ToD2D(to), opacity * opacity_.back(),
-                    exact ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+    const auto mode = exact ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC;
+    if (radius <= 0) {
+        dc_->DrawBitmap(bitmap, ToD2D(to), opacity * opacity_.back(), mode);
+        return;
+    }
+    ComPtr<ID2D1BitmapBrush1> brush;
+    const auto place = D2D1::Matrix3x2F::Scale(to.w / pixels->width, to.h / pixels->height) *
+                       D2D1::Matrix3x2F::Translation(to.x, to.y);
+    if (SUCCEEDED(dc_->CreateBitmapBrush(
+            bitmap, D2D1::BitmapBrushProperties1(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, mode),
+            D2D1::BrushProperties(opacity * opacity_.back(), place), &brush)))
+        FillWith(to, radius, brush.Get());
 }
 
 }  // namespace mixbar::ui

@@ -2,7 +2,10 @@
 #include <algorithm>
 
 #include "check.h"
+#include "fake_outputs.h"
+#include "fake_sessions.h"
 #include "features/output.h"
+#include "posted.h"
 
 using namespace mixbar;
 using audio::DeviceForm;
@@ -231,4 +234,112 @@ TEST(OutputNoticesSayWhatHappened) {
         const ui::Notice n = OutputNotice({k, kSpeakers}, {});
         CHECK(!n.text.empty() && n.tone == Tone::Quiet && n.glyph);
     }
+}
+
+// ---- what the sector and the panel share
+
+namespace {
+
+// A settings.json of its own, and a Mixbar that reads it again when it is told to start again.
+struct Switching {
+    Switching() {
+        wchar_t dir[MAX_PATH], file[MAX_PATH];
+        GetTempPathW(MAX_PATH, dir);
+        GetTempFileNameW(dir, L"mxb", 0, file);
+        path = file;
+        DeleteFileW(file);
+        Start();
+    }
+    ~Switching() { DeleteFileW(path.c_str()); }
+    void Start() {
+        actions = nullptr;
+        outputs = nullptr;
+        settings = nullptr;  // finishes writing
+        settings = std::make_unique<Store>();
+        settings->Load(path);
+        services = std::make_unique<Services>(Services{*settings, state, notices, shell});
+        outputs = std::make_shared<Outputs>(*services, system);
+        actions = std::make_unique<Actions>();
+        RegisterOutput(*services, *actions, outputs);
+    }
+    // Releases on the sector, and returns the device it has switched to.
+    std::wstring Release() {
+        system->switchedTo.clear();
+        actions->Find(L"output")->Run(nullptr);
+        HandlePosted();
+        return system->switchedTo.empty() ? L"(none)" : system->switchedTo.back();
+    }
+
+    const UiThread ui;
+    std::wstring path;
+    std::unique_ptr<Store> settings;
+    Store state;
+    FakeNotices notices;
+    FakeShell shell;
+    std::shared_ptr<FakeOutputs> system = std::make_shared<FakeOutputs>();
+    std::unique_ptr<Services> services;
+    std::shared_ptr<Outputs> outputs;
+    std::unique_ptr<Actions> actions;
+};
+
+}  // namespace
+
+TEST(OutputSkippingIsObeyedAtOnceAndSurvivesARestart) {
+    Switching s;
+    // Somebody's own entry for a device that is not plugged in.
+    json::Value own = json::Value::Array();
+    own.Append(L"unplugged");
+    s.settings->Section(L"output").Set(L"skip", own);
+    s.settings->Section(L"output").Set(L"note", L"mine");
+
+    s.system->Set({kSpeakers, kMonitor, kHeadphones}, L"s");
+    CHECK(s.Release() == L"m");  // monitor, headphones, speakers, and round again
+    s.outputs->SetSkipped(L"h", true);
+    CHECK(s.outputs->IsSkipped(L"h") && !s.outputs->IsSkipped(L"m"));
+    CHECK(s.Release() == L"s");
+
+    s.Start();
+    CHECK(s.outputs->IsSkipped(L"h") && s.outputs->IsSkipped(L"unplugged"));
+    CHECK(s.outputs->Skipped() == (std::vector<std::wstring>{L"unplugged", L"h"}));
+    CHECK(s.Release() == L"m" && s.Release() == L"s");
+
+    s.outputs->SetSkipped(L"h", false);
+    s.outputs->SetSkipped(L"h", false);
+    s.Start();
+    CHECK(s.outputs->Skipped() == std::vector<std::wstring>{L"unplugged"});
+    CHECK(s.settings->Root()[L"output"][L"note"].AsString() == L"mine");
+    CHECK(s.Release() == L"m" && s.Release() == L"h");
+}
+
+TEST(OutputOneThatIsPointedAtIsTakenEvenIfSkipped) {
+    OutputChoice c({L"h"});
+    c.Pick(kHeadphones);
+    c.SetDevices(Three(L"s"));
+    CHECK(c.Release().kind == Kind::Switch && c.Release().device.id == L"h");
+    c.SetDevices(Three(L"h"));
+    CHECK(c.Release().kind == Kind::Already);
+    c.SetDevices(With({kSpeakers, kMonitor}, L"s"));
+    CHECK(c.Release().kind == Kind::Gone && c.Release().device.name == kHeadphones.name);
+}
+
+TEST(OutputSwitchesTakeTurnsAndEachIsReported) {
+    Switching s;
+    s.system->Set({kSpeakers, kMonitor, kHeadphones}, L"s");
+    s.system->wait = true;
+    std::vector<std::wstring> done;
+    const auto take = [&](const OutputDevice& d) {
+        OutputChoice c;
+        c.Pick(d);
+        s.outputs->Switch(std::move(c), nullptr, [&done, id = d.id] { done.push_back(id); });
+    };
+    take(kHeadphones);
+    take(kHeadphones);  // pressed twice: there already when its turn comes
+    take(kMonitor);
+    HandlePosted();
+    CHECK(done.empty() && s.notices.shown.empty());
+    s.system->Finish();
+    HandlePosted();
+    CHECK(s.system->switchedTo == (std::vector<std::wstring>{L"h", L"m"}));
+    CHECK(done == (std::vector<std::wstring>{L"h", L"h", L"m"}) && s.notices.shown.size() == 3);
+    CHECK(s.notices.shown[0].text == L"已设为输出设备" && s.notices.shown[1].text == L"已经是当前输出设备");
 }

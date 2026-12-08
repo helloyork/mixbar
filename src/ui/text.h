@@ -33,6 +33,8 @@ public:
     bool SetText(std::wstring text);
     bool SetStyle(TextStyle style);
     bool SetWrap(bool wrap);  // else one line, which ends in an ellipsis when it does not fit
+    // With wrap, at most so many lines, the last of which then ends in an ellipsis. 0: as many as it takes.
+    bool SetMaxLines(int lines);
     bool SetAlign(TextAlign align);
     const std::wstring& Text() const { return text_; }
     TextStyle Style() const { return style_; }
@@ -51,6 +53,7 @@ private:
     TextStyle style_ = TextStyle::Body;
     TextAlign align_ = TextAlign::Near;
     bool wrap_ = false;
+    int maxLines_ = 0;
     Microsoft::WRL::ComPtr<IDWriteTextLayout> layout_;
     float natural_ = 0, naturalHeight_ = 0;  // without a limit to the width
 };

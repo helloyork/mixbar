@@ -222,6 +222,27 @@ void ListRow::OnHoverChanged() {
     Animate(light_, Hovered() ? 1.0f : 0.0f, Hovered() ? 0 : theme::kFade);
 }
 
+// As with every button: leaving it with the button down takes the press back.
+void ListRow::OnPress(const PointerEvent&) {
+    if (onClick) SetDown(true);
+}
+
+void ListRow::OnDrag(const PointerEvent& e) {
+    if (onClick) SetDown(LocalBounds().Contains(e.at));
+}
+
+void ListRow::OnRelease(const PointerEvent&) {
+    const bool clicked = down_;
+    SetDown(false);
+    if (clicked) Call(onClick);
+}
+
+void ListRow::SetDown(bool down) {
+    if (down == down_) return;
+    down_ = down;
+    Invalidate();
+}
+
 void ListRow::OnFrame(double now) {
     Invalidate();
     if (light_.Moving(now)) RequestFrame();
@@ -235,7 +256,8 @@ void ListRow::Paint(Canvas& canvas) {
         const float h = std::min(20.0f, r.h - 12);
         canvas.Fill(canvas.Snap(Rect{0, (r.h - h) / 2, 3, h}), 1.5f, accent);
     }
-    canvas.Fill(r, theme::kRadiusControl, theme::kRowHover.Alpha(theme::kRowHover.a * light_.At(Now())));
+    const Color light = down_ ? White(0.02f) : onClick ? White(0.065f) : theme::kRowHover;
+    canvas.Fill(r, theme::kRadiusControl, light.Alpha(light.a * light_.At(Now())));
 }
 
 }  // namespace mixbar::ui
