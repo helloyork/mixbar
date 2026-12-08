@@ -318,8 +318,8 @@ try {
         Choose $widgets
         Check 'the widgets are hidden: it says that this is not kept' (Notice '5-denied')
         Choose $solo
-        Check 'Solo does not begin, because it could not give the sound back after a crash' ((Wait-Muted 0) -eq 0)
-        Check 'and says so' (Notice '6-solo')
+        Check 'Solo says that it does not begin, because it could not give the sound back after a crash' (Notice '6-solo')
+        Check 'and mutes nobody' ((Wait-Muted 0) -eq 0)  # second: on a busy computer this takes longer than the notice stays
         Check 'the file is as it was' ([IO.File]::ReadAllText("$data\state.json") -ceq $good)
     } finally { icacls $data /remove:d '*S-1-1-0' | Out-Null }
     Check 'works and ends; the folder could be written again by then' (Use-AndStop)
