@@ -1,5 +1,5 @@
-# Checks the overlay and the panel of the programs' volumes as they are used, on the real sound stack, with
-# programs of its own.
+# Checks the overlay, the panel of the programs' volumes and that of the player as they are used, on the real sound
+# stack, with programs of its own.
 #
 #   tools\check-overlay.ps1 -Work D:\tmp\mixbar-overlay
 #
@@ -16,6 +16,10 @@
 #
 # Windows gives no window of a hidden desktop the focus. So no program is in front for the panel, and none is first in
 # its list; that is left to the unit tests.
+#
+# The player is tools\player, without a window or a sound. Windows only lists players of the desktop in use, so it runs
+# there, and the keyboard's media keys may reach it meanwhile. settings.json names it as the one to control, so that
+# Mixbar sends nothing to any other.
 #
 # Prints a line for each step and ends with the number of steps that went wrong. Pictures of the overlay are in
 # <Work>\*.png.
@@ -41,8 +45,10 @@ if (-not $Inner) {
         & "$Bin\probe.exe" volume watch 1 | Select-Object -Last 1 | ForEach-Object { $_ -replace '^\s*\S+ ms\s+', '' }
     }
     $before = @(Others)
+    $player = Start-Process "$Bin\player.exe" "--id Mixbar.Test.Overlay --log `"$Work\player.log`" --seconds 230 --title Nocturne --duration 600000 --position 30000" -PassThru -WindowStyle Hidden
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 240 -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Inner"
+    if (-not $player.HasExited) { Stop-Process -Id $player.Id -Force }
     $after = @(Others)
     $changed = @(Compare-Object $before $after)
     if ($changed) { "`nEverybody else, differences (programs that came or went, or were changed by somebody):"; $changed | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" } }
@@ -230,11 +236,27 @@ function Drag-Volume([int]$row, [double]$from, [double]$to) {
     for ($i = 1; $i -le 40; ++$i) { [Win]::Move($h, [int]($a[0] + ($b[0] - $a[0]) * $i / 40), $a[1], $true); Start-Sleep -Milliseconds 8 }
     [Win]::Up($h, $b[0], $b[1])
 }
+# What the player was told, in order.
+function Told {
+    $stream = [IO.File]::Open("$Work\player.log", 'Open', 'Read', 'ReadWrite')
+    $reader = New-Object IO.StreamReader $stream
+    $lines = $reader.ReadToEnd() -split "`r?`n"
+    $reader.Close()
+    @($lines | Where-Object { $_ -match '^command' } | ForEach-Object { $_ -replace '^command ', '' })
+}
+# Clicks in the media panel, and the player must have got one command more, the right one.
+function Expect-Told([string]$what, [int]$x, [int]$y, [scriptblock]$right) {
+    $before = @(Told).Count
+    Click ($px + $x) ($py + $y)
+    Start-Sleep -Milliseconds 700
+    $new = @(@(Told) | Select-Object -Skip $before)
+    Check $what ($new.Count -eq 1 -and (& $right $new[0])) ($new -join ', ')
+}
 function Click-Mute([int]$row) { $at = RowPoint $row 'mute'; Click $at[0] $at[1] }
 
 try {
     # The wheel has the overlay and Solo; other sectors would reach what the user is listening to.
-    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["overlay", "none", "solo", "none", "none", "none", "none", "none"] } }'
+    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["overlay", "none", "solo", "none", "none", "none", "none", "none"] }, "media": { "player": "Mixbar.Test.Overlay" } }'
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["volume"], "screens": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "volume", "x": 76, "y": 12, "w": 380, "h": 460, "collapsed": false } ] } ] } }')
     Start-Tone game '--window --hz 300'
@@ -345,6 +367,23 @@ try {
     Expect 'Solo for game' @{ game = '1.000'; late = '0.590 MUTED'; music = '0.300 MUTED' }
     Check 'Mixbar ends' (Stop-Mixbar)
     Expect 'and gives everything back' @{ game = '1.000'; late = '0.590'; music = '0.300' }
+
+    Say '-- the player'
+    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["media"], "screens": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
+        ' { "id": "media", "x": 76, "y": 12, "w": 360, "h": 290, "collapsed": false } ] } ] } }')
+    Start-Mixbar
+    Hook 5 (GameWindow)
+    Check 'its panel is there' ((Seen) -and (LogSince) -match 'panel media starts; it was open')
+    Start-Sleep -Milliseconds 800
+    [Win]::Shot((Overlay), "$Work\10-media.png")
+    Expect-Told 'pause' 180 208 { param($c) $c -eq 'pause' }
+    [Win]::Shot((Overlay), "$Work\11-paused.png")
+    Expect-Told 'play' 180 208 { param($c) $c -eq 'play' }
+    Expect-Told 'next' 231 208 { param($c) $c -eq 'next' }
+    Expect-Told 'previous' 127 208 { param($c) $c -eq 'previous' }
+    Expect-Told 'a click in the middle of the position, of 10 minutes' 180 172 { param($c) $c -match '^seek (\d+)$' -and [Math]::Abs([int]$Matches[1] - 300000) -lt 6000 }
+    Leave; [Win]::Shot((Overlay), "$Work\12-sought.png")
+    Check 'Mixbar ends' (Stop-Mixbar)
 } catch {
     $script:wrong++
     Say "WRONG $_ at line $($_.InvocationInfo.ScriptLineNumber)"
