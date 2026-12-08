@@ -4,6 +4,7 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/replay.h"
 #include "features/solo.h"
 
 namespace mixbar {
@@ -42,6 +43,7 @@ void RegisterFeatures(Services& services, Actions& actions) {
     const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
     RegisterMute(services, actions, sessions);
     RegisterSolo(services, actions, sessions);
+    RegisterReplay(services, actions, std::make_shared<Replay>(services.settings));
 }
 
 }  // namespace mixbar
