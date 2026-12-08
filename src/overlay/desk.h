@@ -56,6 +56,11 @@ public:
     void Toggle(Panel& panel);
     bool IsOpen(const Panel& panel) const;
 
+    // The screen it is on, or was on the last time.
+    const Screen& On() const { return screen_; }
+    // Where an open panel is there, or is on its way to.
+    Rect BoundsOf(const Panel& panel) { return BoundsOf(ItemFor(panel)); }
+
     // Esc: closes a list that is open, or puts a panel that is being dragged back. False when there was neither.
     bool Escape();
 
@@ -86,7 +91,7 @@ private:
 
     void Build(Item& item);
     void Arrange();
-    void FadeIn(ui::Layer& layer);
+    void FadeIn(ui::Layer& layer, float from = 0);
     void CreateView(Item& item);
     void DestroyView(Item& item);
     void RefreshLater(Item& item);

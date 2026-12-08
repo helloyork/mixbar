@@ -151,29 +151,35 @@ void Desk::FindPlaceFor(Item& item) {
 
 // ---- coming and going
 
-void Desk::FadeIn(Layer& layer) {
-    layer.FadeTo(0, 0);
+void Desk::FadeIn(Layer& layer, float from) {
+    layer.FadeTo(from, 0);
     layer.FadeTo(1, theme::Seconds(theme::kOpen));
 }
 
 void Desk::Show(const Screen& screen) {
     KeepRemoved keep;
+    // Called back while it was still fading, it goes on from there.
+    const auto& old = scene_.Layers();
+    const float seen = old.empty() ? 0 : old.front()->Opacity().At(scene_.Now());
     Clear();
     Load(screen);
     shown_ = true;
 
     dim_ = &scene_.AddLayer();
     dim_->SetFill(kDim);
-    FadeIn(*dim_);
+    FadeIn(*dim_, seen);
     if (!items_.empty()) {
         railLayer_ = &scene_.AddLayer();
         rail_ = &railLayer_->SetRoot<Rail>(panels_);
         railLayer_->SetOutset(rail_->GetShadow().Extent());
         rail_->onClick = [this](Panel& panel) { Toggle(panel); };
         for (const auto& item : items_) rail_->SetOpen(*item->panel, item->open);
-        FadeIn(*railLayer_);
+        FadeIn(*railLayer_, seen);
     }
-    for (Item* item : order_) Build(*item);
+    for (Item* item : order_) {
+        Build(*item);
+        FadeIn(*item->layer, seen);
+    }
     Arrange();
 }
 
@@ -234,12 +240,15 @@ void Desk::ShowHint() {
     }
     if (!wanted) return;
     if (!hint_) {
+        // On a card: what is behind the overlay may be white.
         hint_ = &scene_.AddLayer();
-        hint_->SetTakesPointer(false);
-        auto& text = hint_->SetRoot<ui::Column>(4.0f);
-        auto& title = text.Add<ui::Label>(items_.empty() ? L"还没有可以打开的面板" : L"没有打开的面板", ui::TextStyle::Title);
+        auto& card = hint_->SetRoot<ui::Card>();
+        hint_->SetOutset(card.GetShadow().Extent());
+        card.SetPadding({24, 16, 24, 18});
+        card.SetGap(4);
+        auto& title = card.Add<ui::Label>(items_.empty() ? L"还没有可以打开的面板" : L"没有打开的面板", ui::TextStyle::Title);
         title.SetTextAlign(ui::TextAlign::Center);
-        auto& how = text.Add<ui::Label>(items_.empty() ? L"按 Esc 或点空白处收起" : L"点左边的图标打开；按 Esc 或点空白处收起", ui::TextStyle::Body);
+        auto& how = card.Add<ui::Label>(items_.empty() ? L"按 Esc 或点空白处收起" : L"点左边的图标打开；按 Esc 或点空白处收起", ui::TextStyle::Body);
         how.SetColor(theme::kTextDim);
         how.SetTextAlign(ui::TextAlign::Center);
         FadeIn(*hint_);

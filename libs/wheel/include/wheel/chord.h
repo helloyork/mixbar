@@ -20,6 +20,7 @@ enum Mod : uint32_t { kModCtrl = 1, kModAlt = 2, kModShift = 4, kModWin = 8 };
 struct Chord {
     uint32_t mods = 0;  // Mod bits; all of them must be held, and no others
     uint32_t vk = 0;    // the trigger key, a Windows virtual-key code
+    bool operator==(const Chord&) const = default;
 };
 
 // "win+shift+z" -> {kModWin | kModShift, 'Z'}. Case-insensitive. Accepts letters, digits and F1-F24
