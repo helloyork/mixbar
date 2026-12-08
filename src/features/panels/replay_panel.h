@@ -67,8 +67,4 @@ std::wstring SaveFailure(const SavedReplay& saved, double seconds);
 // settings.json.
 std::vector<int> ReplayLengths(int now);
 
-// The process to record for a program: one that is playing, or else any that has a session. Not `exited`.
-// 0 if there is none.
-DWORD ProcessOf(const audio::Listing& list, const std::wstring& program, DWORD exited);
-
 }  // namespace mixbar

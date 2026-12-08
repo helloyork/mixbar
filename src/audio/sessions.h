@@ -133,6 +133,10 @@ public:
 
 std::shared_ptr<Sessions> OpenSessions();
 
+// The process to record for a program: one that is playing, or else any that has a session. Not `exited`.
+// 0 if there is none.
+DWORD ProcessOf(const Listing& list, const std::wstring& program, DWORD exited);
+
 // How every change gets to a session of Core Audio; here for tests. `limited`: LimitSessionsTo is in force. Without
 // it, a Mixbar that runs for a check is refused (core/reach.h).
 HRESULT ChangeSession(ISimpleAudioVolume& session, const Change& change, const std::wstring& name, bool limited);

@@ -5,6 +5,16 @@
 
 namespace mixbar::audio {
 
+DWORD ProcessOf(const Listing& list, const std::wstring& program, DWORD exited) {
+    DWORD any = 0;
+    for (const Session& s : list.sessions) {
+        if (s.program != program || !s.owner || s.owner == exited) continue;
+        if (s.active) return s.owner;
+        if (!any) any = s.owner;
+    }
+    return any;
+}
+
 std::vector<Program> GroupByProgram(const std::vector<Session>& sessions) {
     std::vector<Program> programs;
     for (size_t i = 0; i < sessions.size(); ++i) {

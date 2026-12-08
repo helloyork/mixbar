@@ -112,16 +112,6 @@ std::vector<int> ReplayLengths(int now) {
     return all;
 }
 
-DWORD ProcessOf(const audio::Listing& list, const std::wstring& program, DWORD exited) {
-    DWORD any = 0;
-    for (const audio::Session& s : list.sessions) {
-        if (s.program != program || !s.owner || s.owner == exited) continue;
-        if (s.active) return s.owner;
-        if (!any) any = s.owner;
-    }
-    return any;
-}
-
 // ---------------------------------------------------------------- Windows
 
 namespace {
@@ -438,7 +428,7 @@ private:
         silence_.reset();
         if (source.key.empty()) {
             replay_->Start();
-        } else if (const DWORD pid = ProcessOf(list_, source.key, 0)) {
+        } else if (const DWORD pid = audio::ProcessOf(list_, source.key, 0)) {
             replay_->Start({audio::CaptureSource::Kind::Program, {}, pid}, source.name);
         } else {
             replay_->Wait(source.name);
@@ -467,7 +457,7 @@ private:
             return;
         }
         if (!lost || !known_) return;
-        if (const DWORD pid = ProcessOf(list_, source_.key, state.capture.ended ? state.source.pid : 0)) {
+        if (const DWORD pid = audio::ProcessOf(list_, source_.key, state.capture.ended ? state.source.pid : 0)) {
             silence_.reset();
             replay_->Start({audio::CaptureSource::Kind::Program, {}, pid}, source_.name, state.capture.ended);
             if (!view_.wave) Forget();

@@ -8,7 +8,6 @@
 #include <vector>
 
 #include "core/log.h"
-#include "features/panels/replay_panel.h"  // ProcessOf: which process of a program to listen to
 #include "ui/controls.h"
 #include "ui/layout.h"
 #include "ui/theme.h"
@@ -146,7 +145,7 @@ private:
     // Follows the sessions until the program has a process that can be listened to.
     void Find(DWORD exited) {
         listing_ = sessions_->Subscribe([this, exited](const audio::Listing& list) {
-            const DWORD pid = ProcessOf(list, settings_.program, exited);
+            const DWORD pid = audio::ProcessOf(list, settings_.program, exited);
             if (!pid) return;
             listing_.reset();
             Hear({audio::CaptureSource::Kind::Program, {}, pid});

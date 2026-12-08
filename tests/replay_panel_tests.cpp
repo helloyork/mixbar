@@ -194,11 +194,11 @@ TEST(TheProcessOfAProgramIsTheOneThatPlays) {
     sessions.Play(L"a", 1).active = false;
     sessions.Play(L"a", 2).active = false;
     sessions.Play(L"b", 3);
-    CHECK(ProcessOf(sessions.List(), L"a", 0) == 1);
-    CHECK(ProcessOf(sessions.List(), L"a", 1) == 2);
+    CHECK(audio::ProcessOf(sessions.List(), L"a", 0) == 1);
+    CHECK(audio::ProcessOf(sessions.List(), L"a", 1) == 2);
     sessions.world[1].active = true;
-    CHECK(ProcessOf(sessions.List(), L"a", 0) == 2);
-    CHECK(ProcessOf(sessions.List(), L"c", 0) == 0);
+    CHECK(audio::ProcessOf(sessions.List(), L"a", 0) == 2);
+    CHECK(audio::ProcessOf(sessions.List(), L"c", 0) == 0);
 }
 
 // ---------------------------------------------------------------- the panel
