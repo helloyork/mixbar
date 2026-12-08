@@ -14,7 +14,6 @@
 #include <mutex>
 #include <vector>
 
-#include "audio/background.h"
 #include "audio/devices.h"
 #include "core/log.h"
 #include "core/ui_thread.h"
@@ -90,11 +89,6 @@ DWORD WindowsBuild() {
         return get && get(&v) == 0 ? v.dwBuildNumber : 0;
     }();
     return build;
-}
-
-// Writing a line can take as long as a virus scanner likes, and a capturing thread does not have that long.
-void LogLater(std::wstring line) {
-    RunInBackground([line = std::move(line)] { Log(L"%ls", line.c_str()); });
 }
 
 // ---------------------------------------------------------------- what Windows calls
@@ -536,9 +530,9 @@ void Capture::Engine::Run() {
         }
         if (now != told) {
             if (now.kind != told.kind || now.device != told.device || now.silenced != told.silenced)
-                LogLater(Fmt(L"capture of %ls: %ls%ls (0x%08X)", program ? Fmt(L"process %u", source.pid).c_str() : L"output",
-                             now.kind == CaptureState::Kind::Recording ? (program ? L"recording" : now.device.c_str()) : L"not recording",
-                             now.silenced ? L", turned down by somebody who insists" : L"", static_cast<unsigned>(now.error)));
+                Log(L"capture of %ls: %ls%ls (0x%08X)", program ? Fmt(L"process %u", source.pid).c_str() : L"output",
+                    now.kind == CaptureState::Kind::Recording ? (program ? L"recording" : now.device.c_str()) : L"not recording",
+                    now.silenced ? L", turned down by somebody who insists" : L"", static_cast<unsigned>(now.error));
             told = now;
             Tell(now);
         }
