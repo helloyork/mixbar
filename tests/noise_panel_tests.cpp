@@ -57,9 +57,9 @@ TEST(LevelsAreInDecibelsOfFullScale) {
 }
 
 TEST(NoiseSaysWhatClosingDoes) {
-    CHECK(NoiseRecords(L"14:03:22", false).title == L"正在记录，14:03:22 开始");
-    CHECK(NoiseRecords(L"14:03:22", false).text.find(L"关闭面板就停止") != std::wstring::npos);
-    CHECK(NoiseRecords(L"14:03:22", true).text.find(L"「刚才是谁」仍在使用") != std::wstring::npos);
+    CHECK(NoiseRecords(L"14:03:22", false, true).title == L"正在记录，14:03:22 开始");
+    CHECK(NoiseRecords(L"14:03:22", false, true).text.find(L"关闭面板就停止") != std::wstring::npos);
+    CHECK(NoiseRecords(L"14:03:22", true, true).text.find(L"「刚才是谁」仍在使用") != std::wstring::npos);
     CHECK(NothingSounds(true).title == L"现在没有程序出声");
     CHECK(NothingSounds(false).title == L"没有输出设备");
 }
@@ -137,7 +137,7 @@ TEST(EveryEmptyStateOfNoiseSaysWhatItIs) {
     b.Look();
     CHECK(b.stage.Says(L"现在没有程序出声") && b.stage.Says(L"正在记录，13:26:41 开始"));
     b.listening->SetOutput(false);
-    CHECK(b.stage.Says(L"没有输出设备"));
+    CHECK(b.stage.Says(L"没有输出设备") && b.stage.Says(kNoOutputNow) && !b.stage.Says(L"正在记录"));
     b.listening->SetOutput(true);
     // What begins to sound is there at once.
     b.listening->Add(L"a", {{0.1, 0}}, 0.3f, 0.1);

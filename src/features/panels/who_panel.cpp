@@ -42,9 +42,11 @@ NoteWords NobodyHeard(double recordedMs, bool anyOutput) {
     return {L"最近 1 分钟没有程序出声", L"独占输出设备的程序（部分播放器和音频软件）不经过 Windows 的混音，这里看不到。"};
 }
 
-NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared) {
+NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared, bool anyOutput) {
     NoteWords words;
-    words.title = recordedMs < MinuteStrip::kSpan ? began + L" 开始记录，之前的没有记录" : L"正在记录，" + began + L" 开始";
+    if (!anyOutput) words.title = kNoOutputNow;
+    else if (recordedMs < MinuteStrip::kSpan) words.title = began + L" 开始记录，之前的没有记录";
+    else words.title = L"正在记录，" + began + L" 开始";
     words.text = L"只记各程序的响度和时间，不录声音内容，只保留最近 1 分钟。收起叠层后继续记录，";
     words.text += shared ? L"关闭面板后，「持续噪音源」仍在使用这份记录。" : L"关闭面板就停止并清空。";
     return words;
@@ -315,8 +317,8 @@ public:
             view_.empty->Set(anyOutput_ ? kHistory : kSpeakers, nobody.title, nobody.text);
         }
         const ClockTimes clock = listening_->Clock(recorded);
-        const NoteWords words = WhoRecords(recorded, OnTheClock(clock.then, clock.now, true), listening_->Shared());
-        view_.note->Set(words.title, words.text);
+        const NoteWords words = WhoRecords(recorded, OnTheClock(clock.then, clock.now, true), listening_->Shared(), anyOutput_);
+        view_.note->Set(words.title, words.text, anyOutput_);
     }
 
 private:

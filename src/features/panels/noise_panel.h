@@ -30,6 +30,6 @@ std::wstring Decibels(float heard);
 
 // In place of the rows when there are none, and at the foot.
 NoteWords NothingSounds(bool anyOutput);
-NoteWords NoiseRecords(const std::wstring& began, bool shared);
+NoteWords NoiseRecords(const std::wstring& began, bool shared, bool anyOutput);
 
 }  // namespace mixbar

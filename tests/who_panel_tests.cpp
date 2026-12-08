@@ -58,12 +58,12 @@ TEST(AMinuteThatIsNotFullIsNotCalledQuiet) {
 }
 
 TEST(TheFootSaysSinceWhenAndWhatEndsIt) {
-    CHECK(WhoRecords(5000, L"14:03:22", false).title == L"14:03:22 开始记录，之前的没有记录");
-    CHECK(WhoRecords(60'000, L"14:03:22", false).title == L"正在记录，14:03:22 开始");
-    CHECK(WhoRecords(5000, L"14:03:22", false).text.find(L"关闭面板就停止并清空") != std::wstring::npos);
+    CHECK(WhoRecords(5000, L"14:03:22", false, true).title == L"14:03:22 开始记录，之前的没有记录");
+    CHECK(WhoRecords(60'000, L"14:03:22", false, true).title == L"正在记录，14:03:22 开始");
+    CHECK(WhoRecords(5000, L"14:03:22", false, true).text.find(L"关闭面板就停止并清空") != std::wstring::npos);
     // Closing this one does not clear what the other one still uses.
-    CHECK(WhoRecords(5000, L"14:03:22", true).text.find(L"清空") == std::wstring::npos);
-    CHECK(WhoRecords(5000, L"14:03:22", true).text.find(L"「持续噪音源」仍在使用") != std::wstring::npos);
+    CHECK(WhoRecords(5000, L"14:03:22", true, true).text.find(L"清空") == std::wstring::npos);
+    CHECK(WhoRecords(5000, L"14:03:22", true, true).text.find(L"「持续噪音源」仍在使用") != std::wstring::npos);
 }
 
 TEST(TheSectorNamesTheLastOneIfThereIsARecord) {
@@ -190,9 +190,21 @@ TEST(EveryEmptyStateOfWhoSaysWhatItIs) {
     b.stage.Run(1.1);
     CHECK(b.stage.Says(L"最近 1 分钟没有程序出声") && b.stage.Says(L"正在记录，"));
     b.listening->SetOutput(false);
-    CHECK(b.stage.Says(L"没有输出设备"));
+    CHECK(b.stage.Says(L"没有输出设备") && !b.stage.Says(L"正在记录"));
     b.listening->SetOutput(true);
     CHECK(!b.stage.Says(L"没有输出设备"));
+}
+
+TEST(WhoDoesNotSayItRecordsWhileThereIsNoOutput) {
+    Bench b(20);
+    b.listening->Add(L"a", {{5, 3}});
+    b.Look();
+    CHECK(b.stage.Says(L"开始记录，之前的没有记录"));
+    // What was heard before is still there, with the foot as the only place to say it.
+    b.listening->SetOutput(false);
+    CHECK(b.Names() == L"a" && b.stage.Says(kNoOutputNow) && !b.stage.Says(L"开始记录，之前的没有记录"));
+    b.listening->SetOutput(true);
+    CHECK(!b.stage.Says(kNoOutputNow) && b.stage.Says(L"开始记录，之前的没有记录"));
 }
 
 TEST(MutingFromALaneCanBeTakenBack) {

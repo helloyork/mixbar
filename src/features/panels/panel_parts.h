@@ -85,13 +85,17 @@ private:
     ui::Label* text_;
 };
 
+class RecordingSign;
+
 // At the foot of a panel that records: the sign that it does, since when, what it records and what ends that.
 class RecordingNote : public ui::Column {
 public:
     RecordingNote();
-    void Set(const std::wstring& status, const std::wstring& text);
+    // Without `on` the sign is a ring: nothing can be recorded at the moment.
+    void Set(const std::wstring& status, const std::wstring& text, bool on);
 
 private:
+    RecordingSign* sign_;
     ui::Label* status_;
     ui::Label* text_;
 };

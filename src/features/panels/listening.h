@@ -49,6 +49,10 @@ struct NoteWords {
     std::wstring title, text;
 };
 
+// At the foot of both, instead of since when they record, while there is no output device. The record is still open and
+// goes on by itself, but rows from before must not look as if somebody were listening.
+inline constexpr wchar_t kNoOutputNow[] = L"没有输出设备，接上后自动接着记录";
+
 // How far a sound goes up, or a meter to the right: 0 to 1. Even steps of loudness are even steps of length, from
 // -70 dBFS up, which is the least that counts as a sound (audio::kAudible). Those people look for in these panels are
 // often faint, and a linear scale hides them.

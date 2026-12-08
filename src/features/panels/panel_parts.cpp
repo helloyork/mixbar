@@ -131,14 +131,15 @@ void EmptyNote::Set(wchar_t glyph, const std::wstring& title, const std::wstring
 RecordingNote::RecordingNote() : Column(3.0f) {
     SetPadding({theme::kPadding, 9, theme::kPadding, 11});
     auto& line = Add<Row>(8.0f);
-    line.Add<RecordingSign>();
+    sign_ = &line.Add<RecordingSign>();
     status_ = &line.Add<Label>();
     status_->SetGrow(1);
     text_ = &Add<Label>(L"", TextStyle::Caption);
     text_->SetWrap(true);
 }
 
-void RecordingNote::Set(const std::wstring& status, const std::wstring& text) {
+void RecordingNote::Set(const std::wstring& status, const std::wstring& text, bool on) {
+    sign_->SetOn(on);
     status_->SetText(status);
     text_->SetText(text);
 }

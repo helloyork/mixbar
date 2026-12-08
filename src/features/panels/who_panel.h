@@ -29,7 +29,7 @@ std::wstring WhenHeard(const audio::Sound& last, double now, double recordingSin
 // In place of the lanes when there are none.
 NoteWords NobodyHeard(double recordedMs, bool anyOutput);
 // At the foot. `began` is the time on the clock recording began at; `shared` is Listening::Shared.
-NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared);
+NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared, bool anyOutput);
 
 wheel::Item WhoSector(bool recording, const audio::ActivitySnapshot& heard);
 

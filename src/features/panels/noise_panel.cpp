@@ -42,8 +42,8 @@ NoteWords NothingSounds(bool anyOutput) {
     return {L"现在没有程序出声", L"出声的程序按响度排在这里，连续响 10 秒以上的会标出从几点开始。独占输出设备的程序看不到。"};
 }
 
-NoteWords NoiseRecords(const std::wstring& began, bool shared) {
-    NoteWords words{L"正在记录，" + began + L" 开始", L"只记各程序的响度，不录声音内容。收起叠层后继续记录，"};
+NoteWords NoiseRecords(const std::wstring& began, bool shared, bool anyOutput) {
+    NoteWords words{anyOutput ? L"正在记录，" + began + L" 开始" : std::wstring(kNoOutputNow), L"只记各程序的响度，不录声音内容。收起叠层后继续记录，"};
     words.text += shared ? L"关闭面板后，「刚才是谁」仍在使用这份记录。" : L"关闭面板就停止，再打开时从头计时。";
     return words;
 }
@@ -192,8 +192,8 @@ public:
             const NoteWords nothing = NothingSounds(anyOutput_);
             view_.empty->Set(anyOutput_ ? kQuiet : kSpeakers, nothing.title, nothing.text);
         }
-        const NoteWords words = NoiseRecords(clock(true)(heard.recordingSince), listening_->Shared());
-        view_.note->Set(words.title, words.text);
+        const NoteWords words = NoiseRecords(clock(true)(heard.recordingSince), listening_->Shared(), anyOutput_);
+        view_.note->Set(words.title, words.text, anyOutput_);
     }
 
 private:
