@@ -4,6 +4,6 @@ add_library(mixbar_widgets STATIC
     places.cpp kept.cpp
     # The waveform: from sound to heights to pixels, all of it without Windows.
     wave.cpp wave_picture.cpp wave_settings.cpp
-    # The same on the screen.
-    wave_view.cpp)
-target_link_libraries(mixbar_widgets PUBLIC mixbar_core mixbar_audio mixbar_ui mixbar_overlay)
+    # The same on the screen, as a type of widget.
+    wave_view.cpp waveform.cpp setting_lines.cpp)
+target_link_libraries(mixbar_widgets PUBLIC mixbar_core mixbar_audio mixbar_ui mixbar_overlay PRIVATE mixbar_features)

@@ -11,7 +11,8 @@
 //   Start  ( CreateView  Apply ...  DestroyView )*  ~Widget
 //
 // A running widget can change places between a window of its own and the overlay, where it is dragged and set up.
-// The view is another one after that, so whatever has to go on without a jump belongs in the Widget.
+// The view is another one after that, so whatever has to go on without a jump belongs in the Widget. The view it
+// had stays on the screen for a moment longer, without it.
 //
 // Everything round the view is the same for all types and not their business: the window, where it is and how
 // large, how opaque, the background, fading, hiding (WidgetLook in kept.h).
@@ -44,18 +45,24 @@ public:
     virtual ~Widget() = default;
 
     // What is seen. It fills whatever size the user has given the widget, and draws no background. The caller owns
-    // it; the widget keeps pointers to what it changes in it, until DestroyView.
-    virtual std::unique_ptr<ui::View> CreateView() = 0;
+    // it; the widget keeps pointers to what it changes in it, until DestroyView. `fades`: it is taken from the screen
+    // while WantsToFade says so. Not on the overlay: what cannot be seen cannot be moved.
+    virtual std::unique_ptr<ui::View> CreateView(bool fades) = 0;
     virtual void DestroyView() = 0;
 
     // Other settings, complete ones (WidgetType::Complete). Often: with every step of a slider being dragged.
-    virtual void Apply(const json::Value& settings) = 0;
+    // `onBackground`: there is the dark body of a card behind it, and otherwise whatever is on the screen.
+    virtual void Apply(const json::Value& settings, bool onBackground) = 0;
 
-    // Whether there is nothing to see at the moment and the user wants it to fade away then. It is not drawn while
-    // this is so. On the overlay it stays all the same: what cannot be seen cannot be moved.
+    // Whether there is nothing to see at the moment and the user wants it to fade away then.
     virtual bool WantsToFade() const { return false; }
-    std::function<void()> onFadeChanged;  // for the widget to call when the answer is another one
+    // For the settings card: what it is doing at the moment, or why it cannot. One or two sentences.
+    virtual std::wstring Status() const { return {}; }
+    std::function<void()> onChanged;  // for the widget to call when one of these two answers is another
 };
+
+// How long it takes to fade away, in seconds.
+inline constexpr float kFadeAway = 0.4f;
 
 class WidgetType {
 public:
@@ -70,7 +77,10 @@ public:
     // the settings of a new widget. Members that this Mixbar does not know stay.
     virtual json::Value Complete(const json::Value& settings) const = 0;
 
-    virtual std::unique_ptr<Widget> Start(const json::Value& settings) = 0;
+    // In a few words, what tells a widget with these settings from others of its type; or nothing.
+    virtual std::wstring Summary(const json::Value& settings) const = 0;
+
+    virtual std::unique_ptr<Widget> Start(const json::Value& settings, bool onBackground) = 0;
 
     // The type's part of the settings card, which shows these settings. `changed` takes all of them with each
     // change; `done` is false while a slider is still being dragged, and only what is done is written down.

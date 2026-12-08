@@ -46,10 +46,11 @@ public:
     // Silence counts as such after this long: shorter than that are the rests in music.
     static constexpr double kQuiet = 2;
 
-    explicit WaveView(std::shared_ptr<WaveSound> sound) : sound_(std::move(sound)) {}
+    explicit WaveView(std::shared_ptr<WaveSound> sound) : sound_(std::move(sound)), quiet_(IsQuiet()) {}
     ~WaveView() override;
 
-    void SetLook(const WaveLook& look);
+    // `accent`: in the system's accent colour, whatever that is at the time, and not in look.ink.
+    void SetLook(const WaveLook& look, bool accent = false);
     // Whether it goes away in silence, which somebody else sees to. This then stops moving once it is `seconds` into
     // the silence, when it can no longer be seen.
     void SetGone(double seconds) { gone_ = seconds; }
@@ -66,16 +67,19 @@ protected:
 
 private:
     static constexpr double kRate = 60;    // pictures a second
-    static constexpr double kLook = 0.1;   // seconds between looks for sound while nothing moves
+    static constexpr double kLook = 0.1;   // seconds between looks for sound
 
+    bool IsQuiet() const { return !sound_->ring || sound_->wave.QuietFor() > kQuiet; }
+    void Begin();
     void Follow();
     bool Moves() const;
     void LookLater();
 
     const std::shared_ptr<WaveSound> sound_;
     WaveLook look_;
+    bool accent_ = false;
     double gone_ = 1e9;
-    bool quiet_ = false;
+    bool quiet_;
     Pace pace_{kRate};
     bool waiting_ = false;  // to look for sound
     std::shared_ptr<int> alive_ = std::make_shared<int>(0);

@@ -5,6 +5,7 @@
 
 #include "ui/canvas.h"
 #include "ui/scene.h"
+#include "ui/theme.h"
 
 namespace mixbar::widgets {
 
@@ -20,8 +21,9 @@ bool Pace::Due(double now) {
 
 WaveView::~WaveView() = default;
 
-void WaveView::SetLook(const WaveLook& look) {
+void WaveView::SetLook(const WaveLook& look, bool accent) {
     look_ = look;
+    accent_ = accent;
     stale_ = true;
     Invalidate();
 }
@@ -29,17 +31,23 @@ void WaveView::SetLook(const WaveLook& look) {
 void WaveView::SoundChanged() {
     stale_ = true;
     Invalidate();
-    RequestFrame();
+    Begin();
 }
 
 void WaveView::OnAttached() {
     stale_ = true;
+    Begin();
+}
+
+void WaveView::Begin() {
+    if (!GetScene()) return;
     RequestFrame();
+    LookLater();
 }
 
 void WaveView::Follow() {
     if (sound_->ring) sound_->wave.Follow(*sound_->ring, sound_->now());
-    const bool quiet = !sound_->ring || sound_->wave.QuietFor() > kQuiet;
+    const bool quiet = IsQuiet();
     if (quiet == quiet_) return;
     quiet_ = quiet;
     if (onQuietChanged) onQuietChanged();
@@ -60,9 +68,10 @@ void WaveView::OnFrame(double now) {
     stale_ = true;
     Invalidate();
     if (Moves()) RequestFrame();
-    else LookLater();
 }
 
+// Goes on beside the frames. A window that is not shown has none, and whether there is something to show it for is
+// what has to be found out.
 void WaveView::LookLater() {
     if (waiting_ || !sound_->ring) return;
     waiting_ = true;
@@ -73,7 +82,7 @@ void WaveView::LookLater() {
         Follow();
         if (alive.expired() || !GetScene()) return;
         if (Moves()) RequestFrame();
-        else LookLater();
+        LookLater();
     });
 }
 
@@ -94,6 +103,10 @@ void WaveView::Paint(ui::Canvas& canvas) {
         if (FAILED(canvas.D2D()->CreateBitmap(D2D1::SizeU(width, height), nullptr, 0,
                                               D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_NONE, format), &bitmap_)))
             return;
+        stale_ = true;
+    }
+    if (const ui::Color accent = ui::theme::Accent().bright; accent_ && look_.ink != accent) {
+        look_.ink = accent;
         stale_ = true;
     }
     // A window paints once for each part of it that has to be drawn again.
