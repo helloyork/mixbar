@@ -88,14 +88,14 @@ function Expect([string]$step, [hashtable]$want) {
     Say ("{0,-5} {1,-62} {2}{3}" -f $(if ($bad) { 'WRONG' } else { 'ok' }), $step, ($cells -join ' | '), $(if ($bad) { "   expected " + (($bad | ForEach-Object { "$_ $($want[$_])" }) -join ', ') }))
 }
 
-# How often Mixbar has said in its log that it started. The log cannot be read while it writes a line.
-function Get-Starts { @(Select-String -LiteralPath "$Work\data\mixbar.log" -Pattern 'started; wheel on' -ErrorAction SilentlyContinue).Count }
+# Not by its log: a line that Mixbar writes while somebody reads the file is lost. Messages sent before it
+# gets to its message loop wait there.
 function Start-Mixbar {
-    $starts = Get-Starts
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$Work\data`" --sessions-under `"$tones`"" -PassThru
-    for ($i = 0; $i -lt 200; ++$i) {
+    [void]$script:mixbar.WaitForInputIdle(10000)
+    for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
         $script:hostWindow = [Win.Api]::FindWindowW('Mixbar.Host', 'Mixbar')
-        if ($script:hostWindow -ne [IntPtr]::Zero -and (Get-Starts) -gt $starts) { Start-Sleep -Milliseconds 200; return }
+        if ($script:hostWindow -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 200; return }
         Start-Sleep -Milliseconds 25
     }
     throw 'Mixbar did not start'
