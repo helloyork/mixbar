@@ -17,7 +17,7 @@
 //   class NoisePanel : public Panel {
 //   public:
 //       NoisePanel(Services& services, std::shared_ptr<Meter> meter)
-//           : Panel(services, {.id = L"noise", .title = L"持续噪音源", .glyph = 0xE9D9, .intent = Intent::Diagnose,
+//           : Panel(services, {.id = L"noise", .title = L"持续噪音源", .glyph = 0xE995, .intent = Intent::Diagnose,
 //                              .size = {360, 320}, .least = {260, 160}, .refresh = 0.1f}),
 //             meter_(std::move(meter)) {}
 //       void Start() override { running_ = meter_->Run(); }

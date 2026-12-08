@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <utility>
 
@@ -14,10 +15,13 @@ using namespace ui;
 
 namespace {
 
-constexpr wchar_t kDiagnostic = 0xE9D9, kQuiet = 0xE992, kSpeakers = 0xE7F5;  // Diagnostic, Volume0, Speakers
+constexpr wchar_t kLoud = 0xE995, kQuiet = 0xE992, kSpeakers = 0xE7F5;  // Volume3, Volume0, Speakers
 
 // How long one that has fallen silent keeps its place, after the two seconds it takes to count as silent.
 constexpr double kStay = 6000;
+
+// One that is unmuted sounds again at once, but the meters and the record are up to this far behind.
+constexpr double kMetersBehind = 500;
 
 constexpr double kFromTheStart = 1000;  // began this soon after recording did: it was there before
 
@@ -114,7 +118,7 @@ public:
     NoisePanel(Services& services, std::shared_ptr<Listening> listening)
         : Panel(services, {.id = L"noise",
                            .title = L"持续噪音源",
-                           .glyph = kDiagnostic,
+                           .glyph = kLoud,
                            .intent = Intent::Diagnose,
                            .size = {380, 400},
                            .least = {300, 260}}),
@@ -131,6 +135,7 @@ public:
         record_.reset();
         mutes_.reset();
         rows_ = CalmRows(kStay);
+        muted_.clear();
     }
 
     std::unique_ptr<View> CreateView() override {
@@ -181,10 +186,16 @@ public:
             for (size_t i : heard.loudest)
                 if (heard.programs[i].source->program == r.who->program) sounding = &heard.programs[i];
             const ProgramMutes::State mute = mutes_->Of(r.who->program);
-            if (mute == ProgramMutes::State::Muted) sounding = nullptr;  // the meters are a moment behind the click
+            if (mute == ProgramMutes::State::Muted) {
+                sounding = nullptr;  // the meters are a moment behind the click
+                muted_[r.who->program] = heard.now;
+            }
+            const auto muted = muted_.find(r.who->program);
+            const bool unmuted = muted != muted_.end() && heard.now - muted->second < kMetersBehind;
             row.Bind(*r.who, mute, sounding,
                      mute == ProgramMutes::State::Muted ? std::wstring(L"已静音")
                      : sounding                         ? HowLongItSounds(*sounding, heard.now, heard.recordingSince, clock(false))
+                     : unmuted                          ? std::wstring()
                                                         : std::wstring(L"已停止"));
             row.onMute = [this, who = r.who] { mutes_->Toggle(who); };
         });
@@ -201,6 +212,7 @@ private:
     std::unique_ptr<audio::Subscription> record_, outputs_;
     std::optional<ProgramMutes> mutes_;
     CalmRows rows_{kStay};
+    std::map<std::wstring, double> muted_;  // when each program was last seen muted
     bool anyOutput_ = true;
     struct {
         Ticker* ticker = nullptr;

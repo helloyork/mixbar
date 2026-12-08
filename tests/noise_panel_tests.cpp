@@ -130,6 +130,11 @@ TEST(MutingOnTheRowLeavesTheRow) {
     b.stage.Click(*b.stage.Get<ui::IconButton>(1));
     b.sessions->Pump();
     CHECK(!b.sessions->Muted(1));
+    // It sounds again, but nobody has measured that yet. Only if nothing comes has it really stopped.
+    b.Sound({{L"b", 0.2f}}, 0.2);
+    CHECK(b.Names() == L"ba" && !b.stage.Says(L"已静音") && !b.stage.Says(L"已停止"));
+    b.Sound({{L"b", 0.2f}}, 1);
+    CHECK(b.stage.Says(L"已停止"));
 }
 
 TEST(EveryEmptyStateOfNoiseSaysWhatItIs) {
