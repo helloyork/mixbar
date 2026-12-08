@@ -74,14 +74,6 @@ HWND WorkedIn(HWND front) {
     return front && !IsOurs(front) && !IsTaskbar(front) ? front : UppermostWindow();
 }
 
-// Whether the keyboard and the mouse go to this process's desktop. Not on the lock screen, and not on a desktop of
-// its own in checks.
-bool OnInputDesktop() {
-    BOOL receives = FALSE;
-    DWORD size = 0;
-    return GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_IO, &receives, sizeof(receives), &size) && receives;
-}
-
 }  // namespace
 
 Overlay::Overlay(Store& state, const Panels& panels) : panels_(panels), desk_(window_.GetScene(), state, panels) {
@@ -194,19 +186,12 @@ void Overlay::MonitorsChanged() {
 
 // ---- the focus
 
+// Windows may refuse: it gives the foreground to the process that had the last input, and after the hotkey or the
+// wheel that can be the one in front. Sending a key of our own would change its mind, but the one in front may be a
+// game, and the overlay sends those no input. It works without the focus: the mouse reaches it, a click gives it
+// the focus, and the hook brings Esc.
 void Overlay::TakeFocus() {
-    const HWND window = window_.Handle();
-    if (GetForegroundWindow() != window) SetForegroundWindow(window);
-    if (GetForegroundWindow() == window || !OnInputDesktop()) return;
-    // Windows gives the foreground only to the process that had the last input, and after the hotkey or the wheel
-    // that is the one in front: the hook sees the keys before they belong to anybody. Having sent input counts, so
-    // this is the key that the hook sends as well to keep the Start menu closed: one that means nothing.
-    INPUT key[2]{};
-    key[0].type = key[1].type = INPUT_KEYBOARD;
-    key[0].ki.wVk = key[1].ki.wVk = 0xE8;
-    key[1].ki.dwFlags = KEYEVENTF_KEYUP;
-    SendInput(2, key, sizeof(INPUT));
-    SetForegroundWindow(window);
+    if (GetForegroundWindow() != window_.Handle()) SetForegroundWindow(window_.Handle());
 }
 
 // Only if the overlay has it: otherwise the user has gone somewhere else already.
