@@ -19,9 +19,10 @@ std::optional<Screen> ParseScreen(const std::wstring& text);
 // says what.
 bool RenderOverlay(const std::wstring& folder, const std::vector<Screen>& screens);
 
-// --time-overlay <n>: opens and closes the overlay n times, drags, resizes and folds panels through the window's
-// messages, and logs how long each took, what the process holds before and after, and the CPU time of
-// ten seconds with nothing to do. Runs the message loop itself, for about a minute. On a hidden desktop.
+// --time-overlay <n>: opens and closes the overlay n times, drags, resizes and folds the sample panels through the
+// window's messages, and logs how long each took, what the process holds before and after, and the CPU time of
+// ten seconds with nothing to do. Every other panel is closed first, because the hand that does it looks at nothing.
+// Runs the message loop itself, for about a minute. On a hidden desktop.
 void TimeOverlay(Overlay& overlay, const Panels& panels, int count);
 
 }  // namespace mixbar::overlay

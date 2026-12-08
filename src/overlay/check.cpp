@@ -186,8 +186,18 @@ bool RenderOverlay(const std::wstring& folder, const std::vector<Screen>& screen
 
 void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
     Desk& desk = overlay.GetDesk();
-    const auto& all = panels.All();
-    for (const auto& panel : all) desk.Open(*panel);
+    // The hand below drags and double-clicks by itself. On a real panel it could land on the master volume or on
+    // another output device: those are closed, and only the samples are touched.
+    std::vector<Panel*> all;
+    for (const auto& panel : panels.All()) {
+        if (panel->Info().id.starts_with(kSamplePrefix)) all.push_back(panel.get());
+        else desk.Close(*panel);
+    }
+    if (all.empty()) {
+        Log(L"check: there are no sample panels to time; add --sample-panels");
+        return;
+    }
+    for (Panel* panel : all) desk.Open(*panel);
     Pump(1000);
     measure::LogHeld(L"panels running, before the first opening");
 
@@ -235,7 +245,7 @@ void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
     Pump(500);
     measure::LogTimes(L"moving a panel by a hair, until DWM has it", least);
     // Resizing first, while no panel lies on the corner of another.
-    for (const auto& panel : all) {
+    for (Panel* panel : all) {
         std::vector<double> took, between, folding;
         const Rect at = desk.BoundsOf(*panel);
         hand.Down({at.Right() + 2, at.Bottom() + 2});
@@ -253,7 +263,7 @@ void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
         }
         measure::LogTimes(L"folding " + panel->Info().id + L", one frame", folding);
     }
-    for (const auto& panel : all) {
+    for (Panel* panel : all) {
         std::vector<double> took, between;
         const Rect at = desk.BoundsOf(*panel);
         hand.Down(at.Origin() + Point{60, 24});
@@ -266,7 +276,7 @@ void TimeOverlay(Overlay& overlay, const Panels& panels, int count) {
     overlay.Hide();
     Pump(1000);
     measure::LogHeld(L"put away");
-    for (const auto& panel : all) desk.Close(*panel);
+    for (Panel* panel : all) desk.Close(*panel);
     Pump(1000);
     measure::LogHeld(L"with all panels closed");
     const double cpu = measure::CpuMilliseconds();
