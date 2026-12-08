@@ -32,7 +32,7 @@ public:
     explicit ToggleWidgets(Shell& shell) : shell_(shell) {}
     wheel::Item Describe(HWND) override {
         if (!shell_.HasWidgets()) return {L"添加挂件", 0xE710};                                               // Add
-        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xED1A} : wheel::Item{L"显示挂件", 0xE7B3, true};  // Hide, RedEye
+        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xE77A} : wheel::Item{L"显示挂件", 0xE718, true};  // Unpin, Pin
     }
     void Run(HWND) override { shell_.ToggleWidgets(); }
 
