@@ -9,12 +9,15 @@
 #include <objbase.h>
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "app/actions.h"
 #include "app/tray.h"
+#include "audio/background.h"
 #include "audio/master_volume.h"
 #include "core/log.h"
 #include "core/store.h"
@@ -63,18 +66,42 @@ struct App {
     audio::MasterVolume volume;
     HWND foreground = nullptr;  // in front when the wheel was summoned
     int scrollRemainder = 0;    // high-resolution wheels send less than a notch at a time
+    SectorAction* scrolled = nullptr;  // the sector whose candidate the centre shows instead of the volume
+    std::vector<wheel::Item> items;    // what the wheel was last given, so that it is not redrawn for nothing
+    wheel::Center center;
 };
 
 App* g_app = nullptr;
 
-// The wheel's centre shows the master volume and the device it belongs to.
+// The wheel's centre shows the master volume and the device it belongs to; nothing until they are known.
 wheel::Center CenterFor(const audio::MasterVolume& volume) {
+    if (!volume.Known()) return {};
     if (!volume.Ok()) return {L"—", L"没有输出设备"};
-    return {volume.Muted() ? std::wstring(L"静音") : Fmt(L"%d%%", volume.Percent()), volume.DeviceName()};
+    const int percent = volume.Percent();
+    if (percent < 0) return {L"—", volume.DeviceName()};  // unplugged a moment ago
+    return {volume.Muted() ? std::wstring(L"静音") : Fmt(L"%d%%", percent), volume.DeviceName()};
 }
 
 void RefreshCenter(App& app) {
-    app.wheel.SetCenter(CenterFor(app.volume));
+    wheel::Center center;
+    if (app.scrolled && app.scrolled->Scroll(0, &center)) {
+        if (center.value.empty() && center.caption.empty()) return;  // what is there stays until there is a candidate
+    } else {
+        center = CenterFor(app.volume);
+    }
+    if (center.value == app.center.value && center.caption == app.center.caption) return;
+    app.center = center;
+    app.wheel.SetCenter(std::move(center));
+}
+
+void RefreshSectors(App& app) {
+    std::vector<wheel::Item> items = DescribeSectors(app.sectors, app.actions, app.foreground);
+    const auto same = [](const wheel::Item& a, const wheel::Item& b) {
+        return a.label == b.label && a.glyph == b.glyph && a.on == b.on && a.detail == b.detail;
+    };
+    if (std::equal(items.begin(), items.end(), app.items.begin(), app.items.end(), same)) return;
+    app.items = items;
+    app.wheel.SetItems(std::move(items));
 }
 
 // Runs the message loop for `ms` milliseconds.
@@ -101,19 +128,58 @@ void DismissOthers(App& app, const SectorAction* running) {
         if (SectorAction* a = app.actions.Find(id); a && a != running) a->Dismiss();
 }
 
+// The mouse wheel turned by `delta` (WHEEL_DELTA per notch) while the wheel is open.
+void OnScroll(App& app, int delta) {
+    // One percent per notch: the design asks for fine steps for sensitive headphones.
+    app.scrollRemainder += delta;
+    const int steps = app.scrollRemainder / WHEEL_DELTA;
+    if (!steps) return;
+    wheel::Center candidate;
+    if (SectorAction* a = SelectedAction(app); a && a->Scroll(steps, &candidate)) {
+        app.scrollRemainder -= steps * WHEEL_DELTA;
+        app.scrolled = a;
+        RefreshCenter(app);
+        return;
+    }
+    if (!app.volume.Known()) return;  // these notches wait for the volume to be found
+    app.scrollRemainder -= steps * WHEEL_DELTA;
+    if (app.volume.Step(steps)) RefreshCenter(app);
+}
+
+// Called after every message, because the wheel does not say when the selection moves: once the sector
+// that was scrolled in is left, its candidate is forgotten and the centre goes back to the volume.
+void FollowSelection(App& app) {
+    if (!app.scrolled || !app.wheel.IsOpen() || SelectedAction(app) == app.scrolled) return;
+    std::exchange(app.scrolled, nullptr)->Dismiss();
+    RefreshCenter(app);
+}
+
 void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
     switch (event) {
     case wheel::Event::Open: {
+        // The wheel comes first and fills in as the answers arrive. Finding the output device and its volume
+        // takes longer than everything else here together, so that happens on another thread, and
+        // the sectors answer with what they know. Until then the centre is empty rather than what it was
+        // at the last opening. Both are set before the wheel opens, so that it is drawn once and old values
+        // are never on screen.
         app.foreground = reinterpret_cast<HWND>(lp);
         app.scrollRemainder = 0;
-        app.volume.Acquire();
+        app.scrolled = nullptr;
+        app.volume.Watch([&app] {
+            RefreshCenter(app);
+            OnScroll(app, 0);
+        });
         RefreshCenter(app);
+        RefreshSectors(app);
         POINT at;
         GetCursorPos(&at);
         app.wheel.Open(at);
-        app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, app.foreground));
-        Log(L"wheel open over %ls; mouse %ls", DescribeWindow(app.foreground).c_str(),
-            app.wheel.MouseLocked() ? L"locked (cursor hidden or pinned: raw movement)" : L"follows the cursor");
+        // Writing the line takes several milliseconds when a virus scanner looks at every file that is
+        // closed, and the volume would have to wait for it.
+        audio::RunInBackground([foreground = app.foreground, locked = app.wheel.MouseLocked()] {
+            Log(L"wheel open over %ls; mouse %ls", DescribeWindow(foreground).c_str(),
+                locked ? L"locked (cursor hidden or pinned: raw movement)" : L"follows the cursor");
+        });
         break;
     }
     case wheel::Event::Steer:
@@ -122,12 +188,14 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
     case wheel::Event::Commit:
         if (app.wheel.Selected() < 0) Log(L"wheel released with nothing selected");
         DismissOthers(app, SelectedAction(app));
+        app.scrolled = nullptr;
         app.wheel.Close(true);
         app.volume.Release();
         break;
     case wheel::Event::Cancel:
         Log(L"wheel cancelled");
         DismissOthers(app, nullptr);
+        app.scrolled = nullptr;
         app.wheel.Close(false);
         app.volume.Release();
         break;
@@ -247,7 +315,41 @@ int ShowWheel(HINSTANCE instance, const std::vector<std::wstring>& args, wheel::
     return 0;
 }
 
-int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
+// --time-wheel <n>: opens and closes the wheel n times as the hotkey would, and logs how long it took to
+// appear and how long until the centre showed the volume. For comparing builds, on a hidden desktop
+// (tools\run-hidden.ps1) and with --data.
+void TimeWheel(App& app, int n) {
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    const auto now = [&] {
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return static_cast<double>(t.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+    };
+    std::vector<double> visible, filled;
+    Pump(500);
+    for (int i = 0; i < n; ++i) {
+        const double start = now();
+        OnWheelEvent(app, wheel::Event::Open, 0);
+        visible.push_back(now() - start);
+        // Not Pump, whose clock moves in steps of 16 ms.
+        MSG msg;
+        while (!app.volume.Known() && MsgWaitForMultipleObjects(0, nullptr, FALSE, 2000, QS_ALLINPUT) != WAIT_TIMEOUT)
+            while (!app.volume.Known() && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+        filled.push_back(now() - start);
+        Pump(150);
+        OnWheelEvent(app, wheel::Event::Cancel, 0);
+        Pump(200);  // the fade, and whatever was started in the background
+    }
+    for (auto& [what, times] : {std::pair<const wchar_t*, std::vector<double>&>{L"visible", visible}, {L"volume shown", filled}}) {
+        const double first = times.front();
+        std::sort(times.begin(), times.end());
+        Log(L"wheel, %d openings, %ls after: median %.2f ms, worst %.2f ms, first %.2f ms", n, what, times[n / 2],
+            times.back(), first);
+    }
+}
+
+int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpenings) {
     // A run with a data directory of its own (--data) is apart from the user's Mixbar.
     HANDLE singleton = separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
     if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -273,17 +375,21 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
 
     wheel::ParseChord(kDefaultChord, &app.chord);
     app.services.sectorsChanged = [&app] {
-        if (app.wheel.IsOpen()) app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, app.foreground));
+        if (!app.wheel.IsOpen()) return;
+        RefreshSectors(app);
+        RefreshCenter(app);
     };
     RegisterFeatures(app.services, app.actions);
     app.sectors = SectorIds(app.settings);
+    // Create draws the wheel once, so that the first opening finds the glyphs rasterised. These are the
+    // plain sectors: the actions are only asked when the wheel opens.
+    app.wheel.SetItems(DescribeSectors(app.sectors, Actions(), nullptr));
     if (!app.host || !app.wheel.Create(instance, renderer)) {
         Log(L"startup failed: could not create the wheel window or its graphics device");
         MessageBoxW(nullptr, L"Mixbar 启动失败：轮盘窗口或图形设备创建不了。详情见日志。", L"Mixbar",
                     MB_OK | MB_ICONERROR);
         return 1;
     }
-    app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, nullptr));
     app.wheel.onCommit = [&app](int sector) {
         if (sector < 0 || sector >= static_cast<int>(app.sectors.size())) return;
         const std::wstring& id = app.sectors[sector];
@@ -291,19 +397,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
         Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": not implemented yet");
         if (action) action->Run(app.foreground);
     };
-    app.wheel.onScroll = [&app](int delta) {
-        // One percent per notch: the design asks for fine steps for sensitive headphones.
-        app.scrollRemainder += delta;
-        const int steps = app.scrollRemainder / WHEEL_DELTA;
-        if (!steps) return;
-        app.scrollRemainder -= steps * WHEEL_DELTA;
-        wheel::Center candidate;
-        if (SectorAction* a = SelectedAction(app); a && a->Scroll(steps, &candidate)) {
-            app.wheel.SetCenter(candidate);
-            return;
-        }
-        if (app.volume.Step(steps)) RefreshCenter(app);
-    };
+    app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };
 
     const std::wstring chordText = wheel::FormatChord(app.chord);
     if (!app.hook.Start(app.chord, app.host, kMsgWheel)) {
@@ -312,11 +406,16 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
     }
     app.tray.Add(app.host, L"Mixbar\n" + chordText + L"  呼出轮盘");
     Log(L"Mixbar %hs started; wheel on %ls", MIXBAR_VERSION, chordText.c_str());
+    if (timeOpenings > 0) {
+        TimeWheel(app, timeOpenings);
+        DestroyWindow(app.host);
+    }
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
+        FollowSelection(app);
     }
 
     app.hook.Stop();
@@ -354,7 +453,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int rc;
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
-    else rc = Run(instance, renderer, data != nullptr);
+    else {
+        const std::wstring* openings = Arg(args, L"--time-wheel");
+        rc = Run(instance, renderer, data != nullptr, openings ? _wtoi(openings->c_str()) : 0);
+    }
     CoUninitialize();
     return rc;
 }

@@ -49,8 +49,10 @@ class SectorAction {
 public:
     virtual ~SectorAction() = default;
 
-    // How the sector looks now: its label and glyph, and whether what it switches is on. Asked each
-    // time the wheel opens, so it has to answer within a millisecond or two.
+    // How the sector looks now: its label and glyph, and whether what it switches is on. Asked as the
+    // wheel opens, before it is on screen, so the answer is what is known already; sectorsChanged asks
+    // again once there is more. Never asked while the wheel stays closed, and after each opening
+    // either Run or Dismiss is called: what Describe starts, they can end.
     virtual wheel::Item Describe(HWND foreground) = 0;
 
     // The sector was chosen. The wheel is already fading.
@@ -59,13 +61,15 @@ public:
     // The mouse wheel turned by `steps` notches (positive is away from the user) while this sector
     // was selected. A sector with several things to choose from moves through them, puts the
     // candidate in `center`, and returns true; Run then takes the candidate. The others return false
-    // and the notches go to the master volume.
+    // and the notches go to the master volume. An empty `center` says that the candidate is not known
+    // yet; after a sectorsChanged the wheel calls again with 0 steps, for the candidate as it is then.
     virtual bool Scroll(int steps, wheel::Center* center) {
         (void)steps, (void)center;
         return false;
     }
 
-    // The wheel closed without running this: forget what Scroll picked.
+    // The wheel closed without running this, or, after a Scroll, another sector was selected: forget
+    // what Scroll picked.
     virtual void Dismiss() {}
 };
 
