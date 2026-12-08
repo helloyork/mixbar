@@ -51,7 +51,8 @@ public:
 private:
     struct Record {  // a mute of ours
         std::wstring identifier, instance;
-        std::wstring path, name;  // for people reading the file, and to tell whether the program still exists
+        std::wstring path;  // the executable that plays, to tell whether it still exists
+        std::wstring name;  // for people reading the file
     };
     enum class Kind {
         Target,  // the program that is heard

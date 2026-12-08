@@ -43,7 +43,7 @@ bool SoloRules::IsOurs(const Session& s) const {
 }
 
 void SoloRules::AddRecord(const Session& s) {
-    if (!Recorded(s.instance)) records_.push_back({s.identifier, s.instance, s.ownerPath, s.name});
+    if (!Recorded(s.instance)) records_.push_back({s.identifier, s.instance, s.path, s.name});
     theirs_.erase(s.instance);
 }
 

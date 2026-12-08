@@ -404,7 +404,9 @@ TEST(AnUnpluggedDeviceIsRestoredWhenItComesBack) {
 TEST(AnUninstalledProgramIsOwedNothing) {
     Bench b;
     b.sessions->Play(kGame, 1);
-    b.sessions->Play(kMusic, 2);
+    // What counts is the executable that plays, because Windows files the mute under that one. It may be
+    // a helper of a program that is still there: the WebView2 runtime moves with every update.
+    b.sessions->Play(kMusic, 2).ownerPath = kChat;
     b.Press(1, kGame);
     b.sessions->Quit(2);
     b.Press(1, kGame);
