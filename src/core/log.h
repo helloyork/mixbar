@@ -5,8 +5,10 @@
 
 namespace mixbar {
 
-// %LOCALAPPDATA%\Mixbar, created on first use. Logs and caches live here.
+// %LOCALAPPDATA%\Mixbar, created on first use. Everything Mixbar writes for itself lives here.
 std::wstring DataDir();
+// Uses another directory instead, so a test run has files of its own. Call before DataDir.
+void SetDataDir(const std::wstring& dir);
 
 // Opens (appends to) the log file. Before this, Log only goes to the debugger.
 void LogInit(const std::wstring& path);

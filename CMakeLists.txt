@@ -35,6 +35,7 @@ configure_file(res/version.h.in ${PROJECT_BINARY_DIR}/include/mixbar/version.h @
 # Mixbar is only its first user.
 add_subdirectory(libs/wheel)
 add_subdirectory(src)
+add_subdirectory(tools)
 
 include(CTest)
 if(BUILD_TESTING)

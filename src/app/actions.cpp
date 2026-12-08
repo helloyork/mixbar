@@ -1,51 +1,53 @@
 #include "app/actions.h"
 
-#include "core/log.h"
-
 namespace mixbar {
 
 namespace {
 
-const wchar_t* Name(Action a) {
-    switch (a) {
-    case Action::SwitchOutput: return L"SwitchOutput";
-    case Action::PlayPause: return L"PlayPause";
-    case Action::Solo: return L"Solo";
-    case Action::MuteForeground: return L"MuteForeground";
-    case Action::MicMute: return L"MicMute";
-    case Action::SaveReplay: return L"SaveReplay";
-    case Action::WhoWasThat: return L"WhoWasThat";
-    case Action::HideWidgets: return L"HideWidgets";
-    }
-    return L"?";
-}
+constexpr size_t kMaxSectors = 8;
+
+struct Default {
+    const wchar_t* id;
+    wheel::Item item;  // shown until the feature behind it exists
+};
+
+// Clockwise from the top: the most used controls, one diagnostic entry, and the way to the overlay
+// and to getting the widgets out of sight. Glyphs are Segoe Fluent Icons code points.
+const Default kDefaults[] = {
+    {L"output", {L"输出设备", 0xE7F5}},           // Speakers
+    {L"media.play_pause", {L"播放暂停", 0xE768}},  // Play
+    {L"solo", {L"Solo", 0xE7F6}},                 // Headphone
+    {L"mute.foreground", {L"静音当前", 0xE74F}},   // Mute
+    {L"widgets", {L"隐藏挂件", 0xED1A}},           // Hide
+    {L"replay.save", {L"存下回放", 0xE7C8}},       // Record
+    {L"overlay", {L"叠层", 0xE8A9}},               // ViewAll
+    {L"who", {L"刚才是谁", 0xE81C}},               // History
+};
 
 }  // namespace
 
-std::vector<Sector> DefaultSectors() {
-    // Clockwise from the top. Glyphs are Segoe Fluent Icons code points.
-    return {
-        {Action::SwitchOutput, {L"输出设备", 0xE7F5}},   // Speakers
-        {Action::PlayPause, {L"播放暂停", 0xE768}},      // Play
-        {Action::Solo, {L"Solo", 0xE7F6}},               // Headphone
-        {Action::MuteForeground, {L"静音当前", 0xE74F}},  // Mute
-        {Action::HideWidgets, {L"隐藏挂件", 0xED1A}},     // Hide
-        {Action::SaveReplay, {L"存下回放", 0xE7C8}},      // Record
-        {Action::MicMute, {L"麦克风", 0xE720}},           // Microphone
-        {Action::WhoWasThat, {L"刚才是谁", 0xE81C}},      // History
-    };
+std::vector<std::wstring> SectorIds(const Store& settings) {
+    std::vector<std::wstring> ids;
+    for (const json::Value& v : settings.Root()[L"wheel"][L"sectors"].Items())
+        if (ids.size() < kMaxSectors) ids.push_back(v.AsString());
+    if (ids.empty())
+        for (const Default& d : kDefaults) ids.push_back(d.id);
+    return ids;
 }
 
-std::vector<wheel::Item> ItemsOf(const std::vector<Sector>& sectors) {
+std::vector<wheel::Item> DescribeSectors(const std::vector<std::wstring>& ids, const Actions& actions, HWND foreground) {
     std::vector<wheel::Item> items;
-    items.reserve(sectors.size());
-    for (const Sector& s : sectors) items.push_back(s.item);
+    for (const std::wstring& id : ids) {
+        if (SectorAction* a = actions.Find(id)) {
+            items.push_back(a->Describe(foreground));
+            continue;
+        }
+        wheel::Item item{id, 0xE9CE};  // Unknown
+        for (const Default& d : kDefaults)
+            if (id == d.id) item = d.item;
+        items.push_back(std::move(item));
+    }
     return items;
-}
-
-void RunAction(Action action, HWND foreground) {
-    // None of the actions exist yet; the skeleton only proves the path from the wheel to here.
-    Log(L"action %ls for %ls: not implemented yet", Name(action), DescribeWindow(foreground).c_str());
 }
 
 }  // namespace mixbar

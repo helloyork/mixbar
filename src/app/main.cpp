@@ -17,6 +17,9 @@
 #include "app/tray.h"
 #include "audio/master_volume.h"
 #include "core/log.h"
+#include "core/store.h"
+#include "core/ui_thread.h"
+#include "features/features.h"
 #include "mixbar/version.h"
 #include "wheel/chord.h"
 #include "wheel/hook.h"
@@ -30,13 +33,33 @@ constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
 constexpr UINT kMsgWheel = WM_APP + 10;  // from the keyboard hook: wParam = wheel::Event
 
+// Until there is a card to show, a notice is a line in the log.
+class LogNotices : public ui::Notices {
+public:
+    void Show(const ui::Notice& n) override { Log(L"notice: %ls: %ls", n.title.c_str(), n.text.c_str()); }
+};
+
+// Until there is an overlay and there are widgets.
+class NoShell : public Shell {
+public:
+    void ToggleOverlay() override { Log(L"there is no overlay yet"); }
+    void ShowPanel(const std::wstring& panel) override { Log(L"there is no overlay yet to show %ls in", panel.c_str()); }
+    void ToggleWidgets() override { Log(L"there are no widgets yet"); }
+    bool WidgetsShown() const override { return true; }
+};
+
 struct App {
     HWND host = nullptr;
+    Store settings, state;
+    LogNotices notices;
+    NoShell shell;
+    Services services{settings, state, notices, shell};
+    Actions actions;
     Tray tray;
     wheel::Wheel wheel;
     wheel::KeyboardHook hook;
     wheel::Chord chord;
-    std::vector<Sector> sectors;
+    std::vector<std::wstring> sectors;  // action ids, clockwise from the top
     audio::MasterVolume volume;
     HWND foreground = nullptr;  // in front when the wheel was summoned
     int scrollRemainder = 0;    // high-resolution wheels send less than a notch at a time
@@ -67,6 +90,17 @@ void Pump(DWORD ms) {
     }
 }
 
+SectorAction* SelectedAction(App& app) {
+    const int i = app.wheel.Selected();
+    return i >= 0 && i < static_cast<int>(app.sectors.size()) ? app.actions.Find(app.sectors[i]) : nullptr;
+}
+
+// Every sector but the one that runs (null when none does) forgets what was scrolled to in it.
+void DismissOthers(App& app, const SectorAction* running) {
+    for (const std::wstring& id : app.sectors)
+        if (SectorAction* a = app.actions.Find(id); a && a != running) a->Dismiss();
+}
+
 void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
     switch (event) {
     case wheel::Event::Open: {
@@ -77,6 +111,7 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
         POINT at;
         GetCursorPos(&at);
         app.wheel.Open(at);
+        app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, app.foreground));
         Log(L"wheel open over %ls; mouse %ls", DescribeWindow(app.foreground).c_str(),
             app.wheel.MouseLocked() ? L"locked (cursor hidden or pinned: raw movement)" : L"follows the cursor");
         break;
@@ -86,11 +121,13 @@ void OnWheelEvent(App& app, wheel::Event event, LPARAM lp) {
         break;
     case wheel::Event::Commit:
         if (app.wheel.Selected() < 0) Log(L"wheel released with nothing selected");
+        DismissOthers(app, SelectedAction(app));
         app.wheel.Close(true);
         app.volume.Release();
         break;
     case wheel::Event::Cancel:
         Log(L"wheel cancelled");
+        DismissOthers(app, nullptr);
         app.wheel.Close(false);
         app.volume.Release();
         break;
@@ -166,7 +203,7 @@ int RenderWheel(HINSTANCE instance, const std::vector<std::wstring>& args) {
         Log(L"render: could not create the wheel");
         return 2;
     }
-    w.SetItems(ItemsOf(DefaultSectors()));
+    w.SetItems(DescribeSectors(SectorIds(Store()), Actions(), nullptr));
     audio::MasterVolume volume;
     volume.Acquire();
     w.SetCenter(CenterFor(volume));
@@ -191,7 +228,7 @@ int ShowWheel(HINSTANCE instance, const std::vector<std::wstring>& args, wheel::
         Log(L"show: could not create the wheel");
         return 2;
     }
-    w.SetItems(ItemsOf(DefaultSectors()));
+    w.SetItems(DescribeSectors(SectorIds(Store()), Actions(), nullptr));
     audio::MasterVolume volume;
     volume.Acquire();
     w.SetCenter(CenterFor(volume));
@@ -210,15 +247,19 @@ int ShowWheel(HINSTANCE instance, const std::vector<std::wstring>& args, wheel::
     return 0;
 }
 
-int Run(HINSTANCE instance, wheel::Renderer renderer) {
-    HANDLE singleton = CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate) {
+    // A run with a data directory of its own (--data) is apart from the user's Mixbar.
+    HANDLE singleton = separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
+    if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
         MessageBoxW(nullptr, L"Mixbar 已经在运行了（看任务栏右下角的托盘）。", L"Mixbar", MB_OK | MB_ICONINFORMATION);
         return 0;
     }
 
     App app;
     g_app = &app;
+    ui_thread::Init();
+    app.settings.Load(DataDir() + L"\\settings.json");
+    app.state.Load(DataDir() + L"\\state.json");
 
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = HostProc;
@@ -231,17 +272,21 @@ int Run(HINSTANCE instance, wheel::Renderer renderer) {
                                instance, nullptr);
 
     wheel::ParseChord(kDefaultChord, &app.chord);
-    app.sectors = DefaultSectors();
+    RegisterFeatures(app.services, app.actions);
+    app.sectors = SectorIds(app.settings);
     if (!app.host || !app.wheel.Create(instance, renderer)) {
         Log(L"startup failed: could not create the wheel window or its graphics device");
         MessageBoxW(nullptr, L"Mixbar 启动失败：轮盘窗口或图形设备创建不了。详情见日志。", L"Mixbar",
                     MB_OK | MB_ICONERROR);
         return 1;
     }
-    app.wheel.SetItems(ItemsOf(app.sectors));
+    app.wheel.SetItems(DescribeSectors(app.sectors, app.actions, nullptr));
     app.wheel.onCommit = [&app](int sector) {
-        if (sector >= 0 && sector < static_cast<int>(app.sectors.size()))
-            RunAction(app.sectors[sector].action, app.foreground);
+        if (sector < 0 || sector >= static_cast<int>(app.sectors.size())) return;
+        const std::wstring& id = app.sectors[sector];
+        SectorAction* action = app.actions.Find(id);
+        Log(L"%ls for %ls%ls", id.c_str(), DescribeWindow(app.foreground).c_str(), action ? L"" : L": not implemented yet");
+        if (action) action->Run(app.foreground);
     };
     app.wheel.onScroll = [&app](int delta) {
         // One percent per notch: the design asks for fine steps for sensitive headphones.
@@ -249,6 +294,11 @@ int Run(HINSTANCE instance, wheel::Renderer renderer) {
         const int steps = app.scrollRemainder / WHEEL_DELTA;
         if (!steps) return;
         app.scrollRemainder -= steps * WHEEL_DELTA;
+        wheel::Center candidate;
+        if (SectorAction* a = SelectedAction(app); a && a->Scroll(steps, &candidate)) {
+            app.wheel.SetCenter(candidate);
+            return;
+        }
         if (app.volume.Step(steps)) RefreshCenter(app);
     };
 
@@ -267,6 +317,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer) {
     }
 
     app.hook.Stop();
+    ui_thread::Shutdown();
     g_app = nullptr;
     Log(L"Mixbar exited");
     if (singleton) CloseHandle(singleton);
@@ -289,13 +340,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (Flag(args, L"--quit")) return QuitRunning();
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const std::wstring* data = Arg(args, L"--data");
+    if (data) {
+        wchar_t full[MAX_PATH];
+        if (GetFullPathNameW(data->c_str(), MAX_PATH, full, nullptr)) SetDataDir(full);
+    }
     LogInit(DataDir() + L"\\mixbar.log");
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;
     int rc;
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
-    else rc = Run(instance, renderer);
+    else rc = Run(instance, renderer, data != nullptr);
     CoUninitialize();
     return rc;
 }

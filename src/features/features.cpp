@@ -1,0 +1,36 @@
+#include "features/features.h"
+
+namespace mixbar {
+
+namespace {
+
+class OpenOverlay : public SectorAction {
+public:
+    explicit OpenOverlay(Shell& shell) : shell_(shell) {}
+    wheel::Item Describe(HWND) override { return {L"叠层", 0xE8A9}; }  // ViewAll
+    void Run(HWND) override { shell_.ToggleOverlay(); }
+
+private:
+    Shell& shell_;
+};
+
+class ToggleWidgets : public SectorAction {
+public:
+    explicit ToggleWidgets(Shell& shell) : shell_(shell) {}
+    wheel::Item Describe(HWND) override {
+        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xED1A} : wheel::Item{L"显示挂件", 0xE7B3};  // Hide, RedEye
+    }
+    void Run(HWND) override { shell_.ToggleWidgets(); }
+
+private:
+    Shell& shell_;
+};
+
+}  // namespace
+
+void RegisterFeatures(Services& services, Actions& actions) {
+    actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
+    actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
+}
+
+}  // namespace mixbar

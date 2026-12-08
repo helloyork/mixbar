@@ -26,6 +26,7 @@ namespace wheel {
 struct Item {
     std::wstring label;
     wchar_t glyph = 0;  // a code point in Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10); 0 for none
+    bool on = false;    // the sector is a switch, and what it switches is on
 };
 
 // What the middle of the wheel shows: a large value with a caption under it.

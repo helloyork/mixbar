@@ -1,40 +1,19 @@
-// What the wheel's sectors do. The wheel only reports "sector N was chosen"; this maps sectors to
-// Mixbar's actions.
+// Which action each sector of the wheel points at.
 #pragma once
 
-#include <windows.h>
-
+#include <string>
 #include <vector>
 
-#include "wheel/wheel.h"
+#include "features/feature.h"
 
 namespace mixbar {
 
-// Every action a sector can point at. The design's four kinds of sector target (a one-shot action,
-// a panel in the overlay, a widget toggle, a scene preset) all end up as an Action.
-enum class Action {
-    SwitchOutput,    // control: next output device
-    PlayPause,       // control: media play / pause
-    Solo,            // control: mute everything but the foreground program
-    MuteForeground,  // control: mute the foreground program (Win+Shift+M)
-    MicMute,         // control: global microphone mute
-    SaveReplay,      // capture: save the replay buffer
-    WhoWasThat,      // diagnose: open the overlay on "who was that"
-    HideWidgets,     // widgets: hide / show every widget
-};
+// The ids of the wheel's sectors, clockwise from the top: settings.json's "wheel.sectors" if it
+// lists any, else the default wheel. Eight at most.
+std::vector<std::wstring> SectorIds(const Store& settings);
 
-struct Sector {
-    Action action;
-    wheel::Item item;
-};
-
-// The out-of-the-box wheel: the most used control actions, one diagnostic entry and the
-// widget toggle. Will come from settings once there are settings.
-std::vector<Sector> DefaultSectors();
-
-std::vector<wheel::Item> ItemsOf(const std::vector<Sector>& sectors);
-
-// Runs an action. `foreground` is the window that was in front when the wheel was summoned.
-void RunAction(Action action, HWND foreground);
+// The sectors as the wheel shows them. An id with no action behind it keeps its place,
+// so that the other sectors stay where the hand expects them.
+std::vector<wheel::Item> DescribeSectors(const std::vector<std::wstring>& ids, const Actions& actions, HWND foreground);
 
 }  // namespace mixbar

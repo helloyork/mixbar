@@ -13,6 +13,7 @@ namespace {
 
 std::mutex g_lock;
 std::wstring g_path;
+std::wstring g_dataDir;
 
 std::wstring VFmt(const wchar_t* fmt, va_list ap) {
     wchar_t buf[2048];
@@ -22,9 +23,17 @@ std::wstring VFmt(const wchar_t* fmt, va_list ap) {
 
 }  // namespace
 
+void SetDataDir(const std::wstring& dir) {
+    g_dataDir = dir;
+}
+
 std::wstring DataDir() {
     static std::wstring dir = [] {
-        std::wstring d;
+        std::wstring d = g_dataDir;
+        if (!d.empty()) {
+            SHCreateDirectoryExW(nullptr, d.c_str(), nullptr);
+            return d;
+        }
         PWSTR base = nullptr;
         if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_CREATE, nullptr, &base))) {
             d = std::wstring(base) + L"\\Mixbar";
