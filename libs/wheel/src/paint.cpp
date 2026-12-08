@@ -142,11 +142,15 @@ void Painter::Paint(ID2D1RenderTarget* rt, D2D1_POINT_2F c, const PaintState& s)
     // The selected sector, inset a little from the ring's edges.
     if (s.selected >= 0 && s.selected < n) {
         const float mid = s.selected * width;
-        const float gap = n > 1 ? 1.2f : 0.0f;
-        if (auto path = Sector(c, kInner + 4.0f, kOuter - 4.0f, mid - width / 2 + gap, mid + width / 2 - gap)) {
-            D2D1_COLOR_F fill = s.accent;
-            fill.a = 0.92f;
-            brush->SetColor(fill);
+        const float gap = 1.2f;
+        const float r0 = kInner + 4.0f, r1 = kOuter - 4.0f;
+        D2D1_COLOR_F fill = s.accent;
+        fill.a = 0.92f;
+        brush->SetColor(fill);
+        if (n == 1) {
+            // All the way round: an arc that ends where it begins says nothing about where its circle is.
+            rt->DrawEllipse(D2D1::Ellipse(c, (r0 + r1) / 2, (r0 + r1) / 2), brush.Get(), r1 - r0);
+        } else if (auto path = Sector(c, r0, r1, mid - width / 2 + gap, mid + width / 2 - gap)) {
             rt->FillGeometry(path.Get(), brush.Get());
         }
     }
