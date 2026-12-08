@@ -309,9 +309,15 @@ struct Bench {
     }
     ~Bench() { stage = nullptr; }
 
+    // Where the panel gets the device from, with a copy of it: that happens on another thread, which may only come to it
+    // when the test is over.
+    std::function<audio::VolumeEndpoint()> Find() const {
+        return [device = device] { return device; };
+    }
+
     void Open(ui::Size size = {}) {
         stage = nullptr;
-        if (!panel) panel = MakeVolumePanel(around.services, sessions, solo, [this] { return device; });
+        if (!panel) panel = MakeVolumePanel(around.services, sessions, solo, Find());
         stage = std::make_unique<PanelStage>(*panel, size.w > 0 ? size : panel->Info().size, 1.0f);
         Settle();
         // The device is found on another thread.
@@ -543,6 +549,8 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
     b.stage->Step();
     CHECK(!Says(*b.stage->content, L"没有") && b.List().Count() == 1);
 
+    b.stage = nullptr;
+    b.panel = nullptr;
     b.device = {};
     b.Open();
     CHECK(Says(*b.stage->content, L"没有可用的输出设备") && !FindView<ui::List>(*b.stage->content));
@@ -552,7 +560,7 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
 TEST(VolumePanelAsksForPeaksOnlyWhileSomebodyPlaysAndItIsSeen) {
     Bench b;
     b.Play(kChat, 1);
-    b.panel = MakeVolumePanel(b.around.services, b.sessions, b.solo, [&b] { return b.device; });
+    b.panel = MakeVolumePanel(b.around.services, b.sessions, b.solo, b.Find());
     b.panel->Start();
     CHECK(b.sessions->Subscribers() == 0 && b.sessions->reads == 0 && b.volume->Listeners() == 0);
     b.panel->Stop();

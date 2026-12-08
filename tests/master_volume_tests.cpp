@@ -18,7 +18,7 @@ constexpr GUID kSomebodyElse = {1, 2, 3, {4}};
 TEST(MasterVolumeIsUnknownUntilFoundAndFollowsOthers) {
     const UiThread ui;
     const ComPtr<FakeVolume> device = Microsoft::WRL::Make<FakeVolume>();
-    MasterVolume volume([&] { return audio::VolumeEndpoint{device, L"Fake"}; });
+    MasterVolume volume([device] { return audio::VolumeEndpoint{device, L"Fake"}; });
     int told = 0;
     volume.Watch([&] { ++told; });
     CHECK(!volume.Known() && !volume.Ok() && volume.Percent() == -1 && !volume.Step(1));
@@ -44,7 +44,7 @@ TEST(MasterVolumeIsUnknownUntilFoundAndFollowsOthers) {
     CHECK(volume.Set(40) && volume.Percent() == 40 && volume.Muted());
     CHECK(volume.Set(41) && volume.Percent() == 41 && !volume.Muted());
     // What another part of Mixbar does is news: the wheel and the panel can be open together.
-    MasterVolume other([&] { return audio::VolumeEndpoint{device, L"Fake"}; });
+    MasterVolume other([device] { return audio::VolumeEndpoint{device, L"Fake"}; });
     CHECK(other.Acquire() && other.Set(90));
     CHECK(HandleUntil([&] { return told == 4; }));
     other.Release();
@@ -65,11 +65,9 @@ TEST(MasterVolumeReleasedBeforeTheAnswerStaysSilent) {
     const UiThread ui;
     const ComPtr<FakeVolume> device = Microsoft::WRL::Make<FakeVolume>();
     const HANDLE go = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    std::atomic<int> searches = 0;
     int first = 0, second = 0;
-    MasterVolume volume([&] {
+    MasterVolume volume([device, go] {  // copies: the first search may only get here when the test is over
         WaitForSingleObject(go, 5000);
-        ++searches;
         return audio::VolumeEndpoint{device, L"Fake"};
     });
     volume.Watch([&] { ++first; });
@@ -98,7 +96,7 @@ TEST(MasterVolumeWithoutADeviceIsKnownToBeMissing) {
 
 TEST(MasterVolumeStepsClampAndUnmute) {
     const ComPtr<FakeVolume> device = Microsoft::WRL::Make<FakeVolume>();
-    MasterVolume volume([&] { return audio::VolumeEndpoint{device, L"Fake"}; });
+    MasterVolume volume([device] { return audio::VolumeEndpoint{device, L"Fake"}; });
     CHECK(volume.Acquire() && volume.Percent() == 50);
     CHECK(volume.Step(1) && volume.Percent() == 51);
     CHECK(volume.Step(200) && volume.Percent() == 100);
