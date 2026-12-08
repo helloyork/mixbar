@@ -228,3 +228,90 @@ TEST(SyncingIgnoresKeysThatAreNotModifiers) {
     t.SyncModifier(VK_LSHIFT, true);
     CHECK(t.OnKey('Z', true).event == Event::Open);
 }
+
+// A UAC prompt comes up while the chord is held, and everything is let go there. The hook is shown none of
+// it; the system says, when asked, that no modifier is down.
+TEST(AReleaseThatIsNeverReportedClosesTheWheelWithoutRunningAnything) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('L', true);  // something is selected
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, false);
+    CHECK(t.CheckHeld() == Event::Cancel);
+    CHECK(!t.IsOpen());
+    CHECK(t.CheckHeld() == Event::None);  // said once
+}
+
+TEST(TheChordOpensAgainAfterALostRelease) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.OnKey('L', true);
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, false);
+    t.CheckHeld();
+    // The keys that were ours type again at once.
+    CHECK(!t.OnKey('L', true).swallow);
+    CHECK(!t.OnKey('L', false).swallow);
+    // The first Win+Shift+Z from here opens the wheel, and it steers and commits.
+    Summon(t);
+    CHECK(t.OnKey('L', true).event == Event::Steer);
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+}
+
+// Only one of the modifiers was let go of where the hook could not see it.
+TEST(OneLostModifierIsEnoughToClose) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.SyncModifier(VK_LWIN, true);
+    t.SyncModifier(VK_LSHIFT, false);
+    CHECK(t.CheckHeld() == Event::Cancel);
+    // Win comes up where it can be seen, and commits nothing.
+    CHECK(t.OnKey(VK_LWIN, false).event == Event::None);
+}
+
+TEST(AHeldChordPassesEveryCheck) {
+    ChordTracker t(WinShiftZ());
+    CHECK(t.CheckHeld() == Event::None);  // closed
+    Summon(t);
+    for (int i = 0; i < 3; ++i) {
+        t.SyncModifier(VK_LWIN, true);
+        t.SyncModifier(VK_LSHIFT, true);
+        CHECK(t.CheckHeld() == Event::None);
+    }
+    CHECK(t.IsOpen());
+    CHECK(t.OnKey('J', true).event == Event::Steer);
+    CHECK(t.OnKey('Z', false).event == Event::Commit);
+}
+
+// The other Shift was pressed as well, and the first one let go of unseen: the chord is still held.
+TEST(TheOtherSideOfAModifierKeepsTheWheelOpen) {
+    ChordTracker t(WinShiftZ());
+    Summon(t);
+    t.SyncModifier(VK_LSHIFT, false);
+    t.SyncModifier(VK_RSHIFT, true);
+    CHECK(t.CheckHeld() == Event::None);
+    CHECK(t.IsOpen());
+}
+
+// A game had J down before the wheel opened and still has it after the lost release: its repeats must not
+// steer the next wheel.
+TEST(ALostReleaseLeavesTheProgramsOwnKeysAlone) {
+    ChordTracker t(WinShiftZ());
+    t.OnKey('J', true);
+    Summon(t);
+    t.SyncModifier(VK_LWIN, false);
+    t.SyncModifier(VK_LSHIFT, false);
+    t.CheckHeld();
+    Summon(t);
+    const Verdict repeat = t.OnKey('J', true);
+    CHECK(!repeat.swallow && repeat.event == Event::None);
+}
+
+TEST(AChordWithoutModifiersIsNeverCheckedAway) {
+    wheel::Chord f9;
+    ParseChord(L"f9", &f9);
+    ChordTracker t(f9);
+    CHECK(t.OnKey(VK_F9, true).event == Event::Open);
+    CHECK(t.CheckHeld() == Event::None);
+    CHECK(t.OnKey(VK_F9, false).event == Event::Commit);
+}

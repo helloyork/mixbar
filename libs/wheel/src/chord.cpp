@@ -118,6 +118,19 @@ void ChordTracker::SyncModifier(uint32_t vk, bool down) {
     else modDown_ &= static_cast<uint8_t>(~(1u << bit));
 }
 
+Event ChordTracker::CheckHeld() {
+    if (!open_ || ChordModsHeld()) return Event::None;
+    Close();
+    // The releases of the keys we took are lost as well. Still waiting for them would swallow the next press
+    // of each, and the chord would not open the next time. Keys that belong to the foreground program are
+    // left as they are.
+    for (uint32_t& k : owned_) {
+        if (k < 256) held_[k] = false;
+        k = 0;
+    }
+    return Event::Cancel;
+}
+
 void ChordTracker::Close() {
     open_ = false;
     for (bool& s : steer_) s = false;

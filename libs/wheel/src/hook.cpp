@@ -13,6 +13,10 @@ constexpr ULONG_PTR kInjectTag = 0x4D584252;  // "MXBR"
 // Thread message asking the hook thread to close the tracker.
 constexpr UINT kMsgCloseWheel = WM_APP + 1;
 
+// How often an open wheel checks that its chord is still held: the longest it outlives a release that the
+// hook was not shown.
+constexpr UINT kWatchMs = 50;
+
 // Win pressed and released with nothing in between opens the Start menu. Any key event while it is
 // held prevents that, so after taking a Win chord we send an unassigned key (0xE8) down and up.
 void GuardStartMenu() {
@@ -36,16 +40,35 @@ LRESULT CALLBACK KeyboardHook::Proc(int code, WPARAM wp, LPARAM lp) {
                 // rather than trust our own count, which misses releases (see SyncModifier). The
                 // asynchronous state is updated after the hook runs, but only for the key being
                 // reported; the modifiers pressed before it are already current.
-                static constexpr int kModifiers[] = {VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU,
-                                                     VK_LSHIFT,   VK_RSHIFT,   VK_LWIN,  VK_RWIN};
-                for (int m : kModifiers) g_active->tracker_.SyncModifier(m, GetAsyncKeyState(m) < 0);
+                g_active->SyncModifiers();
             }
             const Verdict v = g_active->tracker_.OnKey(k->vkCode, down);
             if (v.event != Event::None) g_active->Dispatch(v);
+            g_active->WatchWhileOpen();
             if (v.swallow) return 1;
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+// While another desktop has the keyboard (a UAC prompt, the lock screen) the system reports every key as up,
+// which is what the tracker should believe then.
+void KeyboardHook::SyncModifiers() {
+    static constexpr int kModifiers[] = {VK_LCONTROL, VK_RCONTROL, VK_LMENU, VK_RMENU,
+                                         VK_LSHIFT,   VK_RSHIFT,   VK_LWIN,  VK_RWIN};
+    for (int m : kModifiers) tracker_.SyncModifier(m, GetAsyncKeyState(m) < 0);
+}
+
+// Starts or stops the check for a lost release (see ChordTracker::CheckHeld). It cannot overtake a release
+// that does reach the hook: the system calls the hook, on this thread, before it counts the key as up.
+void KeyboardHook::WatchWhileOpen() {
+    if (tracker_.IsOpen() == (watch_ != 0)) return;
+    if (watch_) {
+        KillTimer(nullptr, watch_);
+        watch_ = 0;
+    } else {
+        watch_ = SetTimer(nullptr, 0, kWatchMs, nullptr);
+    }
 }
 
 void KeyboardHook::Dispatch(const Verdict& v) {
@@ -71,7 +94,16 @@ DWORD WINAPI KeyboardHook::ThreadMain(void* param) {
     SetEvent(self->ready_);
     if (!hook) return 1;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (msg.hwnd == nullptr && msg.message == kMsgCloseWheel) self->tracker_.Close();
+        if (msg.hwnd) continue;
+        if (msg.message == kMsgCloseWheel) {
+            self->tracker_.Close();
+        } else if (msg.message == WM_TIMER && msg.wParam == self->watch_) {
+            self->SyncModifiers();
+            Verdict v;
+            v.event = self->tracker_.CheckHeld();
+            if (v.event != Event::None) self->Dispatch(v);
+        }
+        self->WatchWhileOpen();
     }
     UnhookWindowsHookEx(hook);
     return 0;
@@ -110,6 +142,7 @@ void KeyboardHook::Stop() {
     }
     if (g_active == this) g_active = nullptr;
     installed_ = false;
+    watch_ = 0;  // went with the thread
 }
 
 void KeyboardHook::CloseWheel() {

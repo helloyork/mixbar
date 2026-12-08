@@ -35,7 +35,7 @@ enum class Event {
     Open,    // the chord went down: show the wheel
     Steer,   // the steering keys now spell `direction` (None when they cancel out)
     Commit,  // part of the chord was let go: run the selection, if there is one
-    Cancel,  // Esc: close without running anything
+    Cancel,  // Esc, or the chord's release was lost: close without running anything
 };
 
 struct Verdict {
@@ -60,6 +60,16 @@ public:
     // or Z alone, opening a Win+Shift+Z wheel). So before a press of the trigger key is judged,
     // the hook asks the system which modifiers are really down and passes each of them here.
     void SyncModifier(uint32_t vk, bool down);
+
+    // The same for a wheel that is open: if a UAC prompt, the lock screen or an elevated window comes to the
+    // front while the chord is held, its release is never reported and the wheel would stay open for good.
+    // So while it is open the hook syncs the modifiers every now and then and calls this. When those of the
+    // chord are no longer held, the wheel closes and this returns Cancel: whatever was selected, the user
+    // has been somewhere else since. Otherwise None.
+    //
+    // Only modifiers can be checked. The system never saw the trigger go down, because its press was
+    // swallowed. A chord without modifiers therefore stays open until its key or Esc is pressed again.
+    Event CheckHeld();
 
     // Ends an open wheel from outside. Keys whose press was swallowed still have their release
     // swallowed, so the foreground program never sees half a keystroke.
