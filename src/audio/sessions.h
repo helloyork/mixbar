@@ -21,6 +21,8 @@
 #include "audio/levels.h"
 #include "audio/programs.h"
 
+struct ISimpleAudioVolume;
+
 namespace mixbar::audio {
 
 struct Session {
@@ -130,6 +132,10 @@ public:
 };
 
 std::shared_ptr<Sessions> OpenSessions();
+
+// How every change gets to a session of Core Audio; here for tests. `limited`: LimitSessionsTo is in force. Without
+// it, a Mixbar that runs for a check is refused (core/reach.h).
+HRESULT ChangeSession(ISimpleAudioVolume& session, const Change& change, const std::wstring& name, bool limited);
 
 // For checks on a computer somebody is using: from now on only programs inside this folder exist for
 // Sessions. Nothing else is listed, so nothing else can be changed. Call before OpenSessions.

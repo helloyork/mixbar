@@ -24,6 +24,7 @@
 #include "audio/master_volume.h"
 #include "audio/sessions.h"
 #include "core/log.h"
+#include "core/reach.h"
 #include "core/store.h"
 #include "core/ui_thread.h"
 #include "features/features.h"
@@ -495,6 +496,9 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     app.shell.overlay = app.overlay.get();
     app.shell.widgets = app.widgets.get();
     app.sectors = SectorIds(app.settings);
+    std::wstring sectors;
+    for (const std::wstring& id : app.sectors) sectors += (sectors.empty() ? L"" : L", ") + id;
+    Log(L"sectors: %ls", sectors.c_str());
     // Create draws the wheel once, so that the first opening finds the glyphs rasterised. These are the
     // plain sectors: the actions are only asked when the wheel opens.
     app.wheel.SetItems(DescribeSectors(app.sectors, Actions(), nullptr));
@@ -561,6 +565,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LocalFree(argv);
 
     if (Flag(args, L"--quit")) return QuitRunning();
+    // Before anything else: whatever goes wrong from here on, a Mixbar that runs for a check changes nothing that
+    // somebody is listening to.
+    SetReach(ReachFor(args));
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     const std::wstring* data = Arg(args, L"--data");
@@ -569,6 +576,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (GetFullPathNameW(data->c_str(), MAX_PATH, full, nullptr)) SetDataDir(full);
     }
     LogInit(DataDir() + L"\\mixbar.log");
+    if (!args.empty())
+        Log(L"started for a check; %ls", CurrentReach() == Reach::OwnOnly
+                                             ? L"the output device, the master volume and what others play stay as they are"
+                                             : L"--change-sound: it can change the output device and everything that plays");
     // --sessions-under <folder>: for checks on a computer somebody is listening to. Only the sound of
     // programs inside this folder is seen or changed.
     if (const std::wstring* folder = Arg(args, L"--sessions-under")) audio::LimitSessionsTo(*folder);

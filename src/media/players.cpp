@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "core/log.h"
+#include "core/reach.h"
 #include "core/ui_thread.h"
 #include "media/app_name.h"
 
@@ -391,6 +392,7 @@ private:
                 outcome.kind = Outcome::Kind::NotPossible;
                 return outcome;
             }
+            if (!MayCommandPlayer(t.player.ref.id)) return outcome;
             if (Await(Ask(t, command, request.position))) outcome.kind = Outcome::Kind::Done;
         } catch (...) {
             Log(L"media: %ls did not take a command (0x%08X)", player->name.c_str(),

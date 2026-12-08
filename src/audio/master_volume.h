@@ -25,7 +25,7 @@ struct VolumeEndpoint {
 // The default one. Takes milliseconds; COM must be initialised.
 VolumeEndpoint DefaultVolumeEndpoint();
 
-// UI thread only.
+// UI thread only. A Mixbar that runs for a check cannot change it (core/reach.h).
 class MasterVolume {
 public:
     // `find` is where the endpoint comes from; tests give their own.

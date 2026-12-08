@@ -2,6 +2,8 @@
 
 #include <wrl/client.h>
 
+#include "core/reach.h"
+
 namespace mixbar::audio {
 
 namespace {
@@ -44,7 +46,9 @@ HRESULT CallGuarded(IPolicyConfig* policy, PCWSTR deviceId, ERole role) {
 
 }  // namespace
 
-HRESULT SetDefaultEndpoint(const std::wstring& deviceId, ERole role) {
+HRESULT SetDefaultEndpoint(const std::wstring& deviceId, ERole role, const std::function<HRESULT(PCWSTR, ERole)>& call) {
+    if (!MayChangeOutput(L"the default output device")) return E_ACCESSDENIED;
+    if (call) return call(deviceId.c_str(), role);
     Microsoft::WRL::ComPtr<IPolicyConfig> policy;
     const HRESULT hr = CoCreateInstance(kPolicyConfigClient, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&policy));
     if (FAILED(hr)) return hr;  // this Windows has no such class, or the class no such interface

@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "core/log.h"
+#include "core/reach.h"
 #include "core/ui_thread.h"
 
 namespace mixbar::audio {
@@ -416,9 +417,7 @@ void Mixer::Apply(const std::vector<Change>& changes) {
     for (const Change& c : changes) {
         const auto it = std::find_if(held_.begin(), held_.end(), [&](const Held& h) { return h.info.instance == c.instance; });
         if (it == held_.end()) continue;
-        HRESULT hr = S_OK;
-        if (c.volume) hr = it->volume->SetMasterVolume(std::clamp(*c.volume, 0.0f, 1.0f), &kEventContext);
-        if (c.muted && SUCCEEDED(hr)) hr = it->volume->SetMute(*c.muted, &kEventContext);
+        const HRESULT hr = ChangeSession(*it->volume.Get(), c, it->info.name, !g_onlyUnder.empty());
         if (FAILED(hr))
             Log(L"could not change the sound of %ls (pid %u): 0x%08X", it->info.name.c_str(), it->info.pid,
                 static_cast<unsigned>(hr));
@@ -869,6 +868,14 @@ private:
 
 std::shared_ptr<Sessions> OpenSessions() {
     return std::make_shared<CoreAudioSessions>();
+}
+
+HRESULT ChangeSession(ISimpleAudioVolume& session, const Change& change, const std::wstring& name, bool limited) {
+    if (!MayChangeProgram(name, limited)) return E_ACCESSDENIED;
+    HRESULT hr = S_OK;
+    if (change.volume) hr = session.SetMasterVolume(std::clamp(*change.volume, 0.0f, 1.0f), &kEventContext);
+    if (change.muted && SUCCEEDED(hr)) hr = session.SetMute(*change.muted, &kEventContext);
+    return hr;
 }
 
 void LimitSessionsTo(const std::wstring& folder) {

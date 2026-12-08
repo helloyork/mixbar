@@ -10,6 +10,7 @@
 #include <mutex>
 
 #include "audio/background.h"
+#include "core/reach.h"
 #include "core/ui_thread.h"
 
 namespace mixbar::audio {
@@ -190,7 +191,7 @@ bool MasterVolume::Muted() const {
 
 bool MasterVolume::Step(int percents) {
     const int now = Percent();
-    if (now < 0) return false;
+    if (now < 0 || !MayChangeOutput(L"the master volume")) return false;
     const int next = std::clamp(now + percents, 0, 100);
     if (percents > 0 && Muted()) SetMuted(false);
     return SUCCEEDED(endpoint_.volume->SetMasterVolumeLevelScalar(next / 100.0f, &context_));
@@ -202,7 +203,8 @@ bool MasterVolume::Set(int percent) {
 }
 
 bool MasterVolume::SetMuted(bool muted) {
-    return endpoint_.volume && SUCCEEDED(endpoint_.volume->SetMute(muted, &context_));
+    return endpoint_.volume && MayChangeOutput(L"the mute of the output device") &&
+           SUCCEEDED(endpoint_.volume->SetMute(muted, &context_));
 }
 
 }  // namespace mixbar::audio

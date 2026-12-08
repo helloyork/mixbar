@@ -32,6 +32,9 @@ $Work = (Resolve-Path -LiteralPath $Work).Path
 $tones = "$Work\tones"
 $data = "$Work\data"
 
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound  # both here and on the hidden desktop: what Mixbar must leave alone
+
 if (-not $Inner) {
     foreach ($name in 'music', 'game') { Copy-Item "$Bin\tone.exe" "$tones\$name.exe" -Force }
     foreach ($old in 'result.txt', 'data\state.json', 'data\mixbar.log') { if (Test-Path "$Work\$old") { Remove-Item "$Work\$old" } }
@@ -40,6 +43,7 @@ if (-not $Inner) {
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 300 -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" $more -Inner"
     Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8
+    Show-Sound $heard
     return
 }
 
@@ -151,6 +155,7 @@ $script:wrong = 0
 $script:read = 0
 function Say([string]$line) { Add-Content -LiteralPath "$Work\result.txt" -Value $line -Encoding utf8 }
 function Check([string]$what, $ok, [string]$saw = '') {
+    Assert-Sound $heard
     if (-not $ok) { $script:wrong++ }
     Say ("{0,-5} {1}{2}" -f $(if ($ok) { 'ok' } else { 'WRONG' }), $what, $(if ($saw) { "   [$saw]" }))
 }
@@ -170,6 +175,7 @@ function LogSince {
 # ---- Mixbar
 
 function Start-Mixbar {
+    Assert-Sound $heard
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" -PassThru
     $null = $script:mixbar.Handle
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
@@ -185,7 +191,7 @@ function Stop-Mixbar {
 }
 # What the keyboard hook sends (kMsgHook in src\app\main.cpp, wheel::Event): 1 the wheel opens, 2 a sector is chosen,
 # 3 let go, 5 the overlay's hotkey, 6 Esc.
-function Hook([int]$event, [int]$param = 0) { [void][Win]::PostMessageW($script:main, 0x8000 + 10, [IntPtr]$event, [IntPtr]$param); Start-Sleep -Milliseconds 400 }
+function Hook([int]$event, [int]$param = 0) { Assert-Sound $heard; [void][Win]::PostMessageW($script:main, 0x8000 + 10, [IntPtr]$event, [IntPtr]$param); Start-Sleep -Milliseconds 400 }
 # The sector of the widgets is the first one, at the top. With a name, there is a picture of the wheel before it is let go.
 function Flick([string]$name = '') {
     Hook 1; Hook 2 0
@@ -212,7 +218,7 @@ function Text($p) { "$($p.x),$($p.y) $($p.w)x$($p.h)" }
 
 # ---- the mouse. The screen is at 96 dpi, so these are pixels and DIPs.
 
-function Click([int]$x, [int]$y) { $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
+function Click([int]$x, [int]$y) { Assert-Sound $heard; $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
 function Leave { [Win]::Move((Overlay), 1500, 60, $false); Start-Sleep -Milliseconds 400 }
 function Carry([int[]]$from, [int[]]$to) {
     $h = Overlay

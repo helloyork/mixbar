@@ -31,6 +31,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Bin) { $Bin = Join-Path $PSScriptRoot '..\build\x64\bin\Release' }
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound  # both here and on the hidden desktop: what Mixbar must leave alone
 
 if (-not $Inner) {
     New-Item -ItemType Directory -Force "$Work\tones", "$Work\data" | Out-Null
@@ -54,6 +56,7 @@ if (-not $Inner) {
     if ($changed) { "`nEverybody else, differences (programs that came or went, or were changed by somebody):"; $changed | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" } }
     else { "`nEverybody else, the devices and the master volume: $($before.Count) lines, identical.`n" }
     Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8
+    Show-Sound $heard
     return
 }
 
@@ -126,6 +129,7 @@ $script:read = 0
 $script:tone = @{}
 function Say([string]$line) { Add-Content -LiteralPath "$Work\result.txt" -Value $line -Encoding utf8 }
 function Check([string]$what, $ok, [string]$saw = '') {
+    Assert-Sound $heard
     if (-not $ok) { $script:wrong++ }
     Say ("{0,-5} {1}{2}" -f $(if ($ok) { 'ok' } else { 'WRONG' }), $what, $(if ($saw) { "   [$saw]" }))
 }
@@ -172,6 +176,7 @@ function LogSince {
     $new -join "`n"
 }
 function Start-Mixbar {
+    Assert-Sound $heard
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" -PassThru
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
         $script:hostWindow = [Win]::Find($script:mixbar.Id, 'Mixbar.Host', 0)
@@ -188,7 +193,7 @@ function Overlay { [Win]::Find($script:mixbar.Id, 'Mixbar.Ui', 1080) }
 function Seen { $h = Overlay; $h -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($h) }
 # What the keyboard hook sends (kMsgHook in src\app\main.cpp, wheel::Event): 1 the wheel opens, 2 a sector is chosen,
 # 3 let go, 5 the overlay's hotkey, 6 Esc.
-function Hook([int]$event, [IntPtr]$param = [IntPtr]::Zero) { [void][Win]::PostMessageW($script:hostWindow, 0x8000 + 10, [IntPtr]$event, $param); Start-Sleep -Milliseconds 500 }
+function Hook([int]$event, [IntPtr]$param = [IntPtr]::Zero) { Assert-Sound $heard; [void][Win]::PostMessageW($script:hostWindow, 0x8000 + 10, [IntPtr]$event, $param); Start-Sleep -Milliseconds 500 }
 function GameWindow { [IntPtr][Convert]::ToInt64($script:tone.game.window, 16) }
 # Until the changes of the last action are in the file.
 function State { Start-Sleep -Milliseconds 800; ([IO.File]::ReadAllText("$data\state.json") | ConvertFrom-Json).overlay }
@@ -201,7 +206,7 @@ function Place([string]$id) {
 
 $panelAt = '76,12 380x460 open'
 $px = 76; $py = 12
-function Click([int]$x, [int]$y) { $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
+function Click([int]$x, [int]$y) { Assert-Sound $heard; $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
 # The pointer beside everything, so that the rows may move.
 function Leave { [Win]::Move((Overlay), 1500, 900, $false); Start-Sleep -Milliseconds 600 }
 # The pointer on a row, to stay there. After a move Windows says at once that the pointer has left, because the real one

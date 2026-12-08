@@ -20,6 +20,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Bin) { $Bin = Join-Path $PSScriptRoot '..\build\x64\bin\Release' }
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound  # both here and on the hidden desktop: what Mixbar must leave alone
 $result = Join-Path $Work 'result.txt'
 
 if (-not $Inner) {
@@ -31,6 +33,7 @@ if (-not $Inner) {
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Inner"
     if (Test-Path "$Work\all") { Remove-Item "$Work\all" -Recurse }  # should it have been cut short
     Get-Content -LiteralPath $result -Encoding utf8
+    Show-Sound $heard
     return
 }
 
@@ -44,6 +47,7 @@ Add-Type -Namespace Win -Name Api -MemberDefinition @'
 $script:wrong = 0
 function Say([string]$line) { Add-Content -LiteralPath $result -Value $line -Encoding utf8 }
 function Check([string]$what, [bool]$good, [string]$detail = '') {
+    Assert-Sound $heard
     if (-not $good) { $script:wrong++ }
     Say ("{0,-5} {1}{2}" -f $(if ($good) { 'ok' } else { 'WRONG' }), $what, $(if ($detail) { ": $detail" }))
 }
@@ -56,6 +60,7 @@ function Invoke-Record([string]$what, [string[]]$arguments, [switch]$Quiet) {
 }
 
 function Start-Mixbar([string]$arguments = '') {
+    Assert-Sound $heard
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$Work\data`" $arguments" -PassThru
     [void]$script:mixbar.WaitForInputIdle(10000)
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
@@ -69,6 +74,7 @@ function Start-Mixbar([string]$arguments = '') {
 # would switch the output device or the player of whoever is using the computer.
 $settings = @{ wheel = @{ sectors = @('none', 'none', 'replay.save', 'none', 'none', 'none', 'none', 'none') }; replay = @{ seconds = 6; folder = "$Work\replays" } }
 function Invoke-Sector {
+    Assert-Sound $heard
     $message = 0x8000 + 10  # kMsgWheel in src\app\main.cpp; the events are wheel::Event
     [void][Win.Api]::PostMessageW($script:hostWindow, $message, [IntPtr]1, [IntPtr]::Zero)
     Start-Sleep -Milliseconds 60

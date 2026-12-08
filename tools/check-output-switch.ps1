@@ -173,7 +173,8 @@ try {
     Test-Step 'the master volume is followed when somebody else changes it' ($text -match " $([int][Math]::Round($other * 100))%") $text
 
     # Mixbar itself, told what its hook would tell it: open, up (where the sector is), release.
-    $mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`"" -PassThru
+    # With --data alone it would refuse to switch (src\core\reach.h).
+    $mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --change-sound" -PassThru
     $window = [IntPtr]::Zero
     for ($i = 0; $i -lt 100 -and $window -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 50; $window = [Audio]::Host($mixbar.Id) }
     Start-Sleep -Milliseconds 500

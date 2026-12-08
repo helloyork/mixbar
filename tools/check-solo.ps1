@@ -17,6 +17,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $Bin) { $Bin = Join-Path $PSScriptRoot '..\build\x64\bin\Release' }
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound  # both here and on the hidden desktop: what Mixbar must leave alone
 $tones = Join-Path $Work 'tones'
 $result = Join-Path $Work 'result.txt'
 
@@ -37,6 +39,7 @@ if (-not $Inner) {
     $changed = @(Compare-Object $before $after)
     if ($changed) { "`nDifferences (programs that came or went, or were changed by somebody):"; $changed | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" } }
     else { "`nIdentical." }
+    Show-Sound $heard
     return
 }
 
@@ -75,6 +78,7 @@ function Get-Mutes {
 
 # Waits for what is expected, and says what is there in any case.
 function Expect([string]$step, [hashtable]$want) {
+    Assert-Sound $heard
     $clock = [Diagnostics.Stopwatch]::StartNew()
     do {
         $now = Get-Mutes
@@ -91,6 +95,7 @@ function Expect([string]$step, [hashtable]$want) {
 # Not by its log: a line that Mixbar writes while somebody reads the file is lost. Messages sent before it
 # gets to its message loop wait there.
 function Start-Mixbar {
+    Assert-Sound $heard
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$Work\data`" --sessions-under `"$tones`"" -PassThru
     [void]$script:mixbar.WaitForInputIdle(10000)
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
@@ -106,6 +111,7 @@ function Start-Mixbar {
 $sectors = @{ solo = 2; mute = 3 }
 $settings = '{ "wheel": { "sectors": ["none", "none", "solo", "mute.foreground", "none", "none", "none", "none"] } }'
 function Invoke-Sector([string]$sector, $tone) {
+    Assert-Sound $heard
     $message = 0x8000 + 10  # kMsgWheel in src\app\main.cpp; the events are wheel::Event
     $window = [IntPtr][Convert]::ToInt64($tone.window, 16)
     [void][Win.Api]::PostMessageW($script:hostWindow, $message, [IntPtr]1, $window)

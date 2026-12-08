@@ -13,6 +13,8 @@ light either neighbour.
 #>
 param([string]$Exe = "$PSScriptRoot\..\build\x64\bin\Release\mixbar.exe")
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
 using System;
@@ -88,6 +90,7 @@ $saved = New-Object WheelCheck+POINT; [WheelCheck]::GetCursorPos([ref]$saved) | 
 $wheel = $null
 try {
     foreach ($mode in 'cursor', 'pinned') {
+        Assert-Sound $heard
         [WheelCheck]::SetCursorPos($cx, $cy) | Out-Null
         if ($mode -eq 'pinned') {
             $pin = New-Object WheelCheck+RECT; $pin.L = $cx; $pin.T = $cy; $pin.R = $cx + 1; $pin.B = $cy + 1
@@ -127,5 +130,7 @@ try {
     [WheelCheck]::SetCursorPos($saved.X, $saved.Y) | Out-Null
     if ($wheel) { $wheel.WaitForExit(5000) | Out-Null }
 }
+Show-Sound $heard
+if ((Get-Sound) -cne $heard) { $failures++ }
 if ($failures) { "$failures mismatches"; exit 1 }
 "all stops match"

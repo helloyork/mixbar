@@ -26,6 +26,9 @@ $result = "$Work\result.txt"
 $data = "$Work\data"
 $tones = "$Work\tones"
 
+. "$PSScriptRoot\sound-watch.ps1"
+$heard = Get-Sound  # both here and on the hidden desktop: what Mixbar must leave alone
+
 if (-not $Inner) {
     foreach ($name in 'ding', 'hum', 'one') { Copy-Item "$Bin\tone.exe" "$tones\$name.exe" -Force }
     foreach ($old in $result, $data) { if (Test-Path $old) { Remove-Item $old -Recurse } }
@@ -34,6 +37,7 @@ if (-not $Inner) {
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 400 -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" $more -Inner"
     Get-Content -LiteralPath $result -Encoding utf8
+    Show-Sound $heard
     return
 }
 
@@ -117,6 +121,7 @@ $script:wrong = 0
 $script:read = 0
 function Say([string]$line) { Add-Content -LiteralPath $result -Value $line -Encoding utf8 }
 function Check([string]$what, [bool]$good, [string]$detail = '') {
+    Assert-Sound $heard
     if (-not $good) { $script:wrong++ }
     Say ("{0,-5} {1}{2}" -f $(if ($good) { 'ok' } else { 'WRONG' }), $what, $(if ($detail) { ": $detail" }))
 }
@@ -133,6 +138,7 @@ function Get-Log {
     $new -join "`n"
 }
 function Start-Mixbar {
+    Assert-Sound $heard
     $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" -PassThru
     $null = $script:mixbar.Handle
     for ($i = 0; $i -lt 100; $i++) {
@@ -176,8 +182,8 @@ function Test-Muted([int]$id) { [bool](@(& "$Bin\sessions.exe") | Where-Object {
 
 # The rail with its seven buttons, on this screen.
 $rail = @{ who = 537; noise = 581; replay = 653 }
-function Click-Rail([string]$id) { [Win]::Click((Get-Overlay), 38, $rail[$id]); Start-Sleep -Milliseconds 300 }
-function Click-In($place, [double]$x, [double]$y) { [Win]::Click((Get-Overlay), $place.x + $x, $place.y + $y) }
+function Click-Rail([string]$id) { Assert-Sound $heard; [Win]::Click((Get-Overlay), 38, $rail[$id]); Start-Sleep -Milliseconds 300 }
+function Click-In($place, [double]$x, [double]$y) { Assert-Sound $heard; [Win]::Click((Get-Overlay), $place.x + $x, $place.y + $y) }
 # The button at the right end of the title bar.
 function Close-Panel([string]$id) { $p = Get-Place $id; Click-In $p ($p.w - 24) 24; Start-Sleep -Milliseconds 600 }
 function Wait-Until([double]$when) { $left = $when - [Win]::Now(); if ($left -gt 0) { Start-Sleep -Milliseconds $left } }
