@@ -78,11 +78,12 @@ struct Store::Writer {
     bool coming = false;              // the timer has yet to look at it; under `waiting`
     PTP_TIMER timer = nullptr;
 
-    // With `file` held. What the file holds is not from here: it is given another name, one that is free.
+    // With `file` held. What the file holds is not from here: it is kept under another name, one that is free. As a
+    // copy, so that there is a file under its own name at every moment.
     bool PutAside() {
         for (int i = 1; i <= kMostAside; ++i) {
             const std::wstring aside = path + L".bak" + (i > 1 ? std::to_wstring(i) : L"");
-            if (MoveFileExW(path.c_str(), aside.c_str(), 0)) {
+            if (CopyFileW(path.c_str(), aside.c_str(), TRUE)) {
                 Log(L"%ls holds what Mixbar has not written; kept as %ls", path.c_str(), aside.c_str());
                 return true;
             }

@@ -44,7 +44,7 @@ public:
     // before the next step is taken. Call it when a change is complete, not while it goes on.
     //
     // Only what this store has read or written itself is ever replaced. A file that was broken, or that somebody has
-    // edited since, is renamed to <name>.bak first (.bak2 and so on when there is one), so that nothing of what its
+    // edited since, is copied to <name>.bak first (.bak2 and so on when there is one), so that nothing of what its
     // owner wrote is lost.
     bool Save();
 
