@@ -197,6 +197,7 @@ public:
 private:
     struct Held {
         Session info;
+        ComPtr<IAudioSessionManager2> manager;  // the one it was listed by, if that is not its device's
         ComPtr<IAudioSessionControl2> control;
         ComPtr<ISimpleAudioVolume> volume;
         ComPtr<IAudioMeterInformation> meter;
@@ -210,7 +211,8 @@ private:
     struct Device {
         std::wstring id;
         ComPtr<IMMDevice> device;
-        ComPtr<IAudioSessionManager2> manager;
+        ComPtr<IAudioSessionManager2> manager;  // announces new sessions; see ReadSessions for listing them
+        bool listed = false;
         ComPtr<IAudioEndpointVolume> volume;  // this and the mute only while metering
         bool muted = false;
     };
@@ -346,10 +348,16 @@ void Mixer::ReadSessions() {
     before.swap(held_);
     RunningProcesses processes;
     for (Device& d : open_) {
+        // A manager that lists its sessions while we hold some of them from before loses some 0.7 KB for each of those, for
+        // good (Windows 11 26300): with 45 sessions and programs that start and stop playing every second, 100 MB an
+        // hour. So each lists them once, and the next time it is another one.
+        ComPtr<IAudioSessionManager2> manager;
+        if (!std::exchange(d.listed, true)) manager = d.manager;
+        else d.device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void**>(manager.GetAddressOf()));
         ComPtr<IAudioSessionEnumerator> sessions;
         int count = 0;
         // Reading the count is also what makes Windows start reporting new sessions.
-        if (FAILED(d.manager->GetSessionEnumerator(&sessions)) || FAILED(sessions->GetCount(&count))) {
+        if (!manager || FAILED(manager->GetSessionEnumerator(&sessions)) || FAILED(sessions->GetCount(&count))) {
             incomplete_ = true;
             continue;
         }
@@ -369,6 +377,8 @@ void Mixer::ReadSessions() {
                 before.erase(known);
             } else if (!Take(h, d, processes)) {
                 continue;
+            } else if (manager != d.manager) {
+                h.manager = manager;
             }
             h.deviceMuted = d.muted;
             // Again for the ones we know: a window may have opened since and changed whose helper it is.
