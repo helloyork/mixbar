@@ -67,11 +67,12 @@ D2D1_COLOR_F SystemAccent() {
 bool Painter::Init(ID2D1Factory1* factory, IDWriteFactory* dwrite) {
     factory_ = factory;
     glyph_ = MakeFormat(dwrite, IconFamily(dwrite), 22.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    glyphOn_ = MakeFormat(dwrite, IconFamily(dwrite), 18.0f, DWRITE_FONT_WEIGHT_NORMAL);
     label_ = MakeFormat(dwrite, L"Segoe UI", 12.5f, DWRITE_FONT_WEIGHT_NORMAL);
     detail_ = MakeFormat(dwrite, L"Segoe UI", 10.5f, DWRITE_FONT_WEIGHT_NORMAL);
     value_ = MakeFormat(dwrite, L"Segoe UI", 26.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     caption_ = MakeFormat(dwrite, L"Segoe UI", 11.5f, DWRITE_FONT_WEIGHT_NORMAL);
-    if (!glyph_ || !label_ || !detail_ || !value_ || !caption_) return false;
+    if (!glyph_ || !glyphOn_ || !label_ || !detail_ || !value_ || !caption_) return false;
     Ellipsis(dwrite, label_.Get());
     Ellipsis(dwrite, detail_.Get());
     Ellipsis(dwrite, caption_.Get());
@@ -166,19 +167,28 @@ void Painter::Paint(ID2D1RenderTarget* rt, D2D1_POINT_2F c, const PaintState& s)
         const Item& item = (*s.items)[i];
         D2D1_POINT_2F p = Polar(c, r, i * width);
         if (!item.detail.empty()) p.y -= 6.0f;
-        const bool on = i == s.selected;
-        if (item.glyph) {
-            brush->SetColor(White(on ? 1.0f : 0.86f));
-            const wchar_t g = item.glyph;
-            rt->DrawTextW(&g, 1, glyph_.Get(), D2D1::RectF(p.x - 20, p.y - 24, p.x + 20, p.y + 2), brush.Get());
+        const bool selected = i == s.selected;
+        const float middle = p.y - (item.on ? 12.5f : 11.0f);
+        if (item.on) {
+            // A switch that is on: the glyph is dark on a bright disc. The disc is a shape of its own, so it
+            // tells on from off without colour, and it stands out from the ring and from the fill of the
+            // selected sector alike.
+            brush->SetColor(White(selected ? 1.0f : 0.90f));
+            rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(p.x, middle), 15.0f, 15.0f), brush.Get());
         }
-        brush->SetColor(White(on ? 1.0f : 0.62f));
+        if (item.glyph) {
+            brush->SetColor(item.on ? D2D1::ColorF(0.075f, 0.078f, 0.094f) : White(selected ? 1.0f : 0.86f));
+            const wchar_t g = item.glyph;
+            rt->DrawTextW(&g, 1, (item.on ? glyphOn_ : glyph_).Get(),
+                          D2D1::RectF(p.x - 20, middle - 13, p.x + 20, middle + 13), brush.Get());
+        }
+        brush->SetColor(White(selected ? 1.0f : item.on ? 0.90f : 0.62f));
         rt->DrawTextW(item.label.c_str(), static_cast<UINT32>(item.label.size()), label_.Get(),
                       D2D1::RectF(p.x - 42, p.y + 4, p.x + 42, p.y + 22), brush.Get());
         if (!item.detail.empty()) {
             // Narrower than the label: at the top of the wheel this line is the one nearest the centre,
             // where the sector is at its narrowest.
-            brush->SetColor(White(on ? 0.86f : 0.50f));
+            brush->SetColor(White(selected ? 0.86f : 0.50f));
             rt->DrawTextW(item.detail.c_str(), static_cast<UINT32>(item.detail.size()), detail_.Get(),
                           D2D1::RectF(p.x - 34, p.y + 20, p.x + 34, p.y + 35), brush.Get());
         }

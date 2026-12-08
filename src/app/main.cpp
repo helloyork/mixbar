@@ -202,14 +202,19 @@ float AimArg(const std::vector<std::wstring>& args) {
     return aim ? static_cast<float>(_wtof(aim->c_str())) : -1.0f;
 }
 
-// --render-wheel <png> [--dpi N] [--select N] [--aim DEG]: paints the default wheel into a PNG and exits.
+// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N]: paints the default wheel into a PNG and
+// exits. --on paints these sectors as switches that are on.
 int RenderWheel(HINSTANCE instance, const std::vector<std::wstring>& args) {
     wheel::Wheel w;
     if (!w.Create(instance)) {
         Log(L"render: could not create the wheel");
         return 2;
     }
-    w.SetItems(DescribeSectors(SectorIds(Store()), Actions(), nullptr));
+    std::vector<wheel::Item> items = DescribeSectors(SectorIds(Store()), Actions(), nullptr);
+    if (const std::wstring* on = Arg(args, L"--on"))
+        for (const wchar_t digit : *on)
+            if (digit >= L'0' && digit < L'0' + static_cast<int>(items.size())) items[digit - L'0'].on = true;
+    w.SetItems(std::move(items));
     audio::MasterVolume volume;
     volume.Acquire();
     w.SetCenter(CenterFor(volume));
