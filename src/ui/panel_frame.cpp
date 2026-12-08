@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "ui/grip.h"
 #include "ui/scene.h"
 
 namespace mixbar::ui {
@@ -9,12 +10,6 @@ namespace mixbar::ui {
 namespace {
 
 constexpr wchar_t kChevronUp = 0xE70E, kChevronDown = 0xE70D, kClose = 0xE8BB;
-
-// Where an edge can be grabbed: so far outside the panel, and so far inside. Little inside, because there are
-// lists and buttons; as much outside as leaves two panels side by side half of the gap each.
-constexpr float kOutside = 6, kInside = 3;
-// And this near to the end of an edge it is the corner.
-constexpr float kCorner = 18;
 
 // The content ends above the panel's hairline. A list that goes on below would be painted over it.
 constexpr float kBelowContent = 1;
@@ -134,14 +129,7 @@ void PanelFrame::OnFrame(double now) {
 // ---- moving by hand
 
 unsigned PanelFrame::SidesAt(Point p) const {
-    const Rect all = LocalBounds();
-    if (!all.Outset(kOutside).Contains(p) || all.Inset(kInside).Contains(p)) return 0;
-    const bool left = p.x < kInside, right = p.x >= all.w - kInside, top = p.y < kInside, bottom = p.y >= all.h - kInside;
-    unsigned sides = (left ? kLeft : 0u) | (right ? kRight : 0u) | (top ? kTop : 0u) | (bottom ? kBottom : 0u);
-    if (collapsed_) return sides & (kLeft | kRight);
-    if (!top && !bottom) sides |= p.y < kCorner ? kTop : p.y >= all.h - kCorner ? kBottom : 0u;
-    if (!left && !right) sides |= p.x < kCorner ? kLeft : p.x >= all.w - kCorner ? kRight : 0u;
-    return sides;
+    return collapsed_ ? ui::SidesAt(GetSize(), p, false) & (kLeft | kRight) : ui::SidesAt(GetSize(), p);
 }
 
 View* PanelFrame::HitTest(Point p) {
@@ -149,22 +137,12 @@ View* PanelFrame::HitTest(Point p) {
 }
 
 Cursor PanelFrame::CursorAt(Point p) const {
-    switch (held_ ? sides_ : SidesAt(p)) {
-    case kLeft:
-    case kRight: return Cursor::SizeWE;
-    case kTop:
-    case kBottom: return Cursor::SizeNS;
-    case kLeft | kTop:
-    case kRight | kBottom: return Cursor::SizeNWSE;
-    case kRight | kTop:
-    case kLeft | kBottom: return Cursor::SizeNESW;
-    default: return Cursor::Arrow;
-    }
+    return CursorFor(held_ ? sides_ : SidesAt(p), Cursor::Arrow);
 }
 
 void PanelFrame::OnAttached() {
     GetLayer()->SetOutset(GetShadow().Extent());
-    GetLayer()->SetReach(kOutside);
+    GetLayer()->SetReach(kGripOutside);
 }
 
 void PanelFrame::OnPress(const PointerEvent& e) {
