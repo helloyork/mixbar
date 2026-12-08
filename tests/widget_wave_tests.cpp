@@ -9,9 +9,11 @@
 
 #include "audio/ring.h"
 #include "check.h"
+#include "ui_stage.h"
 #include "widgets/wave.h"
 #include "widgets/wave_picture.h"
 #include "widgets/wave_settings.h"
+#include "widgets/wave_view.h"
 
 using namespace mixbar;
 using namespace mixbar::widgets;
@@ -348,4 +350,93 @@ TEST(WavePictureStandsOnOneStraightEdge) {
     ui::Pixels out = Canvas(300, 60);
     picture.Paint(wave, {.style = WaveStyle::Filled, .lineWidth = 2, .mirrored = false, .seam = 0}, 1, out);
     for (int x = 100; x < 290; ++x) CHECK(AlphaAt(out, x, 59) > 90);
+}
+
+TEST(PaceKeepsEveryFrameOfASlowMonitorAndSixtyOfAFastOne) {
+    for (const double hz : {50.0, 59.94, 60.0, 75.0, 120.0, 144.0, 165.0, 240.0}) {
+        Pace pace(60);
+        int drawn = 0;
+        double last = 0, longest = 0;
+        for (int i = 0; i < static_cast<int>(hz * 10); ++i) {
+            // Every frame wavers, and some are held up by a third of a frame.
+            const double now = 1000 + i / hz + (i * 7919 % 11) * 0.0001 + (i % 97 == 50 ? 0.33 / hz : 0);
+            if (!pace.Due(now)) continue;
+            if (drawn) longest = std::max(longest, now - last);
+            last = now;
+            ++drawn;
+        }
+        CHECK(std::abs(drawn - std::min(hz, 60.0) * 10) <= 2);
+        CHECK(longest < 1 / std::min(hz, 60.0) + 1.5 / hz);
+    }
+}
+
+namespace {
+
+// A waveform in a window that is not there, with a player to listen to.
+struct Screen {
+    ui::Stage stage;
+    Player player;
+    std::shared_ptr<WaveSound> sound;
+    WaveView* view;
+    int told = 0;
+
+    explicit Screen(std::function<Frame(int64_t)> what) : player{.sound = std::move(what)} {
+        const double from = stage.time;
+        // The player plays into the ring up to the moment somebody asks for the time.
+        sound = std::make_shared<WaveSound>([this, from] {
+            const Ticks now = kStart + std::llround((stage.time - from) * kSecond);
+            player.Until(now);
+            return now;
+        });
+        sound->ring = std::shared_ptr<const Ring>(std::shared_ptr<void>(), &player.ring);
+        view = &stage.Add({0, 0, 300, 60}).SetRoot<WaveView>(sound);
+        view->onQuietChanged = [this] { ++told; };
+        stage.Drawn();
+    }
+};
+
+}  // namespace
+
+TEST(WaveViewDrawsOnlyWhileSomethingMoves) {
+    // A second of sound, a long silence, and sound again.
+    Screen s([](int64_t i) { return i < kRate || i >= 20 * kRate ? Sine(i, 0.3f) : Frame{}; });
+    CHECK(s.stage.Run(1) > 50);
+    CHECK(!s.view->Quiet() && s.told == 0);
+    s.stage.Run(2.5);
+    CHECK(s.view->Quiet() && s.told == 1);
+    s.stage.Run(4.5);  // 300 DIPs are 5 seconds: at 8 the last of the sound has left the picture
+    CHECK(!s.stage.scene.WantsFrame());
+    CHECK(s.stage.Run(10) == 0);
+    CHECK(s.stage.scene.NextTimer() >= 0);
+    s.stage.Run(2.3);
+    CHECK(!s.view->Quiet() && s.told == 2);
+    CHECK(s.stage.Run(1) > 50);
+}
+
+TEST(WaveViewStopsOnceItIsGone) {
+    Screen s([](int64_t i) { return i < kRate ? Sine(i, 0.3f) : Frame{}; });
+    s.view->SetGone(WaveView::kQuiet + 0.5);
+    s.stage.Run(3.3);
+    CHECK(s.view->Quiet() && s.stage.scene.WantsFrame());  // it moves while it fades
+    s.stage.Run(0.4);
+    CHECK(s.stage.Run(5) == 0);
+}
+
+TEST(WaveViewWithNothingToListenToDoesNothing) {
+    Screen s([](int64_t i) { return Sine(i, 0.3f); });
+    s.stage.Run(1);
+    s.sound->ring.reset();
+    s.sound->wave.Restart();
+    s.view->SoundChanged();
+    s.stage.Run(0.2);
+    CHECK(s.view->Quiet() && s.stage.Still());
+}
+
+TEST(WaveViewCanBeRemovedWhenItSaysItIsQuiet) {
+    Screen s([](int64_t i) { return i < kRate ? Sine(i, 0.3f) : Frame{}; });
+    s.view->onQuietChanged = [&s] { s.stage.scene.RemoveLayer(*s.stage.scene.Layers().front()); };
+    s.stage.Run(5);
+    CHECK(s.stage.scene.Layers().empty() && s.stage.Still());
+    // And the next view of the same sound has all of it.
+    CHECK(s.sound->wave.At(50) > 0.4f);
 }

@@ -6,22 +6,32 @@
 //        what the program with this process id plays during the next seconds (tone.exe, say)
 //   widgets cost [--width 360] [--height 96] [--dpi 144]
 //        how long one picture of the waveform takes to work out, in every style
+//   widgets live <file> --pid N [--count 1] [--drive]
+//        shows so many waveforms of one program in windows as widgets have them, and writes to the file what they cost
+//        while it plays, in silence and after they have gone, and whether they take the mouse or the focus. The
+//        program has to play for 12 seconds from now and then stop. While the monitors are off, DWM makes only about
+//        four frames a second, and so do the waveforms: --drive asks for 60 all the same. Refused on the desktop people look at: use
+//        tools\run-hidden.ps1
 
 #include <windows.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <numbers>
 #include <string>
 #include <vector>
 
 #include "audio/capture.h"
+#include "core/measure.h"
 #include "core/ui_thread.h"
 #include "ui/offscreen.h"
+#include "ui/window.h"
 #include "widgets/wave.h"
 #include "widgets/wave_picture.h"
+#include "widgets/wave_view.h"
 
 using namespace mixbar;
 using namespace mixbar::widgets;
@@ -71,17 +81,38 @@ Sound MadeUp() {
     return {ring, kStart + static_cast<Ticks>(kSeconds * kSecond)};
 }
 
-Sound Recorded(DWORD pid) {
+audio::CaptureSource Program(DWORD pid) {
     audio::CaptureSource source;
     source.kind = audio::CaptureSource::Kind::Program;
     source.pid = pid;
-    const audio::Capture capture(source, kSeconds + 1);
-    const Ticks end = audio::Now() + static_cast<Ticks>((kSeconds + 0.5) * kSecond);
-    while (audio::Now() < end) {
+    return source;
+}
+
+// Runs the message loop until then, and `frame` 60 times a second if there is one.
+void PumpUntil(Ticks end, const std::function<void()>& frame = {}) {
+    const HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    for (Ticks next = audio::Now();;) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+        const Ticks now = audio::Now();
+        if (now >= end) break;
+        if (frame && now >= next) {
+            frame();
+            next += kSecond / 60;
+            continue;
+        }
+        LARGE_INTEGER wait;
+        wait.QuadPart = -((frame ? std::min(next, end) : end) - now);
+        SetWaitableTimer(timer, &wait, 0, nullptr, nullptr, FALSE);
+        MsgWaitForMultipleObjects(1, &timer, FALSE, INFINITE, QS_ALLINPUT);
     }
+    CloseHandle(timer);
+}
+
+Sound Recorded(DWORD pid) {
+    const audio::Capture capture(Program(pid), kSeconds + 1);
+    const Ticks end = audio::Now() + static_cast<Ticks>((kSeconds + 0.5) * kSecond);
+    PumpUntil(end);
     std::printf("state %d, %lld frames\n", static_cast<int>(capture.State().kind), static_cast<long long>(capture.Sound()->End()));
     return {capture.Sound(), end - kSecond / 2};
 }
@@ -124,17 +155,24 @@ bool Sheet(const Sound& sound, int dpi, const std::wstring& path) {
     ui::Offscreen sheet({2 * column, height}, scale);
     if (!sheet.Ok()) return false;
     ui::Canvas& canvas = sheet.GetCanvas();
-    Wave wave(kSeconds);
-    wave.Follow(*sound.ring, sound.end);
+    // Through the view, as on the screen.
+    const auto followed = std::make_shared<WaveSound>([&sound] { return sound.end; });
+    followed->ring = sound.ring;
+    followed->wave.Follow(*sound.ring, sound.end);
+    ui::Scene scene;
+    scene.Resize({2 * column, height}, scale);
     for (int light = 0; light < 2; ++light) {
         Ground(canvas, {light * column, 0, column, height}, light != 0);
         for (size_t i = 0; i < examples.size(); ++i) {
             const ui::Rect at{light * column + kAround, i * row + kAround, kWidth, kHeight};
             if (examples[i].background) canvas.Fill(at, 12, ui::Rgb(0x1B1E24, 0.8f));
             const ui::Rect inside = examples[i].background ? ui::Rect{at.x + 12, at.y + 8, at.w - 24, at.h - 16} : at;
-            canvas.Image(Paint(wave, examples[i].look, scale, inside.w, inside.h), inside);
+            ui::Layer& layer = scene.AddLayer();
+            layer.SetBounds(inside);
+            layer.SetRoot<WaveView>(followed).SetLook(examples[i].look);
         }
     }
+    sheet.Draw(scene, {0, 0});
     return sheet.Save(path);
 }
 
@@ -197,6 +235,95 @@ int Cost() {
     return 0;
 }
 
+// A waveform that counts how often it is painted.
+class CountingView : public WaveView {
+public:
+    CountingView(std::shared_ptr<WaveSound> sound, int* painted) : WaveView(std::move(sound)), painted_(painted) {}
+
+protected:
+    void Paint(ui::Canvas& canvas) override {
+        ++*painted_;
+        WaveView::Paint(canvas);
+    }
+
+private:
+    int* painted_;
+};
+
+int Live(const std::wstring& file) {
+    wchar_t desktop[64] = L"";
+    GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, desktop, sizeof(desktop), nullptr);
+    if (_wcsicmp(desktop, L"Default") == 0) {
+        std::printf("no windows on this desktop; start it through tools\\run-hidden.ps1\n");
+        return 2;
+    }
+    FILE* out = nullptr;
+    if (_wfopen_s(&out, file.c_str(), L"w") || !out) return 1;
+
+    struct One {
+        std::unique_ptr<audio::Capture> capture;
+        std::unique_ptr<ui::Window> window;
+        HWND handle = nullptr;
+    };
+    constexpr float kScale = 1.5f;
+    const int count = std::max(1, static_cast<int>(Number(L"--count", 1)));
+    const DWORD pid = static_cast<DWORD>(Number(L"--pid", 0));
+    const HWND front = GetForegroundWindow();
+    const Ticks start = audio::Now();
+    int painted = 0;
+    std::vector<One> all;
+    std::function<void()> drive;
+    if (std::find(g_args.begin(), g_args.end(), L"--drive") != g_args.end())
+        drive = [&all] {
+            for (const One& one : all)
+                if (one.window->GetScene().WantsFrame()) one.window->GetScene().Frame();
+        };
+    const auto during = [&](const char* what, double from, double seconds) {
+        PumpUntil(start + static_cast<Ticks>(from * kSecond), drive);
+        const double cpu = measure::CpuMilliseconds(), time = measure::Milliseconds();
+        const int before = painted;
+        PumpUntil(audio::Now() + static_cast<Ticks>(seconds * kSecond), drive);
+        const double took = measure::Milliseconds() - time, used = measure::CpuMilliseconds() - cpu;
+        const measure::Held held = measure::Now();  // which takes 100 ms itself
+        std::fprintf(out, "%-8s %.1f s: %.2f %% of one core, %.1f pictures a second each, %.1f MB, %lu threads\n", what, took / 1000,
+                     used / took * 100, (painted - before) / took * 1000 / count, held.privateMb, held.threads);
+    };
+    during("before", 0, 0.5);
+
+    all.resize(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        One& one = all[i];
+        one.capture = std::make_unique<audio::Capture>(Program(pid), 2);
+        one.window = std::make_unique<ui::Window>();
+        if (!one.window->Create({.mouseThrough = true})) return 1;
+        const int top = 40 + i * 180;
+        one.window->SetBounds({100, top, 100 + std::lround(kWidth * kScale), top + std::lround(kHeight * kScale)}, kScale);
+        const auto sound = std::make_shared<WaveSound>(audio::Now);
+        sound->ring = one.capture->Sound();
+        ui::Layer& layer = one.window->GetScene().AddLayer();
+        layer.SetBounds({0, 0, kWidth, kHeight});
+        layer.SetRoot<CountingView>(sound, &painted).SetLook({.style = static_cast<WaveStyle>(i % 3)});
+        one.window->Show();
+        one.handle = one.window->Handle();
+    }
+    during("sound", 3, 7);
+    for (const One& one : all) {
+        RECT r;
+        GetWindowRect(one.handle, &r);
+        const bool hit = WindowFromPoint({(r.left + r.right) / 2, (r.top + r.bottom) / 2}) == one.handle;
+        std::fprintf(out, "window at %ld,%ld %ldx%ld: shown %d, topmost %d, takes the mouse %d, has the focus %d\n", r.left, r.top,
+                     r.right - r.left, r.bottom - r.top, IsWindowVisible(one.handle) != 0,
+                     (GetWindowLongW(one.handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0, hit,
+                     GetForegroundWindow() == one.handle || GetFocus() == one.handle);
+    }
+    std::fprintf(out, "the window in front is the same as before: %d\n", GetForegroundWindow() == front);
+    during("silence", 22, 6);
+    all.clear();
+    during("gone", 30, 6);
+    std::fclose(out);
+    return 0;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -206,6 +333,7 @@ int wmain(int argc, wchar_t** argv) {
     int result = 2;
     if (g_args.size() >= 2 && g_args[0] == L"wave") result = Draw(g_args[1]);
     else if (!g_args.empty() && g_args[0] == L"cost") result = Cost();
+    else if (g_args.size() >= 2 && g_args[0] == L"live") result = Live(g_args[1]);
     else std::printf("see the top of tools/widgets/widgets.cpp\n");
     audio::WaitForCapturesToEnd(3000);
     ui_thread::Shutdown();

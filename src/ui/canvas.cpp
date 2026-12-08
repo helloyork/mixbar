@@ -167,10 +167,14 @@ void Canvas::Glyph(wchar_t glyph, const Rect& box, float size, Color c) {
 }
 
 void Canvas::Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity) {
-    ID2D1Bitmap1* bitmap = device_.Bitmap(dc_, pixels);
+    Image(device_.Bitmap(dc_, pixels), r, opacity);
+}
+
+void Canvas::Image(ID2D1Bitmap1* bitmap, const Rect& r, float opacity) {
     if (!bitmap || opacity <= 0) return;
     const Rect to = Snap(r);
-    const bool exact = std::lround(to.w * scale_) == pixels->width && std::lround(to.h * scale_) == pixels->height;
+    const D2D1_SIZE_U size = bitmap->GetPixelSize();
+    const bool exact = std::lround(to.w * scale_) == static_cast<long>(size.width) && std::lround(to.h * scale_) == static_cast<long>(size.height);
     dc_->DrawBitmap(bitmap, ToD2D(to), opacity * opacity_.back(),
                     exact ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
 }
