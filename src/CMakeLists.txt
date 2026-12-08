@@ -5,6 +5,7 @@ add_subdirectory(media)
 add_subdirectory(ui)
 add_subdirectory(overlay)
 add_subdirectory(features)
+add_subdirectory(widgets)
 
 add_executable(mixbar WIN32
     app/main.cpp

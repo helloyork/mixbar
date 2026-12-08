@@ -1,0 +1,5 @@
+# What floats on top of everything and only shows something. widget.h is what a type of widget has to know.
+add_library(mixbar_widgets STATIC
+    # Which there are and where; no window needed.
+    places.cpp kept.cpp)
+target_link_libraries(mixbar_widgets PUBLIC mixbar_core mixbar_audio mixbar_ui mixbar_overlay)
