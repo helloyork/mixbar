@@ -4,7 +4,9 @@ add_library(mixbar_ui STATIC
     theme.cpp text.cpp pixels.cpp view.cpp scene.cpp layout.cpp scroll.cpp controls.cpp picture.cpp
     # Drawing and composition.
     device.cpp canvas.cpp window.cpp
-    notice_card.cpp)
+    notice_card.cpp
+    # For checking: PNGs.
+    offscreen.cpp gallery.cpp)
 target_link_libraries(mixbar_ui
     PUBLIC mixbar_core
     PRIVATE d3d11 dxgi d2d1 dwrite dcomp dwmapi shcore windowscodecs advapi32 user32 gdi32 shell32 ole32)

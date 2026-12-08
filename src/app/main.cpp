@@ -24,6 +24,7 @@
 #include "core/ui_thread.h"
 #include "features/features.h"
 #include "mixbar/version.h"
+#include "ui/gallery.h"
 #include "ui/notice_card.h"
 #include "wheel/chord.h"
 #include "wheel/hook.h"
@@ -344,6 +345,12 @@ void TimeWheel(App& app, int n) {
     }
 }
 
+// --render-ui <folder> [--dpi N]: paints the controls, a sample panel and the notice card into PNGs.
+int RenderUi(const std::vector<std::wstring>& args) {
+    const std::wstring* dpi = Arg(args, L"--dpi");
+    return ui::RenderGallery(*Arg(args, L"--render-ui"), dpi ? _wtoi(dpi->c_str()) : 96) ? 0 : 3;
+}
+
 int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpenings) {
     // A run with a data directory of its own (--data) is apart from the user's Mixbar.
     HANDLE singleton = separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
@@ -448,6 +455,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int rc;
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
+    else if (Arg(args, L"--render-ui")) rc = RenderUi(args);
     else {
         const std::wstring* openings = Arg(args, L"--time-wheel");
         rc = Run(instance, renderer, data != nullptr, openings ? _wtoi(openings->c_str()) : 0);
