@@ -50,6 +50,22 @@ Ring::Ring(double seconds, Ticks begin)
       blocks_(std::make_unique_for_overwrite<uint64_t[]>(static_cast<size_t>(capacity_ / kBlock * 2))),
       origin_(begin) {}
 
+Ring::Ring(double seconds, const Ring& before) : Ring(seconds, 0) {
+    // Not quite all the other one has: its oldest is about to be overwritten.
+    const int64_t safe = before.capacity_ - std::llround(kHeadroom / 2 * kRate);
+    const int64_t from = std::max<int64_t>(before.End() - std::min<int64_t>(std::llround(seconds * kRate), safe), 0);
+    int64_t at = from;
+    Frame part[4096];
+    // The other one is being written to meanwhile. What comes while this is copying is copied too.
+    while (const int64_t left = before.End() - at) {
+        const size_t n = static_cast<size_t>(std::min<int64_t>(left, std::size(part)));
+        before.Read(at, part, n);
+        Write(part, static_cast<int64_t>(n));
+        at += static_cast<int64_t>(n);
+    }
+    origin_ = before.origin_.load(std::memory_order_relaxed) + Duration(from);
+}
+
 void Ring::Append(Ticks at, const Frame* frames, size_t count, bool broken) {
     const int64_t n = static_cast<int64_t>(count);
     int64_t end = end_.load(std::memory_order_relaxed);

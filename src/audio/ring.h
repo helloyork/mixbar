@@ -44,6 +44,9 @@ public:
     // Holds at least this many seconds. `begin` is the time of position 0: from then on there is sound in
     // here, and be it silence.
     Ring(double seconds, Ticks begin);
+    // Goes on from where another one is: begins with the last `seconds` it has, frame by frame, and the next
+    // piece follows on that. For keeping more or less of a sound from now on without losing what is held.
+    Ring(double seconds, const Ring& before);
 
     // ---- The one thread that writes.
 

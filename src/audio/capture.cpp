@@ -569,9 +569,9 @@ void Capture::Engine::Run() {
 
 // ---------------------------------------------------------------- on the UI thread
 
-Capture::Capture(const CaptureSource& source, double seconds, std::function<void()> changed)
+Capture::Capture(const CaptureSource& source, double seconds, std::function<void()> changed, const Capture* before)
     : engine_(Engine::For(source)), changed_(std::move(changed)) {
-    auto ring = std::make_shared<Ring>(seconds, Now());
+    auto ring = before ? std::make_shared<Ring>(seconds, *before->ring_) : std::make_shared<Ring>(seconds, Now());
     ring_ = ring;
     engine_->Add(this, std::move(ring));
 }

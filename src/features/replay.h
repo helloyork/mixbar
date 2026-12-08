@@ -30,33 +30,40 @@ struct SavedReplay {
         Failed,      // see `error`
     } outcome = Outcome::NotRunning;
     std::wstring path;
+    std::wstring folder;  // where it was to go, also when that failed; empty if there is no such place
     double seconds = 0;   // how much there is in the file
     bool silent = false;  // and all of it is silence
     DWORD error = ERROR_SUCCESS;
 };
 
-// UI thread only; saving itself happens in the background.
+// UI thread only; saving itself happens in the background. Virtual so that the panel can be tested without
+// recording anything.
 class Replay {
 public:
     explicit Replay(Store& settings);
-    ~Replay();  // waits for files that are being written, so that none is cut short when Mixbar exits
+    virtual ~Replay();  // waits for files that are being written, so that none is cut short when Mixbar exits
     Replay(const Replay&) = delete;
     Replay& operator=(const Replay&) = delete;
 
     // Reads the settings and begins to record: everything, or one program, whose name goes into the names of
-    // the files. Starting again, while it runs, with the same source and length changes nothing; otherwise
-    // what was held is lost.
-    void Start(const audio::CaptureSource& source = {}, const std::wstring& program = {});
-    void Stop();
-    bool Running() const { return capture_ != nullptr; }
+    // the files. Starting again, while it runs, changes what is different. With another length, what is held
+    // stays, as much of it as fits. With another source it is lost, unless `sameProgram` says that this is the
+    // program it was before, started anew.
+    virtual void Start(const audio::CaptureSource& source = {}, const std::wstring& program = {}, bool sameProgram = false);
+    // It is turned on, but the program to be recorded is not running: nothing is recorded, and nothing held, until
+    // whoever waits for the program calls Start.
+    virtual void Wait(const std::wstring& program);
+    virtual void Stop();
+    bool Running() const { return Now().running; }
 
     // Saves what was heard up to now. `done` is called on the UI thread; it is not called any more once the
     // Replay is gone. Recording goes on meanwhile, and so may other savings.
-    void Save(std::function<void(const SavedReplay&)> done = {});
+    virtual void Save(std::function<void(const SavedReplay&)> done = {});
 
     // For the panel.
     struct State {
         bool running = false;
+        bool waiting = false;                         // for `program`; see Wait
         std::chrono::system_clock::time_point since;  // when it was started
         double seconds = 0;                           // how much it keeps
         double held = 0;                              // how much of that it has by now
@@ -66,11 +73,11 @@ public:
         int saving = 0;
         std::optional<SavedReplay> last;  // the latest to have ended; also after Stop
     };
-    State Now() const;
+    virtual State Now() const;
     // Calls `changed` whenever something other than `held` is different.
-    [[nodiscard]] std::unique_ptr<audio::Subscription> Subscribe(std::function<void()> changed);
+    [[nodiscard]] virtual std::unique_ptr<audio::Subscription> Subscribe(std::function<void()> changed);
     // The sound, for drawing it; null while it does not run.
-    std::shared_ptr<const audio::Ring> Sound() const { return capture_ ? capture_->Sound() : nullptr; }
+    virtual std::shared_ptr<const audio::Ring> Sound() const { return capture_ ? capture_->Sound() : nullptr; }
 
 private:
     struct Writing;
