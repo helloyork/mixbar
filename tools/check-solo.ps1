@@ -101,8 +101,10 @@ function Start-Mixbar {
     throw 'Mixbar did not start'
 }
 
-# Opens the wheel over a window, steers to a sector of the default wheel and lets go.
+# Opens the wheel over a window, steers to a sector and lets go. The wheel has nothing else on it: the other
+# sectors would switch the output device or the player of whoever is using the computer.
 $sectors = @{ solo = 2; mute = 3 }
+$settings = '{ "wheel": { "sectors": ["none", "none", "solo", "mute.foreground", "none", "none", "none", "none"] } }'
 function Invoke-Sector([string]$sector, $tone) {
     $message = 0x8000 + 10  # kMsgWheel in src\app\main.cpp; the events are wheel::Event
     $window = [IntPtr][Convert]::ToInt64($tone.window, 16)
@@ -129,6 +131,8 @@ function Expect-Owed([string]$want) {
 }
 
 try {
+    New-Item -ItemType Directory -Force "$Work\data" | Out-Null
+    Set-Content -LiteralPath "$Work\data\settings.json" -Value $settings -Encoding ascii
     $game = Start-Tone game game '--window --hz 300'
     $music1 = Start-Tone music1 music '--streams 2 --db -66 --hz 400'
     $music2 = Start-Tone music2 music '--hz 450'
