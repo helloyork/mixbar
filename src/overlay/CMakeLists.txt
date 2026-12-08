@@ -2,6 +2,6 @@
 # of this directory.
 add_library(mixbar_overlay STATIC
     # What goes where; no window needed.
-    geometry.cpp layouts.cpp
+    geometry.cpp layouts.cpp rail.cpp desk.cpp
     samples.cpp)
 target_link_libraries(mixbar_overlay PUBLIC mixbar_core mixbar_ui wheel PRIVATE user32)
