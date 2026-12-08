@@ -16,6 +16,9 @@ constexpr float kOutside = 6, kInside = 3;
 // And this near to the end of an edge it is the corner.
 constexpr float kCorner = 18;
 
+// The content ends above the panel's hairline. A list that goes on below would be painted over it.
+constexpr float kBelowContent = 1;
+
 Rect Between(const Rect& a, const Rect& b, float t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t};
 }
@@ -51,7 +54,8 @@ private:
     bool retired_ = false;
 };
 
-PanelFrame::PanelFrame(std::wstring title, wchar_t glyph) {
+// Nothing shines through: panels lie on each other, and what is written on the one below would show as dirt.
+PanelFrame::PanelFrame(std::wstring title, wchar_t glyph) : Card(theme::kBody.Alpha(1), theme::kRadiusPanel, theme::kPanelShadow) {
     auto& bar = Add<Row>(10.0f);
     bar.SetPadding({16, 0, 8, 0});
     bar.SetHeight(kTitleHeight);
@@ -63,6 +67,7 @@ PanelFrame::PanelFrame(std::wstring title, wchar_t glyph) {
     divider_ = &Add<Divider>();
     body_ = &Add<Body>();
     body_->SetGrow(1);
+    body_->SetMargin({0, 0, 0, kBelowContent});
 }
 
 void PanelFrame::SetContent(std::unique_ptr<View> content) {
@@ -103,7 +108,7 @@ void PanelFrame::GlideTo(const Rect& bounds, float seconds) {
     way_.Set(0);
     way_.To(1, now, seconds);
     gliding_ = true;
-    body_->Hold(std::max(from_.h, to_.h) - kTitleHeight - divider_->Measure({to.w, to.h}).h);
+    body_->Hold(std::max(from_.h, to_.h) - kTitleHeight - divider_->Measure({to.w, to.h}).h - kBelowContent);
     RequestFrame();
 }
 

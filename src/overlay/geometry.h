@@ -28,9 +28,13 @@ Rect Fit(Rect r, const Rect& room);
 // far to the left. When there is none, where it covers the least, and never right on top of another.
 Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room);
 
-// The same place in another room. What was near an edge is as near to it again, so a panel in the right bottom
-// corner is in that corner on every screen.
+// The same place in another room. It is as far from the nearer edge as it was, so a panel in the right bottom
+// corner is in that corner on every screen. Where the new room is too small for that, what was in the middle
+// is in the middle again.
 Rect Transfer(const Rect& r, const Rect& from, const Rect& to);
+
+// How much of it these cover, from 0 to 1 or more: where two of them lie on it, both count.
+float Covered(const Rect& r, const std::vector<Rect>& by);
 
 // A line that shows what a panel is lined up with.
 struct Guide {

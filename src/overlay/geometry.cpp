@@ -66,13 +66,8 @@ Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room) {
     std::sort(xs.begin(), xs.end());
     std::sort(ys.begin(), ys.end());
 
-    const auto covered = [&](const Rect& r) {
-        float area = 0;
-        for (const Rect& o : others) area += Intersect(r, o).Area();
-        return area;
-    };
     Rect best = first;
-    float least = covered(first);
+    float least = Covered(first, others);
     for (const float y : ys) {
         for (const float x : xs) {
             const Rect r{x, y, first.w, first.h};
@@ -81,7 +76,7 @@ Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room) {
             const bool free = std::all_of(others.begin(), others.end(),
                                           [&](const Rect& o) { return Intersect(r.Outset(kGap - kHair), o).Empty(); });
             if (free) return r;
-            if (const float area = covered(r); area < least - kHair) best = r, least = area;
+            if (const float share = Covered(r, others); share < least - 0.001f) best = r, least = share;
         }
     }
     // Every title bar can be reached: step aside until no other begins here.
@@ -100,12 +95,20 @@ Rect FindPlace(Size size, const std::vector<Rect>& others, const Rect& room) {
 
 Rect Transfer(const Rect& r, const Rect& from, const Rect& to) {
     const auto along = [](float lo, float size, float fromLo, float fromHi, float toLo, float toHi) {
-        const float before = lo - fromLo, after = fromHi - (lo + size);
-        return before <= after ? toLo + before : toHi - after - size;
+        const float before = lo - fromLo, after = fromHi - (lo + size), free = toHi - toLo - size;
+        const float at = before <= after ? before : free - after;
+        if (at >= 0 && at <= free) return toLo + at;
+        return toLo + free * (before + after > 0 ? before / (before + after) : 0);
     };
     return Fit({along(r.x, r.w, from.x, from.Right(), to.x, to.Right()),
                 along(r.y, r.h, from.y, from.Bottom(), to.y, to.Bottom()), r.w, r.h},
                to);
+}
+
+float Covered(const Rect& r, const std::vector<Rect>& by) {
+    float area = 0;
+    for (const Rect& o : by) area += Intersect(r, o).Area();
+    return r.Empty() ? 0 : area / r.Area();
 }
 
 // ---- Drag

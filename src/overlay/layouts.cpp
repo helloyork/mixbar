@@ -57,12 +57,24 @@ std::vector<Placed> LoadPlaces(const json::Value& overlay, const Screen& screen)
     for (const json::Value& entry : overlay[L"screens"].Items()) {
         const Screen from = ScreenOf(entry);
         if (!Sensible(from)) continue;
+        const Rect room = RoomOn(from.InDips()), next = RoomOn(screen.InDips());
+        const auto open = LoadOpen(overlay);
         std::vector<Placed> places = PlacesOf(entry);
-        for (Placed& p : places) {
+        std::vector<Rect> were, are;  // the open ones in front of it, there and here
+        for (size_t i = places.size(); i-- > 0;) {
+            Placed& p = places[i];
             // Of a panel that is folded up, the bar is what has a place.
             const float height = p.bounds.h;
             if (p.collapsed) p.bounds.h = ui::PanelFrame::kTitleHeight;
-            p.bounds = Transfer(p.bounds, RoomOn(from.InDips()), RoomOn(screen.InDips()));
+            const Rect was = p.bounds;
+            p.bounds = Transfer(was, room, next);
+            if (!open || std::find(open->begin(), open->end(), p.id) != open->end()) {
+                // On a smaller screen panels come to lie on each other. One that could be seen before goes
+                // where it can be seen here.
+                if (Covered(p.bounds, are) > Covered(was, were) + 0.1f) p.bounds = FindPlace({p.bounds.w, p.bounds.h}, are, next);
+                were.push_back(was);
+                are.push_back(p.bounds);
+            }
             if (p.collapsed) p.bounds.h = height;
         }
         return places;

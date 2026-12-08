@@ -10,7 +10,8 @@
 // Which panels are open is one answer for all screens: an open panel is a feature that runs. Where they are is
 // kept for each kind of screen, by its size and scaling, so a laptop that goes to its dock and back
 // finds both arrangements as they were left. A screen that has none yet starts with the one changed last,
-// carried over; that is only written down once the user changes something there.
+// carried over so that everything is inside and nothing is hidden behind something else; that is only
+// written down once the user changes something there.
 //
 // Panels are listed from back to front, in pixels of that screen from its top left, unfolded even when they are
 // folded up. Closed ones are kept too, so that they open where they were, and so are those of panels this

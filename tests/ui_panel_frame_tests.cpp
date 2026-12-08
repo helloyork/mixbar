@@ -162,7 +162,7 @@ TEST(UiFoldingDoesNotSqueezeTheContent) {
     s.frame.SetContent(std::move(content));
     s.scene.Layout();
     const float height = probe->Bounds().h;
-    CHECK(Near(height, 180 - PanelFrame::kTitleHeight - 1));
+    CHECK(Near(height, 180 - PanelFrame::kTitleHeight - 1 - 1));  // a line above it, and the panel's edge below
 
     View* body = probe->Parent();
     s.frame.RetireContent();

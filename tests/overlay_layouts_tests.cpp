@@ -89,6 +89,37 @@ TEST(OverlayAFoldedPanelIsCarriedOverAsTheBarItIs) {
     CHECK(std::fabs(laptop[0].bounds.h - 400) < 0.5f);
 }
 
+// Panels that were side by side have no room for that on a small screen. Each can still be seen.
+TEST(OverlayASmallerScreenHidesNoPanelBehindAnother) {
+    json::Value state = json::Value::Object();
+    const Screen large{2560, 1440, 96};
+    SaveOpen(state, {L"a", L"b", L"c", L"d"});
+    SavePlaces(state, large, {{L"closed", {1100, 500, 400, 400}, false},
+                              {L"a", {1150, 520, 360, 320}, false},
+                              {L"b", {76, 12, 490, 370}, false},
+                              {L"c", {1150, 100, 360, 400}, false},
+                              {L"d", {2248, 1416 - 48, 300, 150}, true}});
+    for (const Screen& screen : {Screen{1920, 1080, 96}, Screen{1920, 1200, 144}, Screen{1366, 768, 96}, Screen{1080, 1920, 120}}) {
+        std::vector<Rect> seen;
+        const Rect room = RoomOn(screen.InDips());
+        for (const Placed& p : LoadPlaces(state, screen)) {
+            CHECK(room.Outset(0.01f).Contains(Rect{p.bounds.x, p.bounds.y, p.bounds.w, p.collapsed ? 48 : p.bounds.h}));
+            if (p.id != L"closed") seen.push_back({p.bounds.x, p.bounds.y, p.bounds.w, p.collapsed ? 48 : p.bounds.h});
+        }
+        for (size_t i = 0; i < seen.size(); ++i)
+            CHECK(Covered(seen[i], {seen.begin() + i + 1, seen.end()}) < 0.5f);
+    }
+}
+
+TEST(OverlayAPanelInTheMiddleIsInTheMiddleOfASmallerScreen) {
+    json::Value state = json::Value::Object();
+    const Screen large{2560, 1440, 96}, little{1000, 700, 96};
+    const Rect from = RoomOn(large.InDips()), to = RoomOn(little.InDips());
+    SavePlaces(state, large, {{L"a", {from.Center().x - 150, from.Center().y - 150, 300, 300}, false}});
+    const Rect is = LoadPlaces(state, little)[0].bounds;
+    CHECK(std::fabs(is.Center().x - to.Center().x) < 1 && std::fabs(is.Center().y - to.Center().y) < 1);
+}
+
 TEST(OverlayKeepsThePlacesOfPanelsItDoesNotShow) {
     json::Value state = json::Value::Object();
     SavePlaces(state, kDesk, {{L"later.version", Px(95, 15, 400, 400, kDesk), true}, {L"volume", Px(600, 15, 400, 400, kDesk), false}});
