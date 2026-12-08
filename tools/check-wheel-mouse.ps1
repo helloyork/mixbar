@@ -86,6 +86,7 @@ function Glide([int]$dx, [int]$dy, [scriptblock]$track) {
 # Far right, then back up over the top after the overshoot, across to the lower left, swing right.
 $plan = @(@(300, 0), @(-200, -350), @(-500, 400), @(380, -40))
 $failures = 0
+$data = Join-Path $env:TEMP 'mixbar-wheel-check'
 $saved = New-Object WheelCheck+POINT; [WheelCheck]::GetCursorPos([ref]$saved) | Out-Null
 $wheel = $null
 try {
@@ -96,7 +97,7 @@ try {
             $pin = New-Object WheelCheck+RECT; $pin.L = $cx; $pin.T = $cy; $pin.R = $cx + 1; $pin.B = $cy + 1
             [WheelCheck]::ClipCursor([ref]$pin) | Out-Null
         }
-        $wheel = Start-Process $Exe -ArgumentList @('--show-wheel', '3500') -PassThru
+        $wheel = Start-Guarded $Exe "--data `"$data`" --show-wheel 3500" "$data\mixbar.log"
         Start-Sleep -Milliseconds 700
         $script:px = 0.0; $script:py = 0.0
         "$mode mode (pointer speed $speed, dpi $dpiX)"

@@ -177,7 +177,7 @@ function LogSince {
 }
 function Start-Mixbar {
     Assert-Sound $heard
-    $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" -PassThru
+    $script:mixbar = Start-Guarded "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" "$data\mixbar.log"
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
         $script:hostWindow = [Win]::Find($script:mixbar.Id, 'Mixbar.Host', 0)
         if ($script:hostWindow -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 800; return }

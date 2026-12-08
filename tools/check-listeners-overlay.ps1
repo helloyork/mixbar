@@ -139,8 +139,7 @@ function Get-Log {
 }
 function Start-Mixbar {
     Assert-Sound $heard
-    $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" -PassThru
-    $null = $script:mixbar.Handle
+    $script:mixbar = Start-Guarded "$Bin\mixbar.exe" "--data `"$data`" --sessions-under `"$tones`" --screen 1920x1080@96" "$data\mixbar.log"
     for ($i = 0; $i -lt 100; $i++) {
         Start-Sleep -Milliseconds 50
         $script:main = [Win]::Find($script:mixbar.Id, 'Mixbar.Host')

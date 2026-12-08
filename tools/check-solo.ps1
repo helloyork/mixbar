@@ -96,7 +96,7 @@ function Expect([string]$step, [hashtable]$want) {
 # gets to its message loop wait there.
 function Start-Mixbar {
     Assert-Sound $heard
-    $script:mixbar = Start-Process "$Bin\mixbar.exe" "--data `"$Work\data`" --sessions-under `"$tones`"" -PassThru
+    $script:mixbar = Start-Guarded "$Bin\mixbar.exe" "--data `"$Work\data`" --sessions-under `"$tones`"" "$Work\data\mixbar.log"
     [void]$script:mixbar.WaitForInputIdle(10000)
     for ($i = 0; $i -lt 400 -and -not $script:mixbar.HasExited; ++$i) {
         $script:hostWindow = [Win.Api]::FindWindowW('Mixbar.Host', 'Mixbar')

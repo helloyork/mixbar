@@ -33,6 +33,7 @@ param(
     [switch]$ChangeDefault
 )
 $ErrorActionPreference = 'Stop'
+if ($ChangeDefault -and (Get-CimInstance Win32_ComputerSystem).Model -notmatch 'Virtual|VMware|KVM|QEMU') { throw 'this is not a virtual machine' }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $Bin = (Resolve-Path -LiteralPath $Bin).Path
 
