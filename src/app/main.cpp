@@ -99,13 +99,14 @@ struct App {
 
 App* g_app = nullptr;
 
-// The wheel's centre shows the master volume and the device it belongs to; nothing until they are known.
+// The wheel's centre shows the master volume and the device it belongs to, by the name that the sector of the output
+// devices has for it too; nothing until they are known.
 wheel::Center CenterFor(const audio::MasterVolume& volume) {
     if (!volume.Known()) return {};
     if (!volume.Ok()) return {L"—", L"没有输出设备"};
     const int percent = volume.Percent();
-    if (percent < 0) return {L"—", volume.DeviceName()};  // unplugged a moment ago
-    return {volume.Muted() ? std::wstring(L"静音") : Fmt(L"%d%%", percent), volume.DeviceName()};
+    if (percent < 0) return {L"—", volume.ShortDeviceName()};  // unplugged a moment ago
+    return {volume.Muted() ? std::wstring(L"静音") : Fmt(L"%d%%", percent), volume.ShortDeviceName()};
 }
 
 void RefreshCenter(App& app) {

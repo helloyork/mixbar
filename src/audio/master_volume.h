@@ -20,6 +20,7 @@ struct VolumeEndpoint {
     Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume;
     std::wstring name;
     DeviceForm form = DeviceForm::Other;
+    std::wstring shortName;  // see ShortName in devices.h; empty: the same
 };
 
 // The default one. Takes milliseconds; COM must be initialised.
@@ -47,6 +48,7 @@ public:
     bool Ok() const { return endpoint_.volume != nullptr; }
 
     const std::wstring& DeviceName() const { return endpoint_.name; }
+    const std::wstring& ShortDeviceName() const { return endpoint_.shortName.empty() ? endpoint_.name : endpoint_.shortName; }
     DeviceForm Form() const { return endpoint_.form; }
     int Percent() const;  // 0-100, or -1 when unbound
     bool Muted() const;

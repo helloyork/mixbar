@@ -22,7 +22,6 @@ namespace {
 // PKEY_Device_FriendlyName, spelled out so no GUID library or INITGUID dance is needed.
 const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
-
 class VolumeCallback
     : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
                                           IAudioEndpointVolumeCallback> {
@@ -59,6 +58,13 @@ VolumeEndpoint DefaultVolumeEndpoint() {
         PropVariantClear(&v);
         found.form = ReadForm(props.Get());
     }
+    PWSTR id = nullptr;
+    if (SUCCEEDED(device->GetId(&id)) && id) {
+        const OutputList all = ListOutputs();
+        for (const OutputDevice& d : all)
+            if (d.id == id) found.shortName = ShortName(d, all);
+    }
+    CoTaskMemFree(id);
     return found;
 }
 
