@@ -604,10 +604,12 @@ void Window::SetBounds(const RECT& bounds, float scale) {
     Impl& w = *impl_;
     if (scale <= 0) scale = MonitorScale(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST));
     const int cx = bounds.right - bounds.left, cy = bounds.bottom - bounds.top;
-    const bool same = EqualRect(&bounds, &w.bounds);
     w.bounds = bounds;
     w.scene.Resize({cx / scale, cy / scale}, scale);
-    if (!same && w.hwnd) SetWindowPos(w.hwnd, nullptr, bounds.left, bounds.top, cx, cy, SWP_NOACTIVATE | SWP_NOZORDER);
+    // Compared with where it is, not with where it was put: Windows moves windows when the monitors change.
+    RECT now{};
+    if (w.hwnd && (!GetWindowRect(w.hwnd, &now) || !EqualRect(&bounds, &now)))
+        SetWindowPos(w.hwnd, nullptr, bounds.left, bounds.top, cx, cy, SWP_NOACTIVATE | SWP_NOZORDER);
 }
 
 void Window::Prepare() {

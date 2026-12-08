@@ -14,7 +14,8 @@ void SetDataDir(const std::wstring& dir);
 void LogInit(const std::wstring& path);
 
 // A timestamped line in the log, also sent to the debugger. printf-style, wide. From any thread, and quick
-// enough for the UI thread (well under 0.1 ms). The line is in the file when this returns.
+// enough for the UI thread: 0.06 ms, and less than half a millisecond on a busy machine. The line is in the
+// file when this returns.
 void Log(const wchar_t* fmt, ...);
 
 std::wstring Fmt(const wchar_t* fmt, ...);

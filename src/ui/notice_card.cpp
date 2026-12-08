@@ -26,18 +26,6 @@ constexpr float kMaxWidth = 480;  // "Steam Streaming Speakers (Steam Streaming 
 constexpr float kPicture = 36;
 constexpr float kRadius = 16;
 
-// Writes a line to the log from another thread. On a busy machine it can take more than 100 ms to open the file,
-// and the UI thread has the next wheel or notice to show.
-void LogInBackground(std::wstring line) {
-    auto owned = std::make_unique<std::wstring>(std::move(line));
-    const auto write = [](PTP_CALLBACK_INSTANCE, void* context) {
-        const std::unique_ptr<std::wstring> text(static_cast<std::wstring*>(context));
-        Log(L"%ls", text->c_str());
-    };
-    if (TrySubmitThreadpoolCallback(write, owned.get(), nullptr)) owned.release();
-    else Log(L"%ls", owned->c_str());
-}
-
 }  // namespace
 
 NoticeView::NoticeView() : Card(theme::kBody, kRadius, theme::kNoticeShadow) {
@@ -100,7 +88,7 @@ float NoticeCard::Hold(const Notice& n) {
 
 void NoticeCard::Show(const Notice& n) {
     Display(n);
-    LogInBackground(L"notice: " + n.title + L": " + n.text);
+    Log(L"notice: %ls: %ls", n.title.c_str(), n.text.c_str());
 }
 
 void NoticeCard::Display(const Notice& n) {

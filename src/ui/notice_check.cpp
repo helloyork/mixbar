@@ -2,33 +2,20 @@
 
 #include <windows.h>
 
-#include <psapi.h>
-
 #include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "core/log.h"
+#include "core/measure.h"
 #include "ui/device.h"
 
 namespace mixbar::ui {
 
 namespace {
 
-double Milliseconds() {
-    LARGE_INTEGER f, c;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&c);
-    return c.QuadPart * 1000.0 / f.QuadPart;
-}
-
-double CpuMilliseconds() {
-    FILETIME created, ended, kernel, user;
-    GetProcessTimes(GetCurrentProcess(), &created, &ended, &kernel, &user);
-    const auto ms = [](const FILETIME& t) { return ((static_cast<ULONGLONG>(t.dwHighDateTime) << 32) | t.dwLowDateTime) / 1e4; };
-    return ms(kernel) + ms(user);
-}
+using namespace measure;
 
 // How many cycles a running thread counts in a millisecond. The most of a few tries: another thread may
 // get in between.
@@ -44,23 +31,6 @@ double CyclesPerMillisecond() {
         most = std::max(most, (to - from) / (now - start));
     }
     return most;
-}
-
-void LogHeld(const wchar_t* when) {
-    PROCESS_MEMORY_COUNTERS_EX m{};
-    m.cb = sizeof(m);
-    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&m), sizeof(m));
-    DWORD handles = 0;
-    GetProcessHandleCount(GetCurrentProcess(), &handles);
-    Log(L"check: %ls: private %.2f MB, %u handles, %u GDI, %u USER", when, m.PrivateUsage / 1048576.0, handles,
-        GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS), GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS));
-}
-
-void LogTimes(const wchar_t* what, std::vector<double>& ms) {
-    if (ms.empty()) return;
-    std::sort(ms.begin(), ms.end());
-    Log(L"check: %ls: %zu times, median %.2f ms, 95%% %.2f ms, worst %.2f ms", what, ms.size(), ms[ms.size() / 2],
-        ms[ms.size() * 95 / 100], ms.back());
 }
 
 struct Check {
