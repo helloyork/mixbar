@@ -173,6 +173,9 @@ public:
     std::function<void(float value)> onCommit;  // when it is let go, and after each turn of the wheel
     // What the mouse wheel does on it, for a view round it that passes on its own.
     void Turn(float notches);
+    // A slider that has no effect at the moment: grey, and still to be used.
+    void SetMuted(bool muted);
+    bool Muted() const { return muted_; }
 
     // Where the track and the cap are now, for tests and for views drawn around a slider.
     SliderTrack Track() const;
@@ -202,6 +205,7 @@ private:
     bool dragging_ = false;
     float grab_ = 0;  // from the cap's middle to the pointer
     float wheelRemainder_ = 0;
+    bool muted_ = false;
     Transition light_, hold_;
     bool capMoving_ = false;
 };
@@ -220,8 +224,7 @@ public:
     // it as often as there is something new. It rises at once and falls smoothly, on frames that stop
     // when it has arrived.
     void SetLevel(float peak);
-    // A slider that has no effect at the moment: grey, without a level, and still to be used.
-    void SetMuted(bool muted);
+    void SetMuted(bool muted);  // and without a level
 
 protected:
     void PaintFill(Canvas& canvas, const Rect& r) override;
@@ -232,7 +235,6 @@ private:
     float target_ = 0, level_ = 0;
     double last_ = 0;  // when level_ was last moved
     bool levelMoving_ = false;
-    bool muted_ = false;
 };
 
 // ---- Choices

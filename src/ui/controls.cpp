@@ -253,6 +253,12 @@ void Slider::SetValue(float value) {
     Invalidate();
 }
 
+void Slider::SetMuted(bool muted) {
+    if (muted == muted_) return;
+    muted_ = muted;
+    Invalidate();
+}
+
 Size Slider::OnMeasure(Size) {
     return {kSliderWidth, kSliderHeight};
 }
@@ -346,7 +352,10 @@ void Slider::Paint(Canvas& canvas) {
     const float fillEnd = center - kCapWidth / 2 - kCapGap, restStart = center + kCapWidth / 2 + kCapGap;
     canvas.Fill({restStart, track.y, track.Right() - restStart, track.h}, track.h / 2,
                 Mix(theme::kTrack, White(0.17f), light));
-    if (fillEnd > 0) PaintFill(canvas, {0, track.y, fillEnd, track.h});
+    if (const Rect fill{0, track.y, fillEnd, track.h}; !fill.Empty()) {
+        if (muted_) canvas.Fill(fill, fill.h / 2, White(0.26f));
+        else PaintFill(canvas, fill);
+    }
 
     // Held, the cap gets slimmer and taller: the finger has it.
     const float w = kCapWidth - 2 * hold, h = kCapHeight + 2 * light + 2 * hold;
@@ -360,7 +369,7 @@ float MeterLength(float peak) {
 }
 
 void LevelSlider::SetLevel(float peak) {
-    const float target = muted_ || std::isnan(peak) ? 0 : MeterLength(peak);
+    const float target = Muted() || std::isnan(peak) ? 0 : MeterLength(peak);
     if (target == target_) return;
     target_ = target;
     if (std::fabs(target_ - level_) <= kStill && target_ > 0) return;
@@ -370,10 +379,8 @@ void LevelSlider::SetLevel(float peak) {
 }
 
 void LevelSlider::SetMuted(bool muted) {
-    if (muted == muted_) return;
-    muted_ = muted;
     if (muted) target_ = level_ = 0;
-    Invalidate();
+    Slider::SetMuted(muted);
 }
 
 void LevelSlider::OnFrame(double now) {
@@ -400,10 +407,6 @@ void LevelSlider::OnReset() {
 
 void LevelSlider::PaintFill(Canvas& canvas, const Rect& r) {
     const theme::AccentColors& accent = theme::Accent();
-    if (muted_) {
-        canvas.Fill(r, r.h / 2, White(0.26f));
-        return;
-    }
     canvas.Fill(r, r.h / 2, accent.fill.Alpha(0.42f));
     const float lit = r.w * level_;
     if (lit > 0.5f)
