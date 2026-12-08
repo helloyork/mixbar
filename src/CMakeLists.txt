@@ -3,6 +3,7 @@ add_subdirectory(core)
 add_subdirectory(audio)
 add_subdirectory(media)
 add_subdirectory(ui)
+add_subdirectory(overlay)
 add_subdirectory(features)
 
 add_executable(mixbar WIN32
@@ -11,5 +12,5 @@ add_executable(mixbar WIN32
     app/tray.cpp
     ${PROJECT_SOURCE_DIR}/res/mixbar.rc
     ${PROJECT_SOURCE_DIR}/res/mixbar.manifest)
-target_link_libraries(mixbar PRIVATE wheel mixbar_core mixbar_audio mixbar_ui mixbar_features
+target_link_libraries(mixbar PRIVATE wheel mixbar_core mixbar_audio mixbar_ui mixbar_overlay mixbar_features
     d2d1 dwrite shell32 user32 gdi32)
