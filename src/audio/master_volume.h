@@ -1,24 +1,48 @@
 // The default playback device's master volume, as the system volume flyout shows it.
 //
 // Bound only while something is looking at it (the wheel's centre while the wheel is open) and
-// released afterwards, so nothing is held between uses and a change of default device is picked
-// up on the next Acquire.
+// released afterwards, so nothing is held between uses.
 #pragma once
 
 #include <endpointvolume.h>
 #include <wrl/client.h>
 
+#include <functional>
+#include <memory>
 #include <string>
 
 namespace mixbar::audio {
 
+// A playback device as its volume is concerned. No volume: there is no device.
+struct VolumeEndpoint {
+    Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume;
+    std::wstring name;
+};
+
+// The default one. Takes milliseconds; COM must be initialised.
+VolumeEndpoint DefaultVolumeEndpoint();
+
+// UI thread only.
 class MasterVolume {
 public:
-    bool Acquire();  // binds to the current default output device; false if there is none
-    void Release();
-    bool Ok() const { return volume_ != nullptr; }
+    // `find` is where the endpoint comes from; tests give their own.
+    explicit MasterVolume(std::function<VolumeEndpoint()> find = DefaultVolumeEndpoint) : find_(std::move(find)) {}
+    ~MasterVolume() { Release(); }
+    MasterVolume(const MasterVolume&) = delete;
+    MasterVolume& operator=(const MasterVolume&) = delete;
 
-    const std::wstring& DeviceName() const { return name_; }
+    // Starts following the default device and returns at once. `changed` is called on the UI thread when
+    // the device has been found (or found missing), and from then on whenever its volume or mute is
+    // changed by anyone else, or another device becomes the default; until Release.
+    void Watch(std::function<void()> changed);
+    // Binds to the default device here and now and does not follow it. False if there is none.
+    bool Acquire();
+    void Release();
+
+    bool Known() const { return known_; }  // whether the answers below mean anything yet
+    bool Ok() const { return endpoint_.volume != nullptr; }
+
+    const std::wstring& DeviceName() const { return endpoint_.name; }
     int Percent() const;  // 0-100, or -1 when unbound
     bool Muted() const;
 
@@ -27,8 +51,13 @@ public:
     bool Step(int percents);
 
 private:
-    Microsoft::WRL::ComPtr<IAudioEndpointVolume> volume_;
-    std::wstring name_;
+    struct Follower;
+    void Bind(VolumeEndpoint endpoint);
+
+    std::function<VolumeEndpoint()> find_;
+    std::shared_ptr<Follower> follower_;
+    VolumeEndpoint endpoint_;
+    bool known_ = false;
 };
 
 }  // namespace mixbar::audio
