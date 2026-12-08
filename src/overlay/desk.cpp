@@ -18,11 +18,11 @@ using ui::PanelFrame;
 namespace theme = ui::theme;
 
 constexpr ui::Color kDim = ui::Black(0.45f);
-constexpr float kGuideWidth = 1.5f;
 
 }  // namespace
 
-Desk::Desk(ui::Scene& scene, Store& state, const Panels& panels) : scene_(scene), state_(state), panels_(panels) {
+Desk::Desk(ui::Scene& scene, Store& state, const Panels& panels)
+    : scene_(scene), state_(state), panels_(panels), dragger_(scene) {
     for (const auto& panel : panels.All()) {
         items_.push_back(std::make_unique<Item>());
         items_.back()->panel = panel.get();
@@ -34,7 +34,9 @@ Desk::Desk(ui::Scene& scene, Store& state, const Panels& panels) : scene_(scene)
                 return Save();
             }
     };
-    scene_.onClickAway = [this] { ui::Call(onClickAway); };
+    scene_.onClickAway = [this] {
+        if (!guests_ || !guests_->Dismiss()) ui::Call(onClickAway);
+    };
 }
 
 Desk::~Desk() {
@@ -156,7 +158,7 @@ void Desk::FadeIn(Layer& layer, float from) {
     layer.FadeTo(1, theme::Seconds(theme::kOpen));
 }
 
-void Desk::Show(const Screen& screen) {
+void Desk::Show(const Screen& screen, POINT origin) {
     KeepRemoved keep;
     // Called back while it was still fading, it goes on from there.
     const auto& old = scene_.Layers();
@@ -168,6 +170,7 @@ void Desk::Show(const Screen& screen) {
     dim_ = &scene_.AddLayer();
     dim_->SetFill(kDim);
     FadeIn(*dim_, seen);
+    if (guests_) guests_->Come(scene_, screen, origin);
     if (!items_.empty()) {
         railLayer_ = &scene_.AddLayer();
         rail_ = &railLayer_->SetRoot<Rail>(panels_);
@@ -183,7 +186,7 @@ void Desk::Show(const Screen& screen) {
     Arrange();
 }
 
-void Desk::MoveTo(const Screen& screen) {
+void Desk::MoveTo(const Screen& screen, POINT origin) {
     if (!shown_) return;
     KeepRemoved keep;
     BreakOff();
@@ -196,6 +199,7 @@ void Desk::MoveTo(const Screen& screen) {
     }
     for (Item* item : order_) scene_.BringToFront(*item->layer);
     Arrange();
+    if (guests_) guests_->Move(screen, origin);
 }
 
 // Everything to where it belongs on this screen, at once.
@@ -215,6 +219,7 @@ void Desk::Leave(float seconds) {
     KeepRemoved keep;
     BreakOff();
     scene_.ClosePopup();
+    if (guests_) guests_->Go();
     for (Item* item : order_) {
         DestroyView(*item);
         item->layer = nullptr;
@@ -266,10 +271,10 @@ void Desk::Build(Item& item) {
     item.frame->SetCollapsed(item.collapsed);
     item.frame->onGrab = [this, &item](unsigned sides, Point pointer) { Grab(item, sides, pointer); };
     item.frame->onDrag = [this, &item](Point pointer) {
-        if (dragged_ == &item) Follow(drag_->To(pointer, scene_.Now()));
+        if (dragger_.Holds(item.layer)) dragger_.To(pointer);
     };
     item.frame->onDrop = [this, &item] {
-        if (dragged_ == &item) Drop();
+        if (dragger_.Holds(item.layer)) Drop(item);
     };
     item.frame->onCollapse = [this, &item] { SetCollapsed(item, !item.collapsed, theme::Seconds(theme::kMove)), Save(); };
     item.frame->onClose = [this, &item] { Close(*item.panel); };
@@ -313,7 +318,7 @@ void Desk::SetCollapsed(Item& item, bool collapsed, float seconds) {
     if (collapsed == item.collapsed) return;
     item.collapsed = collapsed;
     if (!item.layer) return;
-    if (dragged_ == &item) EndDrag();
+    if (dragger_.Holds(item.layer)) dragger_.End();
     if (collapsed) {
         scene_.ClosePopup();
         DestroyView(item);
@@ -357,7 +362,7 @@ void Desk::Close(Panel& panel) {
     Item& item = ItemFor(panel);
     if (!item.open) return;
     Save();  // where it was, for the next time it is opened
-    if (dragged_ == &item) EndDrag();
+    if (dragger_.Holds(item.layer)) dragger_.End();
     std::erase(order_, &item);
     if (Layer* layer = std::exchange(item.layer, nullptr)) {
         scene_.ClosePopup();
@@ -395,80 +400,39 @@ bool Desk::Escape() {
         scene_.ClosePopup();
         return true;
     }
-    if (!dragged_) return false;
-    BreakOff();
-    return true;
+    if (dragger_.Busy()) {
+        BreakOff();
+        return true;
+    }
+    return guests_ && shown_ && guests_->Dismiss();
 }
 
 // ---- dragging
 
 void Desk::Grab(Item& item, unsigned sides, Point pointer) {
-    EndDrag();
     item.frame->EndGlide();
-    // It may still be on its way to where it was dropped: it is taken where it is seen.
-    const double now = scene_.Now();
-    item.layer->SetPosition({item.layer->X().At(now), item.layer->Y().At(now)});
     const ui::Size least = item.panel->Info().least;
-    drag_.emplace(item.layer->Bounds(), sides, pointer, now,
-                  Drag::Surroundings{screen_.InDips(), room_, Others(item),
-                                     {least.w, item.collapsed ? PanelFrame::kTitleHeight : least.h}});
-    dragged_ = &item;
+    dragger_.Take(*item.layer, sides, pointer,
+                  {.screen = screen_.InDips(),
+                   .room = room_,
+                   .others = Others(item),
+                   .least = {least.w, item.collapsed ? PanelFrame::kTitleHeight : least.h}});
 }
 
-void Desk::Follow(const Rect& bounds) {
-    dragged_->layer->SetBounds(bounds);
-    ShowGuides(drag_->Guides());
-    scene_.Cancel(std::exchange(rest_, 0));
-    if (drag_->Passed())
-        rest_ = scene_.After(Drag::kRest, [this] {
-            rest_ = 0;
-            Follow(drag_->Rest());
-        });
-}
-
-void Desk::Drop() {
-    Item& item = *dragged_;
-    const Rect start = drag_->Start();
-    const Rect to = SnapToPixel(drag_->Drop(scene_.Now()), scene_.Scale());
-    EndDrag();
-    item.frame->GlideTo(to, theme::Seconds(theme::kMove));
-    if (to == start) return;
+void Desk::Drop(Item& item) {
+    const Dragger::Way way = dragger_.Drop();
+    item.frame->GlideTo(way.to, theme::Seconds(theme::kMove));
+    if (!way.Moved()) return;
     // A panel that is seen somewhere else than its place, and is not touched there, keeps that place.
-    item.place = {to.x, to.y, to.w, item.collapsed ? item.place.h : to.h};
+    item.place = {way.to.x, way.to.y, way.to.w, item.collapsed ? item.place.h : way.to.h};
     Save();
 }
 
 // Back to where it was taken.
 void Desk::BreakOff() {
-    if (!dragged_) return;
-    Item& item = *dragged_;
-    const Rect start = drag_->Start();
-    EndDrag();
-    item.frame->GlideTo(start, theme::Seconds(theme::kMove));
-}
-
-void Desk::EndDrag() {
-    scene_.Cancel(std::exchange(rest_, 0));
-    ShowGuides({});
-    drag_.reset();
-    dragged_ = nullptr;
-}
-
-void Desk::ShowGuides(const std::vector<Guide>& guides) {
-    while (guides_.size() > guides.size()) {
-        scene_.RemoveLayer(*guides_.back());
-        guides_.pop_back();
-    }
-    for (size_t i = 0; i < guides.size(); ++i) {
-        if (i == guides_.size()) {
-            guides_.push_back(&scene_.AddLayer());
-            guides_[i]->SetFill(theme::Accent().bright);
-        }
-        const Guide& g = guides[i];
-        const float width = std::max(1.0f, std::round(kGuideWidth * scene_.Scale())) / scene_.Scale();
-        const float at = g.at - width / 2, length = g.to - g.from;
-        guides_[i]->SetBounds(g.vertical ? Rect{at, g.from, width, length} : Rect{g.from, at, length, width});
-    }
+    const auto held = std::find_if(order_.begin(), order_.end(), [this](const Item* item) { return dragger_.Holds(item->layer); });
+    if (held == order_.end()) return;
+    (*held)->frame->GlideTo(dragger_.BreakOff().to, theme::Seconds(theme::kMove));
 }
 
 }  // namespace mixbar::overlay

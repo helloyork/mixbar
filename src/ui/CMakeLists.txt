@@ -1,7 +1,7 @@
 # Drawing, windows and controls shared by the overlay, the widgets and the notice card.
 add_library(mixbar_ui STATIC
     # What is shown and how it answers the pointer; no window needed.
-    theme.cpp text.cpp pixels.cpp view.cpp scene.cpp layout.cpp scroll.cpp controls.cpp picture.cpp panel_frame.cpp
+    theme.cpp text.cpp pixels.cpp view.cpp scene.cpp layout.cpp scroll.cpp controls.cpp picture.cpp grip.cpp panel_frame.cpp
     # Drawing and composition.
     device.cpp canvas.cpp window.cpp
     notice_card.cpp

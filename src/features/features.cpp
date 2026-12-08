@@ -31,7 +31,8 @@ class ToggleWidgets : public SectorAction {
 public:
     explicit ToggleWidgets(Shell& shell) : shell_(shell) {}
     wheel::Item Describe(HWND) override {
-        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xED1A} : wheel::Item{L"显示挂件", 0xE7B3};  // Hide, RedEye
+        if (!shell_.HasWidgets()) return {L"添加挂件", 0xE710};                                               // Add
+        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xED1A} : wheel::Item{L"显示挂件", 0xE7B3, true};  // Hide, RedEye
     }
     void Run(HWND) override { shell_.ToggleWidgets(); }
 
@@ -41,14 +42,13 @@ private:
 
 }  // namespace
 
-void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
+void RegisterFeatures(Services& services, Actions& actions, Panels& panels, const std::shared_ptr<audio::Sessions>& sessions) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
     const auto outputs = std::make_shared<Outputs>(services);
     RegisterOutput(services, actions, outputs);
     const auto players = std::make_shared<PlayerControl>(services);
     RegisterMedia(services, actions, players);
-    const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
     RegisterMute(services, actions, sessions);
     const std::shared_ptr<SoloStatus> solo = RegisterSolo(services, actions, sessions);
     panels.Add(MakeVolumePanel(services, sessions, solo));

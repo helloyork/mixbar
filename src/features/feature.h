@@ -25,8 +25,10 @@ public:
     virtual void ToggleOverlay() = 0;
     // Opens the overlay with this panel open and in front; `panel` is the panel's id.
     virtual void ShowPanel(const std::wstring& panel) = 0;
+    // Hides all widgets or shows them again, at once. Where there is none yet, the panel to add one opens.
     virtual void ToggleWidgets() = 0;
     virtual bool WidgetsShown() const = 0;
+    virtual bool HasWidgets() const { return true; }
     // The window that "the current program" means at this moment: the one in front, or, while the overlay has
     // the focus, the one that had it before. Ask when it is needed: the user can go to another at any time.
     virtual HWND Foreground() const { return GetForegroundWindow(); }

@@ -2,7 +2,7 @@
 # of this directory.
 add_library(mixbar_overlay STATIC
     # What goes where; no window needed.
-    geometry.cpp layouts.cpp rail.cpp desk.cpp
+    geometry.cpp layouts.cpp dragger.cpp rail.cpp desk.cpp
     overlay.cpp
     # For checking: panels to try it with, PNGs and measurements.
     samples.cpp check.cpp)

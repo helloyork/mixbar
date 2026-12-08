@@ -55,6 +55,7 @@ enum class Intent {
     Control,   // 控制: to change something about the sound
     Diagnose,  // 诊断: to find out who it is, or why
     Capture,   // 捕获: to keep a piece of sound
+    Watch,     // 挂件: to have something in sight all the time
 };
 
 struct PanelInfo {

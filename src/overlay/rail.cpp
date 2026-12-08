@@ -24,6 +24,7 @@ const wchar_t* NameOf(Intent intent) {
     case Intent::Control: return L"控制";
     case Intent::Diagnose: return L"诊断";
     case Intent::Capture: return L"捕获";
+    case Intent::Watch: return L"挂件";
     }
     return L"";
 }
@@ -70,7 +71,7 @@ private:
 
 Rail::Rail(const Panels& panels) {
     SetPadding({0, 8, 0, 6});
-    for (const Intent intent : {Intent::Control, Intent::Diagnose, Intent::Capture}) {
+    for (const Intent intent : {Intent::Control, Intent::Diagnose, Intent::Capture, Intent::Watch}) {
         bool first = true;
         for (const auto& panel : panels.All()) {
             if (panel->Info().intent != intent) continue;

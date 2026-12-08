@@ -3,7 +3,7 @@
 // This file ties the pieces together: the keyboard hook reports the hotkeys, the host window turns
 // them into calls of the wheel and the overlay on the UI thread, and the wheel's choices become actions.
 // Between uses the process does nothing but wait in GetMessage: no timers, no polling, nothing bound.
-// Only the features of open panels run on.
+// Only the features of open panels and the widgets that are shown run on.
 
 #include <windows.h>
 #include <windowsx.h>
@@ -38,6 +38,9 @@
 #include "wheel/chord.h"
 #include "wheel/hook.h"
 #include "wheel/wheel.h"
+#include "widgets/host.h"
+#include "widgets/panel.h"
+#include "widgets/waveform.h"
 
 namespace mixbar {
 
@@ -51,6 +54,7 @@ constexpr UINT kMsgHook = WM_APP + 10;  // from the keyboard hook, see hook.h
 class AppShell : public Shell {
 public:
     overlay::Overlay* overlay = nullptr;  // from when there are panels to put on it
+    widgets::Host* widgets = nullptr;
 
     void ToggleOverlay() override {
         if (overlay) overlay->Toggle();
@@ -59,9 +63,12 @@ public:
         if (overlay) overlay->ShowPanel(panel);
     }
     HWND Foreground() const override { return overlay ? overlay->Foreground() : GetForegroundWindow(); }
-    // Until there are widgets.
-    void ToggleWidgets() override { Log(L"there are no widgets yet"); }
-    bool WidgetsShown() const override { return true; }
+    void ToggleWidgets() override {
+        if (!HasWidgets()) return ShowPanel(widgets::kPanelId);
+        widgets->SetShown(!widgets->Shown());
+    }
+    bool WidgetsShown() const override { return widgets && widgets->Shown(); }
+    bool HasWidgets() const override { return widgets && !widgets->Empty(); }
 };
 
 struct App {
@@ -70,6 +77,8 @@ struct App {
     ui::NoticeCard notices;
     AppShell shell;
     Services services{settings, state, notices, shell};
+    widgets::WidgetTypes widgetTypes;
+    std::unique_ptr<widgets::Host> widgets;
     Panels panels;
     std::unique_ptr<overlay::Overlay> overlay;
     Actions actions;
@@ -249,6 +258,7 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (app && wp) {
             app->scrolled = nullptr;
             app->actions = Actions();
+            app->widgets->Stop();
             app->overlay->StopPanels();
             app->state.Finish();
         }
@@ -459,12 +469,18 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
         RefreshSectors(app);
         RefreshCenter(app);
     };
-    RegisterFeatures(app.services, app.actions, app.panels);
+    const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
+    RegisterFeatures(app.services, app.actions, app.panels, sessions);
+    app.widgetTypes.Add(widgets::MakeWaveform(sessions));
+    app.widgets = std::make_unique<widgets::Host>(app.state, app.widgetTypes, widgets::Outside::Real(checks.screen));
+    app.panels.Add(widgets::MakeWidgetsPanel(app.services, *app.widgets));
     if (checks.samplePanels) RegisterSamplePanels(app.services, app.panels);
     app.overlay = std::make_unique<overlay::Overlay>(app.state, app.panels);
     app.overlay->onTakeEscape = [&app](HWND window) { app.hook.TakeEscapeFor(window); };
     if (checks.screen) app.overlay->Pretend(*checks.screen);
+    app.overlay->GetDesk().SetGuests(app.widgets.get());
     app.shell.overlay = app.overlay.get();
+    app.shell.widgets = app.widgets.get();
     app.sectors = SectorIds(app.settings);
     // Create draws the wheel once, so that the first opening finds the glyphs rasterised. These are the
     // plain sectors: the actions are only asked when the wheel opens.
@@ -496,6 +512,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     Log(L"Mixbar %hs started; wheel on %ls, overlay on %ls", MIXBAR_VERSION, chordText.c_str(),
         hotkeys.empty() ? L"no hotkey" : overlayText.c_str());
     app.overlay->StartPanels();
+    app.widgets->Start();
     if (checks.openings > 0) TimeWheel(app, checks.openings);
     if (checks.overlayOpenings > 0) overlay::TimeOverlay(*app.overlay, app.panels, checks.overlayOpenings);
     if (checks.openings > 0 || checks.overlayOpenings > 0) DestroyWindow(app.host);
@@ -508,6 +525,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     }
 
     app.hook.Stop();
+    app.widgets->Stop();
     app.overlay->StopPanels();
     ui_thread::Shutdown();
     g_app = nullptr;

@@ -48,6 +48,34 @@ struct Hand {
 
 }  // namespace
 
+// ---- what else there is to line up with
+
+// For a widget the room is all of the screen, and there is the screen without the taskbar within it.
+TEST(OverlayEdgesLineUpWithWhatIsAroundThem) {
+    const Rect screen{0, 0, kScreen.w, kScreen.h}, work{0, 0, 1920, 1032};
+    Drag drag({800, 700, 360, 96}, 0, {900, 750}, 10, {.screen = kScreen, .room = screen, .least = {80, 32}, .margin = 0, .within = {work}});
+    double time = 10;
+    const auto to = [&](float x, float y) { return drag.To({x, y}, time += 1); };
+    CHECK(Same(to(700, 990), {600, 936, 360, 96}));  // its bottom at 1036, caught by 1032
+    CHECK(drag.Guides() == std::vector<Guide>{(Guide{false, 1032, 600, 960})});
+    CHECK(Same(to(700, 1035), {600, 984, 360, 96}));  // its bottom at 1081, caught by the edge of the screen
+    CHECK(drag.Guides() == std::vector<Guide>{(Guide{false, 1080, 600, 960})});
+}
+
+TEST(OverlayTheMiddleOfTheScreenCatchesWhatIsMovedAndNotWhatIsResized) {
+    const Rect screen{0, 0, kScreen.w, kScreen.h};
+    const Drag::Surroundings around{.screen = kScreen, .room = screen, .least = {80, 32}, .margin = 0, .middle = true};
+    Drag moved({300, 700, 360, 96}, 0, {400, 750}, 10, around);
+    CHECK(Same(moved.To({885, 760}, 11), {780, 710, 360, 96}));  // 5 from the middle, and 10 further down
+    CHECK(moved.Guides() == std::vector<Guide>{(Guide{true, 960, 0, 1080})});
+    CHECK(Same(moved.To({885, 540}, 12), {780, 492, 360, 96}));  // and now in both directions
+    CHECK(moved.Guides().size() == 2);
+    CHECK(Same(moved.Drop(13), {780, 492, 360, 96}));
+    Drag resized({300, 700, 360, 96}, kRight, {660, 750}, 10, around);
+    CHECK(Same(resized.To({957, 750}, 11), {300, 700, 657, 96}));
+    CHECK(resized.Guides().empty());
+}
+
 // ---- moving
 
 TEST(OverlayAPanelGoesExactlyWithThePointer) {

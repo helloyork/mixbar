@@ -392,6 +392,59 @@ TEST(DeskEscPutsADraggedPanelBack) {
     CHECK(!s.desk->Escape());
 }
 
+// One layer of its own, and something open that has to close first.
+struct Visitor : Guests {
+    ui::Scene* scene = nullptr;
+    Layer* layer = nullptr;
+    Screen screen;
+    POINT origin{};
+    int open = 0;
+    std::string log;
+
+    void Come(ui::Scene& s, const Screen& on, POINT at) override {
+        log += 'c';
+        scene = &s;
+        layer = &s.AddLayer();
+        screen = on, origin = at;
+    }
+    void Move(const Screen& on, POINT at) override { log += 'm', screen = on, origin = at; }
+    void Go() override { log += 'g', layer = nullptr; }
+    bool Dismiss() override { return open && open--; }
+};
+
+TEST(DeskGuestsComeAndGoWithIt) {
+    DeskStage s;
+    Visitor guest;
+    s.desk->SetGuests(&guest);
+    s.desk->Open(*s.a);
+    CHECK(guest.log.empty());
+    s.stage->scene.Resize(kFullHd.InDips(), 1);
+    s.desk->Show(kFullHd, {-1920, 0});
+    CHECK(guest.log == "c" && guest.scene == &s.stage->scene && guest.screen == kFullHd && guest.origin.x == -1920);
+    // Over what dims the screen, and under the rail and the panels.
+    CHECK(s.stage->scene.Layers()[1].get() == guest.layer && s.stage->scene.Layers().back().get() == s.LayerOf(*s.a));
+    s.desk->MoveTo({2560, 1440, 144}, {0, 0});
+    CHECK(guest.log == "cm" && guest.screen.dpi == 144 && guest.origin.x == 0);
+    s.Hide();
+    CHECK(guest.log == "cmg" && s.stage->scene.Layers().empty());
+    s.desk.reset();
+}
+
+TEST(DeskWhatAGuestHasOpenClosesBeforeTheOverlay) {
+    DeskStage s;
+    Visitor guest;
+    s.desk->SetGuests(&guest);
+    s.Show();
+    guest.open = 2;
+    CHECK(s.desk->Escape());
+    s.Click({1000, 900});
+    CHECK(s.away == 0 && guest.open == 0);
+    CHECK(!s.desk->Escape());
+    s.Click({1000, 900});
+    CHECK(s.away == 1);
+    s.desk.reset();
+}
+
 TEST(DeskAClickOnNothingAsksToLeave) {
     DeskStage s;
     s.Show();

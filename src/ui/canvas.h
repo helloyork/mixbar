@@ -55,6 +55,8 @@ public:
     // theirs so that they stay put while the waves come and go; alone in a circle that looks like a mistake.
     void GlyphInTheMiddle(wchar_t glyph, const Rect& box, float size, Color c);
     void Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity = 1, float radius = 0);
+    // One that the view keeps itself, because it is another each time (a waveform). Made with D2D(), for its device.
+    void Image(ID2D1Bitmap1* bitmap, const Rect& r, float opacity = 1, float radius = 0);
 
     // For anything else (a waveform is one path): Direct2D itself, with the transform and the clip set so that
     // the view's coordinates work. Leave those as you found them, and no BeginDraw or EndDraw.
