@@ -4,7 +4,7 @@
 #   add-device.ps1 -Inf C:\drivers\SteamStreamingSpeakers.inf -HardwareId ROOT\SteamStreamingSpeakers
 #
 # The driver has to be signed by Microsoft, or Windows asks on a screen that nobody sees. Prints the instance id of the
-# device, which is what "pnputil /disable-device" and "/enable-device" want.
+# device. "pnputil /disable-device" takes it away only while nothing at all uses it; admin.ps1 has "off" for the other case.
 param([Parameter(Mandatory)][string]$Inf, [Parameter(Mandatory)][string]$HardwareId)
 $ErrorActionPreference = 'Stop'
 if ((Get-CimInstance Win32_ComputerSystem).Model -notmatch 'Virtual|VMware|KVM|QEMU') { throw 'this is not a virtual machine' }

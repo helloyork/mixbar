@@ -1,14 +1,14 @@
 # The three panels that listen, open and running while devices change, go away and come back. For a virtual machine with
 # three outputs (see desk.ps1), and with admin.ps1 running there.
 #
-#   check-recording.ps1 -Bin <programs> -Out <folder> -Devices "<instance id>|<instance id>|..."
+#   check-recording.ps1 -Bin <programs> -Out <folder> [-Only <parts>]
 #
-# -Devices are the sound cards behind the outputs, for pnputil. After each change a tone of its own frequency plays on what
+# A device goes away by being disabled, as in the sound settings: Windows lets nobody disable a card that is being used, and
+# for the programs that use it the two are the same. After each change a tone of its own frequency plays on what
 # is the default then, the replay is saved from the wheel, and the file is measured here: the tone must be in it. What the
 # panels say meanwhile is in the pictures.
-param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [Parameter(Mandatory)][string]$Devices, [string]$Only = '')
+param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [string]$Only = '')
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
-$cards = @($Devices -split '\|')
 $music = "$([Environment]::GetFolderPath('MyMusic'))\Mixbar"
 $places = @{ who = 100, 40, 440, 420; noise = 100, 480, 380, 400; replay = 560, 40, 380, 540; output = 960, 40, 360, 344; volume = 1340, 40, 380, 460 }
 $script:hz = 600
@@ -45,7 +45,7 @@ function Do-Part([string]$name, [scriptblock]$what) {
 try {
     $null = Stop-Mixbar
     $all = @([Sound]::Outputs() | ForEach-Object { ($_ -split '\|')[0] })
-    Note "$($all.Count) outputs, $($cards.Count) cards"
+    Note "$($all.Count) outputs"
     [Sound]::SetDefault($all[0])
     foreach ($id in $all) { [Sound]::SetVolume($id, 1) }
     Set-Panels @('who', 'noise', 'replay', 'output', 'volume') $places
@@ -64,25 +64,19 @@ try {
         Show-It 'rec-default' 'the new tone is in all three panels'
     }
     Do-Part 'away' {
-        # The card of the default output, found by trying: the default changes when it goes.
         $was = [Sound]::Defaults()[0]
-        foreach ($card in $cards) {
-            $said = Ask-Admin "disable $card"
-            Start-Sleep -Milliseconds 1500
-            if ([Sound]::Defaults()[0] -ne $was) { break }
-            $null = Ask-Admin "enable $card"
-            Wait-Outputs $all.Count
-        }
+        $said = Ask-Admin "off $was"
+        Start-Sleep -Milliseconds 1500
         Check 'the device in use went away' ([Sound]::Defaults()[0] -ne $was) "$said; $(Get-Now)"
         Check-Recorded 'after the device in use went away' 1000
         Show-It 'rec-away' 'recording goes on, on the device that is the default now'
-        $null = Ask-Admin "enable $card"
+        $null = Ask-Admin "on $was"
         Wait-Outputs $all.Count
         Note "it is back: $(Get-Now)"
         Check-Recorded 'after it came back'
     }
     Do-Part 'none' {
-        foreach ($card in $cards) { $null = Ask-Admin "disable $card" }
+        foreach ($id in $all) { $null = Ask-Admin "off $id" }
         Wait-Outputs 0
         Check 'there is no output at all' (@([Sound]::Outputs()).Count -eq 0) (Get-Now)
         Show-It 'rec-none' 'who and noise: no output device; replay: no output device, nothing can be recorded; output: none'
@@ -94,7 +88,7 @@ try {
         Start-Sleep -Milliseconds 5000
         $mixbar.Refresh()
         Note ("without any output it uses {0:0} ms of processor time in 5 s" -f ($mixbar.TotalProcessorTime.TotalMilliseconds - $cpu))
-        foreach ($card in $cards) { $null = Ask-Admin "enable $card" }
+        foreach ($id in $all) { $null = Ask-Admin "on $id" }
         Wait-Outputs $all.Count
         Note "they are back: $(Get-Now)"
         Check-Recorded 'after all outputs were gone and came back'
@@ -137,7 +131,8 @@ try {
         Note "format was $was, now $([Sound]::SetFormat($id, 44100, 16))"
         Check 'the format of the device is another' ([Sound]::Format($id) -ne $was -and [Sound]::Format($id) -match '^\d') ([Sound]::Format($id))
         Check-Recorded 'after the format of the device changed'
-        Note "back: $([Sound]::SetFormat($id, 48000, $(if ($was -match '24 bit|32 bit') { 24 } else { 16 })))"
+        $rate = [int]($was -replace '\D.*')
+        foreach ($bits in 24, 16) { if ([Sound]::Format($id) -notmatch "^$rate") { Note "back, with $bits bit: $([Sound]::SetFormat($id, $rate, $bits)), $([Sound]::Format($id))" } }
         Check-Recorded 'after it changed back'
     }
     Do-Part 'mute' {
@@ -167,9 +162,13 @@ try {
         $file = Get-Saved
         $null = Show-Overlay
         Look 'rec-folder-before' 'the file that was saved is in the list of the replay panel' @(560, 40, 380, 540)
-        Click-At (560 + 355) (40 + 395)
+        # The list is lower while the panel says that what it records is very quiet.
+        foreach ($y in 421, 395) {
+            if ([Desk]::ClassOf([Desk]::GetForegroundWindow()) -eq 'CabinetWClass') { break }
+            Click-At (560 + 355) (40 + $y)
+            $null = Wait-For { [Desk]::ClassOf([Desk]::GetForegroundWindow()) -eq 'CabinetWClass' } 6000
+        }
         $shell = New-Object -ComObject Shell.Application
-        $null = Wait-For { [Desk]::ClassOf([Desk]::GetForegroundWindow()) -eq 'CabinetWClass' } 10000
         Start-Sleep -Milliseconds 1000
         $front = [Desk]::GetForegroundWindow()
         $window = @($shell.Windows() | Where-Object { $_.HWND -eq [int64]$front })[0]
@@ -207,7 +206,7 @@ try {
 } catch {
     Check "the script came to its end: $_ at line $($_.InvocationInfo.ScriptLineNumber)" $false ''
 } finally {
-    foreach ($card in $cards) { try { $null = Ask-Admin "enable $card" } catch { } }
+    foreach ($id in $all) { try { $null = Ask-Admin "on $id" } catch { } }
     Stop-Tones
     [IO.File]::WriteAllText("$Out\log.txt", (Read-Shared "$MixbarData\mixbar.log"))
     Say "$script:wrong wrong"

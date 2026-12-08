@@ -171,6 +171,7 @@ public static class Sound {
         [PreserveSig] int GetShareMode(); [PreserveSig] int SetShareMode();
         [PreserveSig] int GetPropertyValue(); [PreserveSig] int SetPropertyValue();
         [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string id, int visible);
     }
 
     static IEnumerator All() { return (IEnumerator)new Enumerator(); }
@@ -208,6 +209,8 @@ public static class Sound {
     public static void SetDefault(string id) {
         for (int role = 0; role < 3; role++) Marshal.ThrowExceptionForHR(((IPolicy)new PolicyClient()).SetDefaultEndpoint(id, role));
     }
+    // "Disable" and "Enable" of an output in the sound settings.
+    public static string Show(string id, bool visible) { return "0x" + ((IPolicy)new PolicyClient()).SetEndpointVisibility(id, visible ? 1 : 0).ToString("X8"); }
     public static float Volume(string id) { var v = Get<IVolume>(id); if (v == null) return -1; float l; v.GetScalar(out l); return l; }
     public static void SetVolume(string id, float l) { Get<IVolume>(id).SetScalar(l, IntPtr.Zero); }
     public static bool Muted(string id) { int m; Get<IVolume>(id).GetMute(out m); return m != 0; }
