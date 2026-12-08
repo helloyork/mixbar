@@ -4,6 +4,7 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/panels/noise_panel.h"
 #include "features/panels/who_panel.h"
 #include "features/replay.h"
 #include "features/solo.h"
@@ -47,6 +48,7 @@ void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
     RegisterReplay(services, actions, std::make_shared<Replay>(services.settings));
     const auto listening = std::make_shared<Listening>(sessions);
     RegisterWho(services, actions, panels, listening);
+    RegisterNoise(services, panels, listening);
 }
 
 }  // namespace mixbar

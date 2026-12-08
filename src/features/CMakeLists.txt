@@ -3,5 +3,5 @@ add_library(mixbar_features STATIC features.cpp media.cpp mute.cpp output.cpp so
 target_link_libraries(mixbar_features PUBLIC mixbar_core mixbar_audio mixbar_media mixbar_ui wheel)
 target_sources(mixbar_features PRIVATE replay.cpp)
 # The panels that listen and record.
-target_sources(mixbar_features PRIVATE panels/listening.cpp panels/panel_parts.cpp
+target_sources(mixbar_features PRIVATE panels/listening.cpp panels/noise_panel.cpp panels/panel_parts.cpp
     panels/time_words.cpp panels/who_panel.cpp)
