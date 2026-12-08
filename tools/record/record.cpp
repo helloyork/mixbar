@@ -9,7 +9,7 @@
 //        what running it costs, and what is left of it afterwards. --draw also reads the newest sound and a
 //        waveform of all of it 60 times a second
 //   record share <source>
-//        several users of one source, coming and going while a tone plays: one thread for all of them
+//        several users of one source, coming and going while a steady tone plays: one thread for all of them
 //   record cycles <source> <n>
 //        starts and stops n times; what that leaves behind
 //   record draw <n>
@@ -469,6 +469,13 @@ int Analyse() {
     const double n = static_cast<double>(phases.size());
     for (const auto& [t, p] : phases) st += t, sp += p, stt += t * t, stp += t * p;
     const double slope = n > 1 ? (n * stp - st * sp) / (n * stt - st * st) : 0, at0 = (sp - slope * st) / n;
+    if (mixed) {
+        // What others play has something at this frequency too. Over the whole length it counts least; how much
+        // it can be is seen right beside the tone.
+        loudest = quietest = std::abs(Tone(x, 0, steps * step, hz, wav.rate));
+        const double beside = std::max(std::abs(Tone(x, 0, steps * step, hz - 20, wav.rate)), std::abs(Tone(x, 0, steps * step, hz + 20, wav.rate)));
+        Print(Fmt(L"      20 Hz beside the tone there is %.1f dBFS of other sound", Db(beside)));
+    }
     double worst = 0;
     for (const auto& [t, p] : phases) worst = std::max(worst, std::abs(p - at0 - slope * t));
     const double found = hz + slope / (2 * kPi);
