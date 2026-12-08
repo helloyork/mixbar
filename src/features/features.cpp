@@ -37,11 +37,13 @@ private:
 void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Panels& panels) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
-    RegisterOutput(services, actions);
-    RegisterMedia(services, actions, std::make_shared<media::Players>());
+    const auto outputs = std::make_shared<Outputs>(services);
+    RegisterOutput(services, actions, outputs);
+    const auto players = std::make_shared<PlayerControl>(services);
+    RegisterMedia(services, actions, players);
     const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
     RegisterMute(services, actions, sessions);
-    RegisterSolo(services, actions, sessions);
+    const std::shared_ptr<SoloStatus> solo = RegisterSolo(services, actions, sessions);
 }
 
 }  // namespace mixbar

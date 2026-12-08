@@ -5,10 +5,27 @@
 
 namespace mixbar {
 
+std::shared_ptr<void> SoloStatus::Watch(std::function<void()> changed) {
+    auto watcher = std::make_shared<std::function<void()>>(std::move(changed));
+    watchers_.push_back(watcher);
+    return watcher;
+}
+
+void SoloStatus::Set(bool on, const audio::Target& target) {
+    if (on == on_ && target.pid == target_.pid && target.path == target_.path) return;
+    on_ = on;
+    target_ = target;
+    std::erase_if(watchers_, [](const auto& w) { return w.expired(); });
+    const auto all = watchers_;  // a call may add one
+    for (const auto& weak : all)
+        if (const auto watcher = weak.lock()) (*watcher)();
+}
+
 namespace {
 
 constexpr wchar_t kHeadphone = 0xE7F6, kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
 constexpr wchar_t kSection[] = L"solo";  // in state.json
+constexpr wchar_t kEnded[] = L"Solo 已结束，其他程序的声音已恢复";
 
 // How long exiting may take to give the sound back. It takes a few milliseconds unless the audio service
 // hangs, and then the next start does it.
@@ -24,8 +41,10 @@ bool MayExist(const std::wstring& path) {
 
 class Solo : public SectorAction {
 public:
-    Solo(Services& services, std::shared_ptr<audio::Sessions> sessions, std::function<bool(const std::wstring&)> exists)
-        : services_(services), sessions_(std::move(sessions)) {
+    Solo(Services& services, std::shared_ptr<audio::Sessions> sessions, std::function<bool(const std::wstring&)> exists,
+         std::shared_ptr<SoloStatus> status)
+        : services_(services), sessions_(std::move(sessions)), status_(std::move(status)) {
+        status_->SetEnd([this](HWND window) { End(window, kEnded); });
         if (!services_.state.Root().Find(kSection)) return;
         rules_.Load(services_.state.Root()[kSection], exists ? exists : MayExist);
         Store();  // without what Load dropped
@@ -39,6 +58,8 @@ public:
         alive_.reset();
         targetEnd_.reset();
         rules_.Stop();
+        status_->SetEnd(nullptr);
+        Tell();
         std::vector<audio::Change> changes;
         while (rules_.Owes()) {
             const std::optional<audio::Listing> now = sessions_->ApplyAndWait(std::move(changes), kExitMs);
@@ -59,7 +80,7 @@ public:
 
     void Run(HWND foreground) override {
         if (rules_.On() || starting_) {
-            End(foreground, L"Solo 已结束，其他程序的声音已恢复");
+            End(foreground, kEnded);
             return;
         }
         starting_ = ++requests_;
@@ -104,6 +125,7 @@ private:
         services_.notices.Show(
             {l.front.name, L"Solo 已开启，其他程序已静音", l.front.path, kHeadphone, ui::Notice::Tone::Plain, window});
         services_.sectorsChanged();
+        Tell();
     }
 
     void End(HWND window, const wchar_t* text) {
@@ -118,7 +140,10 @@ private:
         services_.notices.Show({target.name, text, target.path, kVolume, ui::Notice::Tone::Plain, window});
         services_.sectorsChanged();
         news_ = L" off;";
+        Tell();
     }
+
+    void Tell() { status_->Set(rules_.On(), rules_.On() ? rules_.Target() : audio::Target{}); }
 
     // Does what the rules say about these sessions. False if Solo is starting and did not, because what
     // to restore could not be written down.
@@ -168,14 +193,19 @@ private:
             // The program may have another window, or have started itself again.
             sessions_->Read(nullptr, Alive([this](const audio::Listing& l) {
                 if (!rules_.On()) return;
-                if (rules_.GoOnWithAnother(l.sessions)) WatchTarget();
-                else End(nullptr, L"程序已退出，Solo 已结束");
+                if (rules_.GoOnWithAnother(l.sessions)) {
+                    WatchTarget();
+                    Tell();
+                } else {
+                    End(nullptr, L"程序已退出，Solo 已结束");
+                }
             }));
         });
     }
 
     Services& services_;
     std::shared_ptr<audio::Sessions> sessions_;
+    std::shared_ptr<SoloStatus> status_;
     std::shared_ptr<int> alive_ = std::make_shared<int>();
     SoloRules rules_;
     int requests_ = 0, starting_ = 0;  // the request that is waiting for its first list; 0 for none
@@ -186,9 +216,11 @@ private:
 
 }  // namespace
 
-void RegisterSolo(Services& services, Actions& actions, std::shared_ptr<audio::Sessions> sessions,
-                  std::function<bool(const std::wstring&)> exists) {
-    actions.Add(L"solo", std::make_unique<Solo>(services, std::move(sessions), std::move(exists)));
+std::shared_ptr<SoloStatus> RegisterSolo(Services& services, Actions& actions, std::shared_ptr<audio::Sessions> sessions,
+                                         std::function<bool(const std::wstring&)> exists) {
+    auto status = std::make_shared<SoloStatus>();
+    actions.Add(L"solo", std::make_unique<Solo>(services, std::move(sessions), std::move(exists), status));
+    return status;
 }
 
 }  // namespace mixbar

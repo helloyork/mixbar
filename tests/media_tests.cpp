@@ -1,6 +1,8 @@
 // What follows from the state of the media players: which one is meant, what play/pause does, where in
 // the piece it is, and what the sector and the notices say.
 #include "check.h"
+#include "fake_players.h"
+#include "fake_sessions.h"
 #include "features/media.h"
 
 using namespace mixbar;
@@ -175,4 +177,52 @@ TEST(MediaNoticesOnlyWhenItDidNotWork) {
     const auto previous = MediaNotice(Command::Previous, {K::NotPossible, L"Spotify"});
     CHECK(next && previous && next->text != previous->text && next->glyph != previous->glyph);
     CHECK(MediaNotice(Command::Pause, {K::Refused, L"Spotify"}));
+}
+
+// ---- what the sectors and the panel share
+
+TEST(MediaChoiceOfPlayerIsKeptAndObeyedAtOnce) {
+    Store settings, state;
+    FakeNotices notices;
+    FakeShell shell;
+    Services services{settings, state, notices, shell};
+    settings.Section(L"media").Set(L"player", L"music");
+    const auto system = std::make_shared<FakePlayers>();
+    const auto players = std::make_shared<PlayerControl>(services, system);
+    Actions actions;
+    RegisterMedia(services, actions, players);
+    CHECK(system->Chosen() == L"music");  // from the file
+
+    SectorAction& toggle = *actions.Find(L"media.play_pause");
+    toggle.Describe(nullptr);
+    system->Set(Of({Make(L"video", Playback::Playing), Make(L"music", Playback::Paused)}, 0));
+    CHECK(toggle.Describe(nullptr).label == L"播放");
+    players->Choose(L"");
+    CHECK(!settings.Root()[L"media"].Find(L"player"));
+    CHECK(toggle.Describe(nullptr).label == L"暂停");
+    toggle.Run(nullptr);
+    CHECK(system->sent.size() == 1 && system->sent[0].player->id == L"video" && system->sent[0].command == Command::Pause);
+    CHECK(system->Subscribers() == 0);  // the wheel has closed
+    players->Choose(L"music");
+    CHECK(settings.Root()[L"media"][L"player"].AsString() == L"music" && system->Chosen() == L"music");
+}
+
+TEST(MediaFailuresAreReportedWhoeverAsked) {
+    Store settings, state;
+    FakeNotices notices;
+    FakeShell shell;
+    Services services{settings, state, notices, shell};
+    const auto system = std::make_shared<FakePlayers>();
+    PlayerControl players(services, system);
+    std::vector<bool> worked;
+    const PlayerRef ref{L"music", 0};
+    const auto done = [&](bool ok) { worked.push_back(ok); };
+    players.SendTo(&ref, Command::Seek, nullptr, 90s, done);
+    players.SendTo(&ref, Command::Seek, nullptr, 95s, done);
+    CHECK(system->sent.size() == 2 && system->sent[0].position == 90s);
+    system->sent[0].done({Outcome::Kind::Done, L"Music"});
+    CHECK(notices.shown.empty());
+    system->sent[1].done({Outcome::Kind::NotPossible, L"Music"});
+    CHECK(notices.shown.size() == 1 && notices.shown[0].text == L"现在不能改变播放位置");
+    CHECK(worked == (std::vector<bool>{true, false}));
 }
