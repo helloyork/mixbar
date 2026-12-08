@@ -154,7 +154,7 @@ TEST(ReplaySectorOffersOnlyWhatThereIs) {
     CHECK(none.detail == L"未开启" && !none.on);
     Replay::State waiting;
     waiting.waiting = true;
-    CHECK(ReplaySector(waiting).label == none.label && ReplaySector(waiting).detail == L"等程序运行");
+    CHECK(ReplaySector(waiting).label == none.label && ReplaySector(waiting).detail == L"等待出声");
     Replay::State on;
     on.running = true;
     on.seconds = on.held = 30;

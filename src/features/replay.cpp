@@ -136,7 +136,7 @@ wheel::Item ReplaySector(const Replay::State& state) {
     wheel::Item item{L"存下回放", kRecord};
     if (!state.running) {
         item.label = L"回放缓冲";
-        item.detail = state.waiting ? L"等程序运行" : L"未开启";
+        item.detail = state.waiting ? L"等待出声" : L"未开启";
     } else {
         item.detail = state.held < 1 ? L"刚开始录" : L"最近" + Length(state.held);
     }
@@ -220,7 +220,7 @@ void Replay::Start(const audio::CaptureSource& source, const std::wstring& progr
 }
 
 void Replay::Wait(const std::wstring& program) {
-    if (state_.waiting && state_.program == program) return;
+    if (state_.waiting && state_.program == program && state_.seconds == ReplaySeconds(settings_)) return;
     capture_.reset();
     state_.running = false;
     state_.waiting = true;

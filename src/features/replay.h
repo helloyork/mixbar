@@ -50,7 +50,7 @@ public:
     // stays, as much of it as fits. With another source it is lost, unless `sameProgram` says that this is the
     // program it was before, started anew.
     virtual void Start(const audio::CaptureSource& source = {}, const std::wstring& program = {}, bool sameProgram = false);
-    // It is turned on, but the program to be recorded is not running: nothing is recorded, and nothing held, until
+    // It is turned on, but the program to be recorded is not there: nothing is recorded, and nothing held, until
     // whoever waits for the program calls Start.
     virtual void Wait(const std::wstring& program);
     virtual void Stop();
