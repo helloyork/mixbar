@@ -51,6 +51,7 @@ constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
 constexpr wchar_t kDefaultOverlayHotkey[] = L"win+shift+x";
 constexpr UINT kMsgHook = WM_APP + 10;  // from the keyboard hook, see hook.h
+constexpr wchar_t kGear = 0xE713;       // Settings
 
 class AppShell : public Shell {
 public:
@@ -261,6 +262,7 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             app->actions = Actions();
             app->widgets->Stop();
             app->overlay->StopPanels();
+            app->settings.Finish();
             app->state.Finish();
         }
         return 0;
@@ -419,19 +421,62 @@ struct Checks {
     std::optional<overlay::Screen> screen;  // --screen WxH@DPI: the overlay takes every monitor for this one
 };
 
-// The overlay's hotkey from settings.json: "overlay": { "hotkey": "win+shift+x" }, or "none" for none.
-std::vector<wheel::Chord> OverlayHotkey(const Store& settings, const wheel::Chord& wheelChord) {
+// What the user has to know about the two files as they were found at the start; nothing (an empty title) when all is
+// well. One card at most, and the one they can do something about comes first.
+ui::Notice AboutFiles(const Store& settings, const Store& state) {
+    ui::Notice n;
+    n.glyph = kGear;
+    n.tone = ui::Notice::Tone::Quiet;
+    if (settings.Found() == Store::Trouble::Broken) {
+        n.title = Fmt(L"settings.json 第 %d 行有错误", settings.BrokenLine());
+        n.text = L"从这里开始的设置没有生效，改正后请重新启动 Mixbar";
+    } else if (settings.Found() == Store::Trouble::Locked) {
+        n.title = L"打不开 settings.json";
+        n.text = L"这次使用默认设置，修改不会保存";
+    } else if (state.Found() == Store::Trouble::Broken) {
+        n.title = L"state.json 已损坏";
+        n.text = L"面板和挂件可能没有全部恢复";
+    } else if (state.Found() == Store::Trouble::Locked) {
+        n.title = L"打不开 state.json";
+        n.text = L"面板和挂件没有恢复，这次的布局不会保存";
+    }
+    return n;
+}
+
+// Says that what was changed is only in memory.
+void TellWhenLost(Store& store, const wchar_t* title, ui::Notices& notices) {
+    store.OnLost([title, &notices](unsigned long error) {
+        ui::Notice n;
+        n.title = title;
+        n.text = error == ERROR_DISK_FULL || error == ERROR_HANDLE_DISK_FULL ? L"磁盘空间不足"
+                 : error == ERROR_ACCESS_DENIED || error == ERROR_WRITE_PROTECT
+                     ? L"没有写入 Mixbar 数据文件夹的权限"
+                     : Fmt(L"写入文件时出错（错误 %u）", error);
+        n.glyph = kGear;
+        n.tone = ui::Notice::Tone::Quiet;
+        notices.Show(n);
+    });
+}
+
+// The overlay's hotkey from settings.json: "overlay": { "hotkey": "win+shift+x" }, or "none" for none. When what it
+// says cannot be used, `wrong` becomes what to tell the user.
+std::vector<wheel::Chord> OverlayHotkey(const Store& settings, const wheel::Chord& wheelChord, ui::Notice* wrong) {
     const std::wstring text = settings.Root()[L"overlay"][L"hotkey"].AsString(kDefaultOverlayHotkey);
     if (text == L"none") return {};
+    const auto tell = [&](std::wstring instead) {
+        *wrong = {L"叠层的热键不能是「" + text + L"」", std::move(instead), {}, kGear, ui::Notice::Tone::Quiet};
+    };
     wheel::Chord chord;
     // A letter or a digit that is also typed could not be typed any more.
     const auto typed = [](const wheel::Chord& c) { return !(c.mods & ~wheel::kModShift) && (c.vk < VK_F1 || c.vk > VK_F24); };
     if (!wheel::ParseChord(text, &chord) || typed(chord)) {
         Log(L"settings: %ls cannot be the overlay's hotkey; it stays %ls", text.c_str(), kDefaultOverlayHotkey);
         wheel::ParseChord(kDefaultOverlayHotkey, &chord);
+        tell(L"仍然使用 " + wheel::FormatChord(chord));
     }
     if (chord == wheelChord) {
         Log(L"settings: the overlay's hotkey is the wheel's, and the wheel keeps it");
+        tell(L"轮盘在用它，叠层现在没有热键");
         return {};
     }
     return {chord};
@@ -519,7 +564,8 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };
 
     const std::wstring chordText = wheel::FormatChord(app.chord);
-    const std::vector<wheel::Chord> hotkeys = OverlayHotkey(app.settings, app.chord);
+    ui::Notice wrongHotkey;
+    const std::vector<wheel::Chord> hotkeys = OverlayHotkey(app.settings, app.chord, &wrongHotkey);
     const std::wstring overlayText = hotkeys.empty() ? L"" : wheel::FormatChord(hotkeys[0]);
     if (!app.hook.Start(app.chord, app.host, kMsgHook, {}, hotkeys)) {
         Log(L"keyboard hook failed (%u)", GetLastError());
@@ -528,8 +574,12 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     app.tray.Add(app.host, L"Mixbar\n" + chordText + L"  呼出轮盘" + (hotkeys.empty() ? L"" : L"\n" + overlayText + L"  打开叠层"));
     Log(L"Mixbar %hs started; wheel on %ls, overlay on %ls", MIXBAR_VERSION, chordText.c_str(),
         hotkeys.empty() ? L"no hotkey" : overlayText.c_str());
+    TellWhenLost(app.settings, L"设置没能保存", app.notices);
+    TellWhenLost(app.state, L"布局没能保存", app.notices);
     app.overlay->StartPanels();
     app.widgets->Start();
+    if (ui::Notice n = AboutFiles(app.settings, app.state); !n.title.empty() || !(n = wrongHotkey).title.empty())
+        app.notices.Show(n);
     if (checks.openings > 0) TimeWheel(app, checks.openings);
     if (checks.overlayOpenings > 0) overlay::TimeOverlay(*app.overlay, app.panels, checks.overlayOpenings);
     if (checks.openings > 0 || checks.overlayOpenings > 0) DestroyWindow(app.host);

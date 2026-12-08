@@ -254,6 +254,15 @@ TEST(StoreNeverOverwritesAFileItCouldNotOpen) {
     CHECK(!s.Load(path, 0));
     CHECK(s.Found() == Store::Trouble::Locked);
     CloseHandle(lock);
+    // Found says it all, right at the start. It would be wrong to say later that the folder cannot be written.
+    const UiThread ui;
+    int told = 0;
+    s.OnLost([&](unsigned long) { ++told; });
+    s.Section(L"b").Set(L"x", 1);
+    s.SaveSoon();
+    s.Finish();
+    HandlePosted();
+    CHECK(told == 0);
     s.Section(L"b");
     CHECK(!s.Save());
     Store again;
