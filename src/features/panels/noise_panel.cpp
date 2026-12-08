@@ -147,7 +147,7 @@ public:
         });
         view_.list = &root->Add<CalmList>();
         view_.list->SetGrow(1);
-        view_.empty = &root->Add<EmptyNote>();
+        view_.empty = &root->Add<Placeholder>();
         view_.empty->SetGrow(1);
         root->Add<Divider>();
         view_.note = &root->Add<RecordingNote>();
@@ -217,7 +217,7 @@ private:
     struct {
         Ticker* ticker = nullptr;
         CalmList* list = nullptr;
-        EmptyNote* empty = nullptr;
+        Placeholder* empty = nullptr;
         RecordingNote* note = nullptr;
     } view_;
 };

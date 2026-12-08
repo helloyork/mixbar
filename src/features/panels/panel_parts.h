@@ -73,18 +73,6 @@ private:
     ui::IconButton* mute_;
 };
 
-// In the middle of the panel when there is nothing to list: what that means, and what to do about it.
-class EmptyNote : public ui::Column {
-public:
-    EmptyNote();
-    void Set(wchar_t glyph, const std::wstring& title, const std::wstring& text);
-
-private:
-    ui::Icon* glyph_;
-    ui::Label* title_;
-    ui::Label* text_;
-};
-
 class RecordingSign;
 
 // At the foot of a panel that records: the sign that it does, since when, what it records and what ends that.

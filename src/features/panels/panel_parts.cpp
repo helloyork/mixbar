@@ -103,29 +103,6 @@ void HeardRow::Bind(const audio::Source& who, ProgramMutes::State mute) {
     mute_->SetEnabled(!gone);
 }
 
-// ---- EmptyNote
-
-EmptyNote::EmptyNote() : Column(6.0f) {
-    SetPadding({24, 8, 24, 8});
-    Add<Spacer>();
-    glyph_ = &Add<Icon>(wchar_t(0), 24.0f, theme::kTextFaint);
-    glyph_->SetAlign(Align::Center);
-    glyph_->SetMargin({0, 0, 0, 4});
-    title_ = &Add<Label>(L"", TextStyle::Strong);
-    title_->SetTextAlign(TextAlign::Center);
-    title_->SetWrap(true);
-    text_ = &Add<Label>(L"", TextStyle::Caption);
-    text_->SetTextAlign(TextAlign::Center);
-    text_->SetWrap(true);
-    Add<Spacer>();
-}
-
-void EmptyNote::Set(wchar_t glyph, const std::wstring& title, const std::wstring& text) {
-    glyph_->SetGlyph(glyph);
-    title_->SetText(title);
-    text_->SetText(text);
-}
-
 // ---- RecordingNote
 
 RecordingNote::RecordingNote() : Column(3.0f) {

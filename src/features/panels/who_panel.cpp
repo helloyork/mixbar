@@ -275,7 +275,7 @@ public:
         view_.list = &root->Add<CalmList>();
         view_.list->SetGrow(1);
         view_.list->Content().SetPadding({8, 2, 8, 8});
-        view_.empty = &root->Add<EmptyNote>();
+        view_.empty = &root->Add<Placeholder>();
         view_.empty->SetGrow(1);
         root->Add<Divider>();
         view_.note = &root->Add<RecordingNote>();
@@ -331,7 +331,7 @@ private:
         Ticker* ticker = nullptr;
         Axis* axis = nullptr;
         CalmList* list = nullptr;
-        EmptyNote* empty = nullptr;
+        Placeholder* empty = nullptr;
         RecordingNote* note = nullptr;
     } view_;
 };

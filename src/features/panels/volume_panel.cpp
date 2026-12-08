@@ -284,7 +284,7 @@ private:
         list_->SetVisible(!noDevice && !none);
         nothing_->SetVisible(noDevice || none);
         divider_->SetVisible(!noDevice);
-        if (noDevice) nothing_->Set(kSpeakers, L"没有可用的输出设备", L"连接扬声器或耳机后会显示音量。");
+        if (noDevice) nothing_->Set(kSpeakers, L"没有输出设备", L"接上耳机或音箱后会显示音量。");
         else if (none) nothing_->Set(kEqualizer, L"没有正在使用声音的程序", L"程序开始播放后会出现在这里。");
         list_->Sync<ProgramRow>(rows_.Rows(), [](const VolumeRow& r) { return r.key; },
                                 [this](ProgramRow& row, const VolumeRow& r) {

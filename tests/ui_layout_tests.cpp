@@ -175,7 +175,7 @@ TEST(UiNoticeCardFitsWhatItSays) {
 TEST(UiPlaceholderIsInTheMiddleAndGivesUpWhatHasNoRoom) {
     Stage s(1, {400, 400});
     Layer& layer = s.Add({0, 0, 300, 300});
-    auto& view = layer.SetRoot<Placeholder>(wchar_t(0xE7F5), L"没有可用的输出设备", L"连接扬声器或耳机后会出现在这里。");
+    auto& view = layer.SetRoot<Placeholder>(wchar_t(0xE7F5), L"没有输出设备", L"接上耳机或音箱后会出现在这里。");
     s.scene.Layout();
     const View &icon = *view.Children()[0], &text = *view.Children()[1], &detail = *view.Children()[2];
     CHECK(icon.Bounds().h > 0 && text.Bounds().y > icon.Bounds().Bottom() && detail.Bounds().y > text.Bounds().Bottom());

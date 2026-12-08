@@ -137,7 +137,7 @@ ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::Swi
     case Kind::NoDevices:
         n.title = L"输出设备";
         n.glyph = kSpeakers;
-        n.text = L"没有可用的输出设备";
+        n.text = L"没有可用的设备";
         break;
     case Kind::OnlyOne: n.text = L"没有其他输出设备可以切换"; break;
     case Kind::AllSkipped: n.text = L"其他输出设备都已设为跳过"; break;

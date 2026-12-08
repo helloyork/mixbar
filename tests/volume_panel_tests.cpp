@@ -321,7 +321,7 @@ struct Bench {
         stage = std::make_unique<PanelStage>(*panel, size.w > 0 ? size : panel->Info().size, 1.0f);
         Settle();
         // The device is found on another thread.
-        HandleUntil([&] { return Says(*stage->content, device.volume ? device.name : L"没有可用的输出设备"); });
+        HandleUntil([&] { return Says(*stage->content, device.volume ? device.name : L"没有输出设备"); });
         stage->scene.Layout();
     }
     // Everything that was asked for is answered.
@@ -553,7 +553,7 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
     b.panel = nullptr;
     b.device = {};
     b.Open();
-    CHECK(Says(*b.stage->content, L"没有可用的输出设备") && !FindView<ui::List>(*b.stage->content));
+    CHECK(Says(*b.stage->content, L"没有输出设备") && !FindView<ui::List>(*b.stage->content));
     CHECK(!FindView<ui::Slider>(*b.stage->content));
 }
 
