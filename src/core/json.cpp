@@ -33,7 +33,7 @@ class Reader {
 public:
     explicit Reader(std::string_view text) : s_(text) {}
 
-    std::optional<Value> Document(std::wstring* error) {
+    std::optional<Value> Document(Failure* failure) {
         Value v;
         bool ok = Any(&v, 0);
         if (ok) {
@@ -41,9 +41,10 @@ public:
             if (at_ != s_.size()) ok = Fail(L"there is something after the end");
         }
         if (ok) return v;
-        if (error) {
-            const auto line = 1 + std::count(s_.begin(), s_.begin() + std::min(at_, s_.size()), '\n');
-            *error = L"line " + std::to_wstring(line) + L": " + why_;
+        if (failure) {
+            failure->line = 1 + static_cast<int>(std::count(s_.begin(), s_.begin() + std::min(at_, s_.size()), '\n'));
+            failure->why = why_;
+            failure->before = std::move(v);
         }
         return std::nullopt;
     }
@@ -56,6 +57,12 @@ private:
     char Peek() const { return at_ < s_.size() ? s_[at_] : '\0'; }
     void Space() {
         while (at_ < s_.size() && (s_[at_] == ' ' || s_[at_] == '\t' || s_[at_] == '\n' || s_[at_] == '\r')) ++at_;
+    }
+    // Whether a member or an item is kept when something is wrong in it or after it. A number at the very end of a
+    // text that was cut off may have had more digits.
+    bool Keeps(const Value& v, bool read) const {
+        if (!read) return v.IsObject() || v.IsArray();
+        return at_ < s_.size() || v.type() != Value::Type::Number;
     }
     bool Word(std::string_view w) {
         if (s_.substr(at_, w.size()) != w) return Fail(L"not a value");
@@ -96,8 +103,9 @@ private:
             if (Peek() != ':') return Fail(L"expected ':' after a member name");
             ++at_;
             Value v;
-            if (!Any(&v, depth + 1)) return false;
-            out->Set(key, std::move(v));
+            const bool read = Any(&v, depth + 1);
+            if (Keeps(v, read)) out->Set(key, std::move(v));
+            if (!read) return false;
             Space();
             const char c = Peek();
             if (c != ',' && c != '}') return Fail(L"expected ',' or '}'");
@@ -113,8 +121,9 @@ private:
         if (Peek() == ']') return ++at_, true;
         for (;;) {
             Value v;
-            if (!Any(&v, depth + 1)) return false;
-            out->Append(std::move(v));
+            const bool read = Any(&v, depth + 1);
+            if (Keeps(v, read)) out->Append(std::move(v));
+            if (!read) return false;
             Space();
             const char c = Peek();
             if (c != ',' && c != ']') return Fail(L"expected ',' or ']'");
@@ -321,9 +330,9 @@ void Value::Remove(std::wstring_view key) {
     std::erase_if(members_, [&](const Member& m) { return m.first == key; });
 }
 
-std::optional<Value> Parse(std::string_view utf8, std::wstring* error) {
+std::optional<Value> Parse(std::string_view utf8, Failure* failure) {
     if (utf8.substr(0, 3) == "\xEF\xBB\xBF") utf8.remove_prefix(3);
-    return Reader(utf8).Document(error);
+    return Reader(utf8).Document(failure);
 }
 
 std::string Dump(const Value& v) {

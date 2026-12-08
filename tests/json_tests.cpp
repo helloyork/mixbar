@@ -1,10 +1,13 @@
 #include <windows.h>
 
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "check.h"
 #include "core/json.h"
 #include "core/store.h"
+#include "posted.h"
 
 using namespace mixbar;
 
@@ -33,9 +36,31 @@ TEST(JsonRefusesWhatIsNotJson) {
                             "\"\xff\"", "\"a\nb\"", "true false", "1e999"})
         CHECK(!json::Parse(bad));
     CHECK(!json::Parse(std::string(100000, '[')));
-    std::wstring error;
-    CHECK(!json::Parse("{\n\"a\": 1,\n\"b\" 2\n}", &error));
-    CHECK(error.starts_with(L"line 3:"));
+    json::Failure failure;
+    CHECK(!json::Parse("{\n\"a\": 1,\n\"b\" 2\n}", &failure));
+    CHECK(failure.line == 3 && !failure.why.empty() && failure.before[L"a"].AsInt() == 1);
+}
+
+// A comma forgotten, a file cut off: what was there before that still counts.
+TEST(JsonGivesWhatComesBeforeTheMistake) {
+    const std::string whole = R"({"a": {"b": [1, {"c": "d", "e": 23}], "f": true}, "g": 456})";
+    const auto before = [&](size_t length) {
+        json::Failure failure;
+        CHECK(!json::Parse(whole.substr(0, length), &failure));
+        return failure.before;
+    };
+    CHECK(before(0).IsNull() && before(1).IsObject());
+    const json::Value inD = before(whole.find("d\"") + 1);  // the text is not closed
+    CHECK(inD[L"a"][L"b"].Items().size() == 2 && inD[L"a"][L"b"].Items()[1].Members().empty());
+    const json::Value in23 = before(whole.find("23") + 1);  // 2 would be wrong
+    CHECK(in23[L"a"][L"b"].Items()[1][L"c"].AsString() == L"d" && !in23[L"a"][L"b"].Items()[1].Find(L"e"));
+    const json::Value inTrue = before(whole.find("true") + 2);
+    CHECK(inTrue[L"a"][L"b"].Items()[1][L"e"].AsInt() == 23 && !inTrue[L"a"].Find(L"f"));
+    CHECK(before(whole.size() - 1)[L"a"][L"f"].AsBool() && !before(whole.size() - 1).Find(L"g"));
+    for (size_t n = 0; n < whole.size(); ++n) before(n);
+
+    json::Failure comma;
+    CHECK(!json::Parse("{\"a\": 1 \"b\": 2}", &comma) && comma.before[L"a"].AsInt() == 1 && !comma.before.Find(L"b"));
 }
 
 TEST(JsonReadsEscapesAndAByteOrderMark) {
@@ -63,6 +88,11 @@ bool Exists(const std::wstring& path) {
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 
+std::string ReadText(const std::wstring& path) {
+    std::ifstream f(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
 void WriteText(const std::wstring& path, const char* text) {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
     DWORD n = 0;
@@ -85,17 +115,82 @@ TEST(StoreKeepsWhatWasSaved) {
     DeleteFileW(path.c_str());
 }
 
-TEST(StoreKeepsAFileItCannotParse) {
+TEST(StoreUsesABrokenFileAsFarAsItGoesAndKeepsIt) {
     const std::wstring path = TempFile(L"broken.json");
-    WriteText(path, "{ \"a\": ");
+    const char* const broken = "{\n  \"a\": 1,\n  \"b\": {\"c\": 2},\n  \"d\" 3\n}";
+    WriteText(path, broken);
     Store s;
     CHECK(!s.Load(path));
-    CHECK(Exists(path + L".bad"));
-    s.Section(L"b");
+    CHECK(s.Found() == Store::Trouble::Broken && s.BrokenLine() == 4);
+    CHECK(s.Root()[L"a"].AsInt() == 1 && s.Root()[L"b"][L"c"].AsInt() == 2);
+    // Where its owner will look for it, until there is something to write.
+    CHECK(ReadText(path) == broken && !Exists(path + L".bak"));
+    s.Section(L"b").Set(L"c", 5);
     CHECK(s.Save());
-    CHECK(Exists(path));
+    CHECK(ReadText(path + L".bak") == broken);
+    Store again;
+    CHECK(again.Load(path) && again.Root()[L"b"][L"c"].AsInt() == 5);
+
+    // The next one that is broken does not take the place of the first.
+    WriteText(path, "");
+    CHECK(!again.Load(path));
+    WriteText(path, "[1]");
+    CHECK(!again.Load(path) && again.Root().IsObject());
+    again.Section(L"e");
+    CHECK(again.Save());
+    CHECK(ReadText(path + L".bak") == broken && ReadText(path + L".bak2") == "[1]");
+    for (const wchar_t* end : {L"", L".bak", L".bak2"}) DeleteFileW((path + end).c_str());
+}
+
+// Somebody opens settings.json in an editor while Mixbar runs, and then flips a switch in a panel.
+TEST(StoreDoesNotDestroyWhatWasEditedMeanwhile) {
+    const std::wstring path = TempFile(L"edited.json");
+    Store s;
+    s.Load(path);
+    s.Section(L"a").Set(L"x", 1);
+    CHECK(s.Save());
+    WriteText(path, "{\"mine\": true}");
+    s.Section(L"a").Set(L"x", 2);
+    CHECK(s.Save());
+    CHECK(ReadText(path + L".bak") == "{\"mine\": true}");
+    s.Section(L"a").Set(L"x", 3);
+    CHECK(s.Save());
+    CHECK(!Exists(path + L".bak2"));
+    // Or deletes it, to start afresh.
     DeleteFileW(path.c_str());
-    DeleteFileW((path + L".bad").c_str());
+    s.Section(L"a").Set(L"x", 4);
+    CHECK(s.Save() && Exists(path) && !Exists(path + L".bak2"));
+    for (const wchar_t* end : {L"", L".bak"}) DeleteFileW((path + end).c_str());
+}
+
+// A full disk and a folder that cannot be written look the same from here: the temporary file does not come about.
+TEST(StoreSaysOnceThatChangesAreLostAndWritesThemLater) {
+    const UiThread ui;
+    const std::wstring path = TempFile(L"lost.json");
+    DeleteFileW(path.c_str());
+    int told = 0;
+    unsigned long error = 0;
+    Store s;
+    s.Load(path);
+    s.OnLost([&](unsigned long e) { ++told, error = e; });
+    s.Section(L"a").Set(L"x", 1);
+    CHECK(s.Save());
+    CreateDirectoryW((path + L".tmp").c_str(), nullptr);
+    for (int i = 2; i < 5; ++i) {
+        s.Section(L"a").Set(L"x", i);
+        s.SaveSoon();
+        s.Finish();
+    }
+    HandlePosted();
+    CHECK(told == 1 && error != 0);
+    Store old;
+    CHECK(old.Load(path) && old.Root()[L"a"][L"x"].AsInt() == 1);  // what there was is still there
+    RemoveDirectoryW((path + L".tmp").c_str());
+    s.Finish();
+    CHECK(old.Load(path) && old.Root()[L"a"][L"x"].AsInt() == 4);
+    HandlePosted();
+    CHECK(told == 1);
+    DeleteFileW(path.c_str());
 }
 
 TEST(StoreSavesSoonWhatItHeldWhenAsked) {
@@ -156,7 +251,8 @@ TEST(StoreNeverOverwritesAFileItCouldNotOpen) {
     WriteText(path, "{\"a\": 1}");
     HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     Store s;
-    CHECK(!s.Load(path));
+    CHECK(!s.Load(path, 0));
+    CHECK(s.Found() == Store::Trouble::Locked);
     CloseHandle(lock);
     s.Section(L"b");
     CHECK(!s.Save());

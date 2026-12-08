@@ -66,9 +66,16 @@ private:
     std::vector<Member> members_;
 };
 
-// Reads UTF-8, with or without a byte order mark. On failure `error` says what is wrong and on
-// which line.
-std::optional<Value> Parse(std::string_view utf8, std::wstring* error = nullptr);
+// What is wrong with a text, and what could be read of it all the same.
+struct Failure {
+    int line = 0;
+    std::wstring why;
+    // Everything before the place. Objects and lists that were open there have what they had until then.
+    Value before;
+};
+
+// Reads UTF-8, with or without a byte order mark.
+std::optional<Value> Parse(std::string_view utf8, Failure* failure = nullptr);
 
 // UTF-8, indented by two spaces, ending in a newline.
 std::string Dump(const Value& v);
