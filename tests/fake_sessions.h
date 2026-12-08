@@ -126,6 +126,16 @@ public:
         subscribers_.push_back(std::make_shared<Handler>(std::move(changed)));
         return std::make_unique<Watch>(*this, subscribers_.back());
     }
+    std::unique_ptr<mixbar::audio::Subscription> SubscribeLevels(std::function<void(const mixbar::audio::Levels&)> heard) override {
+        levelSubscribers_.push_back(std::make_shared<LevelHandler>(std::move(heard)));
+        return std::make_unique<LevelWatch>(*this, levelSubscribers_.back());
+    }
+    // The meters have shown this.
+    void Hear(const mixbar::audio::Levels& levels) {
+        const auto all = levelSubscribers_;
+        for (const auto& s : all) (*s)(levels);
+    }
+    size_t LevelSubscribers() const { return levelSubscribers_.size(); }
     std::unique_ptr<mixbar::audio::Subscription> WhenProcessEnds(DWORD pid, std::function<void()> ended) override {
         ends[pid] = std::make_shared<std::function<void()>>(std::move(ended));
         return std::make_unique<End>(*this, pid);
@@ -150,6 +160,16 @@ private:
         FakeSessions& fake;
         std::shared_ptr<Handler> handler;
     };
+    using LevelHandler = std::function<void(const mixbar::audio::Levels&)>;
+    struct LevelWatch : mixbar::audio::Subscription {
+        LevelWatch(FakeSessions& f, std::shared_ptr<LevelHandler> h) : fake(f), handler(std::move(h)) {}
+        ~LevelWatch() override {
+            auto& all = fake.levelSubscribers_;
+            all.erase(std::remove(all.begin(), all.end(), handler), all.end());
+        }
+        FakeSessions& fake;
+        std::shared_ptr<LevelHandler> handler;
+    };
     struct End : mixbar::audio::Subscription {
         End(FakeSessions& f, DWORD p) : fake(f), pid(p) {}
         ~End() override { fake.ends.erase(pid); }
@@ -172,6 +192,7 @@ private:
 
     std::vector<Job> jobs_;
     std::vector<std::shared_ptr<Handler>> subscribers_;
+    std::vector<std::shared_ptr<LevelHandler>> levelSubscribers_;
     uint64_t tickets_ = 0, applied_ = 0;
 };
 
