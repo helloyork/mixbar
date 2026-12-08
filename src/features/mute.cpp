@@ -78,8 +78,6 @@ private:
             if (alive.expired()) return;
             const std::vector<size_t> now = audio::SessionsOf(target, l.sessions);
             const bool done = std::all_of(now.begin(), now.end(), [&](size_t i) { return l.sessions[i].muted == mute; });
-            Log(L"mute=%d %ls (pid %u): %zu sessions%ls", mute, target.path.c_str(), target.pid, now.size(),
-                done ? L"" : L", not all of them changed");
             if (!done)
                 services_.notices.Show({target.name, mute ? L"没能全部静音" : L"没能全部取消静音", target.path, kSilent,
                                         ui::Notice::Tone::Quiet, window});
@@ -87,6 +85,8 @@ private:
                 services_.notices.Show({target.name, L"已静音", target.path, kMute, ui::Notice::Tone::Off, window});
             else
                 services_.notices.Show({target.name, L"已取消静音", target.path, kVolume, ui::Notice::Tone::Plain, window});
+            Log(L"mute=%d %ls (pid %u): %zu sessions%ls", mute, target.path.c_str(), target.pid, now.size(),
+                done ? L"" : L", not all of them changed");
         });
     }
 

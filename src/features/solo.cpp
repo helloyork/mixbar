@@ -93,13 +93,13 @@ private:
             return;
         }
         rules_.Start(l.front);
+        news_ = Fmt(L" on for %ls (pid %u);", l.front.path.c_str(), l.front.pid);
         if (!Act(l, true)) {
             // Without a record of what to restore, a crash would leave every program silent.
             services_.notices.Show({l.front.name, L"不能保存恢复声音所需的记录，Solo 没有开启", l.front.path, kSilent,
                                     ui::Notice::Tone::Quiet, window});
             return;
         }
-        Log(L"solo: on for %ls (pid %u), %zu sessions muted", l.front.path.c_str(), l.front.pid, rules_.Records());
         WatchTarget();
         services_.notices.Show(
             {l.front.name, L"Solo 已开启，其他程序已静音", l.front.path, kHeadphone, ui::Notice::Tone::Plain, window});
@@ -115,9 +115,9 @@ private:
         // A list from now: the last one we had may be from before the latest mutes.
         sessions_->Read(nullptr, Alive([this](const audio::Listing& l) { Act(l); }));
         if (!wasOn) return;
-        Log(L"solo: off, %zu sessions to unmute", rules_.Records());
         services_.notices.Show({target.name, text, target.path, kVolume, ui::Notice::Tone::Plain, window});
         services_.sectorsChanged();
+        news_ = L" off;";
     }
 
     // Does what the rules say about these sessions. False if Solo is starting and did not, because what
@@ -132,20 +132,36 @@ private:
         if (refused) {
             rules_.Stop();
             changes = rules_.Step(l.sessions);  // forgets the new records: those sessions can all be heard
+            news_ = L" not started, because state.json could not be written;";
         }
-        for (const audio::Change& c : changes)
-            for (const audio::Session& s : l.sessions)
-                if (s.instance == c.instance) Log(L"solo: %ls %ls (pid %u)", *c.muted ? L"mute" : L"unmute", s.name.c_str(), s.pid);
-        if (!changes.empty()) applied_ = sessions_->Apply(std::move(changes));
+        if (!changes.empty()) {
+            const std::wstring what = Summary(changes, l.sessions);
+            applied_ = sessions_->Apply(std::move(changes));
+            news_ += what;
+        }
+        // One line, and after the sound has been seen to: every line opens the file again.
+        if (!news_.empty()) Log(L"solo:%ls", news_.c_str());
+        news_.clear();
         if (!rules_.On() && !starting_ && !rules_.Owes()) listening_.reset();
         return !refused;
+    }
+
+    // " mute Music (12), Chat (34)"
+    static std::wstring Summary(const std::vector<audio::Change>& changes, const std::vector<audio::Session>& sessions) {
+        std::wstring mute, unmute;
+        for (const audio::Change& c : changes)
+            for (const audio::Session& s : sessions)
+                if (s.instance == c.instance) {
+                    std::wstring& to = *c.muted ? mute : unmute;
+                    to += (to.empty() ? L" " : L", ") + s.name + L" (" + std::to_wstring(s.pid) + L")";
+                }
+        return (mute.empty() ? L"" : L" mute" + mute) + (unmute.empty() ? L"" : L" unmute" + unmute);
     }
 
     bool Store() {
         services_.state.Section(kSection) = rules_.Save();
         return services_.state.Save();
     }
-
 
     void WatchTarget() {
         targetEnd_ = sessions_->WhenProcessEnds(rules_.Target().pid, [this] {
@@ -164,6 +180,7 @@ private:
     SoloRules rules_;
     int requests_ = 0, starting_ = 0;  // the request that is waiting for its first list; 0 for none
     uint64_t applied_ = 0;             // ticket of our last change
+    std::wstring news_;                // for the next line in the log
     std::unique_ptr<audio::Subscription> listening_, targetEnd_;
 };
 
