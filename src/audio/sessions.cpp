@@ -322,6 +322,10 @@ bool Mixer::Take(Held& h, const Device& d, RunningProcesses& processes) {
     h.info.system = h.control->IsSystemSoundsSession() == S_OK;
     // A session shared by several processes answers with a success code of its own and one of them.
     if (!h.info.system && (FAILED(h.control->GetProcessId(&h.info.pid)) || !h.info.pid)) return false;
+    // While we record what a device plays, Windows has a session of ours on it whose meter shows everything the
+    // device plays: we would look like the program that is always the loudest. And muting it, as Solo would,
+    // silences the recording.
+    if (h.info.pid == GetCurrentProcessId()) return false;
     if (SUCCEEDED(h.control->GetSessionIdentifier(&id))) h.info.identifier = TakeString(id);
     if (FAILED(h.control.As(&h.volume))) return false;
     h.control.As(&h.meter);

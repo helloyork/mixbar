@@ -6,6 +6,8 @@
 //   sessions --watch <seconds>   the same again each time something changes
 //   sessions --cycles <n>        subscribes and unsubscribes n times; what that costs in handles and memory
 //   sessions --describe <n>      how long the sectors take to answer, n times
+//   sessions --recording <seconds>  takes the sound of the default output, as Mixbar does when it records, and throws
+//                                it away. Windows then has a session of this very process; Mixbar must not.
 //
 // Changes the sound, and only that of programs inside the folder given with --under:
 //   sessions --under <folder> --set <pid> mute|unmute|<volume>     as if by hand in the volume mixer
@@ -14,6 +16,7 @@
 
 #include <windows.h>
 
+#include <audioclient.h>
 #include <audiopolicy.h>
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
@@ -26,6 +29,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -310,6 +314,77 @@ int RunActions(int n, HWND window) {
     return 0;
 }
 
+// The loudest the sessions of this process on this device are now, as Windows tells it; -1 if there are none.
+float OwnPeak(IAudioSessionManager2* manager) {
+    ComPtr<IAudioSessionEnumerator> all;
+    int n = 0;
+    float loudest = -1;
+    if (FAILED(manager->GetSessionEnumerator(&all)) || FAILED(all->GetCount(&n))) return loudest;
+    for (int i = 0; i < n; ++i) {
+        ComPtr<IAudioSessionControl> control;
+        ComPtr<IAudioSessionControl2> control2;
+        ComPtr<IAudioMeterInformation> meter;
+        DWORD pid = 0;
+        float peak = 0;
+        if (FAILED(all->GetSession(i, &control)) || FAILED(control.As(&control2)) || FAILED(control.As(&meter))) continue;
+        control2->GetProcessId(&pid);
+        if (pid != GetCurrentProcessId()) continue;
+        meter->GetPeakValue(&peak);
+        loudest = std::max(loudest, peak);
+    }
+    return loudest;
+}
+
+int Recording(int seconds) {
+    ComPtr<IMMDeviceEnumerator> all;
+    ComPtr<IMMDevice> device;
+    ComPtr<IAudioSessionManager2> manager;
+    ComPtr<IAudioClient> client;
+    ComPtr<IAudioCaptureClient> capture;
+    WAVEFORMATEX* format = nullptr;
+    if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&all))) ||
+        FAILED(all->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
+        FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void**>(manager.GetAddressOf()))) ||
+        FAILED(device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, reinterpret_cast<void**>(client.GetAddressOf()))) ||
+        FAILED(client->GetMixFormat(&format)))
+        return 1;
+
+    // Watching first, so that the session is announced as well as listed.
+    const auto sessions = audio::OpenSessions();
+    audio::Listing last;
+    std::map<std::wstring, float> heard;  // by path
+    const auto watch = sessions->Subscribe([&](const audio::Listing& l) { last = l; });
+    const auto levels = sessions->SubscribeLevels([&](const audio::Levels& ls) {
+        for (const audio::Track& t : ls) {
+            float& loudest = heard[t.source->system ? t.source->name : t.source->path];
+            for (const audio::Level& l : t.levels) loudest = std::max(loudest, l.heard);
+        }
+    });
+    PumpUntil([&] { return !last.sessions.empty(); }, 1000);
+
+    const HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2000000, 0, format, nullptr);
+    CoTaskMemFree(format);
+    if (FAILED(hr) || FAILED(client->GetService(IID_PPV_ARGS(&capture))) || FAILED(client->Start())) return 1;
+    float own = -1;
+    const ULONGLONG end = GetTickCount64() + seconds * 1000;
+    while (GetTickCount64() < end) {
+        PumpUntil([] { return false; }, 50);
+        BYTE* data = nullptr;
+        UINT32 frames = 0;
+        DWORD flags = 0;
+        while (capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr) == S_OK) capture->ReleaseBuffer(frames);
+        own = std::max(own, OwnPeak(manager.Get()));
+    }
+    const bool listed = std::any_of(last.sessions.begin(), last.sessions.end(), [](const audio::Session& s) { return s.pid == GetCurrentProcessId(); });
+    const bool followed = heard.count(PathOf(GetCurrentProcessId())) != 0;
+    client->Stop();
+    if (own < 0) wprintf(L"Windows has no session of this process (%u): nothing to check\n", GetCurrentProcessId());
+    else wprintf(L"Windows has a session of this process (%u), peak %.6f\n", GetCurrentProcessId(), own);
+    wprintf(L"Mixbar lists it: %ls\nMixbar hears it: %ls\nMixbar hears:\n", listed ? L"YES, WRONG" : L"no", followed ? L"YES, WRONG" : L"no");
+    for (const auto& [who, loudest] : heard) wprintf(L"  %.6f  %ls\n", loudest, who.c_str());
+    return own >= 0 && !listed && !followed ? 0 : 1;
+}
+
 int Set(DWORD pid, const std::wstring& what) {
     const auto sessions = audio::OpenSessions();
     int changed = -1;
@@ -360,6 +435,7 @@ int Main(std::vector<std::wstring> args) {
     }
     if (args[0] == L"--cycles" && n > 0) return Cycles(n);
     if (args[0] == L"--describe" && n > 0) return Describe(n);
+    if (args[0] == L"--recording" && n > 0) return Recording(n);
     if (args[0] == L"--set" && args.size() == 3 && limited) return Set(n, args[2]);
     if (args[0] == L"--run" && args.size() == 3 && n > 0 && limited)
         return RunActions(n, reinterpret_cast<HWND>(static_cast<ULONG_PTR>(_wcstoui64(args[2].c_str(), nullptr, 0))));

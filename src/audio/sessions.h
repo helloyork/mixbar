@@ -64,7 +64,7 @@ struct Program {
 };
 
 struct Listing {
-    std::vector<Session> sessions;  // on every active output device
+    std::vector<Session> sessions;  // on every active output device; never our own (Mixbar's recording)
     std::vector<Program> programs;  // the system sounds last
     Target front;                   // with Read: the program behind the window that was asked about
     // The ticket of the last Apply that is already in this list. A list can be on its way while
