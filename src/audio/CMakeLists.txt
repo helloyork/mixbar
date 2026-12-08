@@ -4,4 +4,4 @@ add_library(mixbar_audio STATIC background.cpp devices.cpp grouping.cpp master_v
 target_link_libraries(mixbar_audio PUBLIC mixbar_core PRIVATE ole32 version)
 # Recording.
 target_sources(mixbar_audio PRIVATE capture.cpp ring.cpp wav.cpp)
-target_link_libraries(mixbar_audio PRIVATE avrt mmdevapi shell32)
+target_link_libraries(mixbar_audio PRIVATE shell32)

@@ -54,6 +54,32 @@ WAVEFORMATEX Format() {
     return f;
 }
 
+// A function of a system DLL that is loaded when it is first needed: most of the time Mixbar records nothing,
+// and then does without these. The DLL stays loaded. Null if there is no such function.
+template <typename Function>
+Function* FromSystem(const wchar_t* dll, const char* name) {
+    const HMODULE module = LoadLibraryExW(dll, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    return module ? reinterpret_cast<Function*>(reinterpret_cast<void*>(GetProcAddress(module, name))) : nullptr;
+}
+
+// While it exists, the thread that made it comes before everything but other sound.
+class SoundPriority {
+public:
+    SoundPriority() {
+        static const auto set = FromSystem<decltype(AvSetMmThreadCharacteristicsW)>(L"avrt.dll", "AvSetMmThreadCharacteristicsW");
+        DWORD task = 0;
+        if (set) priority_ = set(L"Pro Audio", &task);
+    }
+    ~SoundPriority() {
+        static const auto revert = FromSystem<decltype(AvRevertMmThreadCharacteristics)>(L"avrt.dll", "AvRevertMmThreadCharacteristics");
+        if (priority_ && revert) revert(priority_);
+    }
+    SoundPriority(const SoundPriority&) = delete;
+
+private:
+    HANDLE priority_ = nullptr;
+};
+
 DWORD WindowsBuild() {
     static const DWORD build = [] {
         OSVERSIONINFOW v{sizeof(v)};
@@ -117,11 +143,12 @@ HRESULT ActivateProgram(DWORD pid, ComPtr<IAudioClient>* client) {
     blob.vt = VT_BLOB;
     blob.blob.cbSize = sizeof(params);
     blob.blob.pBlobData = reinterpret_cast<BYTE*>(&params);
+    static const auto activate = FromSystem<decltype(ActivateAudioInterfaceAsync)>(L"mmdevapi.dll", "ActivateAudioInterfaceAsync");
+    if (!activate) return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
     const ComPtr<Activation> activation = Microsoft::WRL::Make<Activation>();
     ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
     if (!activation) return E_OUTOFMEMORY;
-    HRESULT hr = ActivateAudioInterfaceAsync(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &blob,
-                                             activation.Get(), &operation);
+    HRESULT hr = activate(VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, __uuidof(IAudioClient), &blob, activation.Get(), &operation);
     if (FAILED(hr)) return hr;
     if (!activation->Wait()) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
     HRESULT result = E_FAIL;
@@ -419,14 +446,13 @@ struct Capture::Engine : std::enable_shared_from_this<Engine> {
     static DWORD WINAPI ThreadMain(void* param) {
         std::unique_ptr<std::shared_ptr<Engine>> engine(static_cast<std::shared_ptr<Engine>*>(param));
         SetThreadDescription(GetCurrentThread(), L"Mixbar capture");
-        // Ahead of everything but other sound: see kBuffer.
-        DWORD task = 0;
-        const HANDLE priority = AvSetMmThreadCharacteristicsW(L"Pro Audio", &task);
-        const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        (*engine)->Run();
-        engine.reset();
-        if (SUCCEEDED(com)) CoUninitialize();
-        if (priority) AvRevertMmThreadCharacteristics(priority);
+        {
+            const SoundPriority priority;  // see kBuffer
+            const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            (*engine)->Run();
+            engine.reset();
+            if (SUCCEEDED(com)) CoUninitialize();
+        }
         ThreadEnded();
         return 0;
     }
