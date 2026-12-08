@@ -36,7 +36,7 @@ struct Bench {
         services = std::make_unique<Services>(Services{settings, *state, notices, shell});
         services->sectorsChanged = [this] { ++sectorsChanged; };
         actions = std::make_unique<Actions>();
-        RegisterSolo(*services, *actions, sessions, [this](const std::wstring& p) { return p != uninstalled; });
+        status = RegisterSolo(*services, *actions, sessions, [this](const std::wstring& p) { return p != uninstalled; });
         sessions->Pump();
     }
     // The process is gone from one moment to the next: nothing it would do on exit happens.
@@ -68,6 +68,7 @@ struct Bench {
     FakeShell shell;
     std::unique_ptr<Services> services;
     std::shared_ptr<FakeSessions> sessions = std::make_shared<FakeSessions>();
+    std::shared_ptr<SoloStatus> status;
     std::unique_ptr<Actions> actions;
     int sectorsChanged = 0;
 };
@@ -501,4 +502,40 @@ TEST(ADamagedRecordIsHarmless) {
     std::ofstream(b.path, std::ios::binary) << R"({"solo":{"muted":[1,{"session":""},{"name":"x"}],"left":"no"}})";
     b.Restart();
     CHECK(!b.On() && b.sessions->Subscribers() == 0);
+}
+
+// ---- what others are told about it
+
+TEST(SoloTellsWhoeverWatchesAndCanBeEndedFromThere) {
+    Bench b;
+    b.sessions->Play(kGame, 1);
+    b.sessions->Play(kMusic, 2);
+    int told = 0;
+    auto watch = b.status->Watch([&] { ++told; });
+    CHECK(!b.status->On());
+    b.status->End(kWindow);  // nothing to end
+    CHECK(told == 0 && b.notices.shown.empty());
+
+    b.Press(1, kGame);
+    CHECK(told == 1 && b.status->On() && b.status->Target().pid == 1 && b.status->Target().path == kGame);
+    b.status->End(kWindow);
+    b.sessions->Pump();
+    CHECK(told == 2 && !b.status->On() && !b.On() && !b.sessions->Muted(2) && b.OwesNothing());
+    CHECK(b.notices.shown.size() == 2 && b.notices.shown[1].window == kWindow);
+
+    // Its program exits.
+    b.Press(1, kGame);
+    b.sessions->Quit(1);
+    b.sessions->Pump();
+    CHECK(told == 4 && !b.status->On());
+
+    watch.reset();
+    b.sessions->Play(kGame, 3);
+    b.Press(3, kGame);
+    CHECK(told == 4 && b.status->On());
+    // Windows shuts down: the sector goes first.
+    const std::shared_ptr<SoloStatus> status = b.status;
+    b.actions.reset();
+    CHECK(!status->On());
+    status->End(kWindow);
 }

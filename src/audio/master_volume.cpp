@@ -10,7 +10,6 @@
 #include <mutex>
 
 #include "audio/background.h"
-#include "audio/devices.h"
 #include "core/ui_thread.h"
 
 namespace mixbar::audio {
@@ -22,20 +21,19 @@ namespace {
 // PKEY_Device_FriendlyName, spelled out so no GUID library or INITGUID dance is needed.
 const PROPERTYKEY kFriendlyName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}}, 14};
 
-// Marks our own volume changes in the notifications that every change causes.
-const GUID kEventContext = {0x6d1f0a8e, 0x3b7c, 0x4c52, {0x9a, 0x61, 0x2e, 0x0d, 0x4b, 0x8f, 0x71, 0x15}};
 
 class VolumeCallback
     : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
                                           IAudioEndpointVolumeCallback> {
 public:
-    explicit VolumeCallback(std::function<void()> changed) : changed_(std::move(changed)) {}
+    VolumeCallback(const GUID& own, std::function<void()> changed) : own_(own), changed_(std::move(changed)) {}
     STDMETHODIMP OnNotify(AUDIO_VOLUME_NOTIFICATION_DATA* data) override {
-        if (data && data->guidEventContext != kEventContext) changed_();
+        if (data && data->guidEventContext != own_) changed_();
         return S_OK;
     }
 
 private:
+    const GUID own_;
     const std::function<void()> changed_;
 };
 
@@ -58,6 +56,7 @@ VolumeEndpoint DefaultVolumeEndpoint() {
         PropVariantInit(&v);
         if (SUCCEEDED(props->GetValue(kFriendlyName, &v)) && v.vt == VT_LPWSTR) found.name = v.pwszVal;
         PropVariantClear(&v);
+        found.form = ReadForm(props.Get());
     }
     return found;
 }
@@ -73,6 +72,7 @@ struct MasterVolume::Follower : std::enable_shared_from_this<Follower> {
     // last one made. The UI thread never takes the lock.
     std::mutex binding;
     std::function<VolumeEndpoint()> find;
+    GUID own{};
     std::unique_ptr<DeviceEvents> events;
     ComPtr<IAudioEndpointVolume> volume;
     ComPtr<IAudioEndpointVolumeCallback> callback;
@@ -97,7 +97,7 @@ struct MasterVolume::Follower : std::enable_shared_from_this<Follower> {
             self->LetGo();
             const VolumeEndpoint endpoint = self->find();
             if (endpoint.volume) {
-                auto listener = Microsoft::WRL::Make<VolumeCallback>([weak = self->weak_from_this()] {
+                auto listener = Microsoft::WRL::Make<VolumeCallback>(self->own, [weak = self->weak_from_this()] {
                     if (const auto f = weak.lock()) f->Tell();
                 });
                 if (listener && SUCCEEDED(endpoint.volume->RegisterControlChangeNotify(listener.Get()))) {
@@ -144,12 +144,18 @@ struct MasterVolume::Follower : std::enable_shared_from_this<Follower> {
     }
 };
 
+GUID MasterVolume::NewContext() {
+    static std::atomic<unsigned long> last = 0x6d1f0a8e;
+    return {++last, 0x3b7c, 0x4c52, {0x9a, 0x61, 0x2e, 0x0d, 0x4b, 0x8f, 0x71, 0x15}};
+}
+
 void MasterVolume::Watch(std::function<void()> changed) {
     Release();
     follower_ = std::make_shared<Follower>();
     follower_->owner = this;
     follower_->changed = std::move(changed);
     follower_->find = find_;
+    follower_->own = context_;
     follower_->Search();
 }
 
@@ -186,8 +192,17 @@ bool MasterVolume::Step(int percents) {
     const int now = Percent();
     if (now < 0) return false;
     const int next = std::clamp(now + percents, 0, 100);
-    if (percents > 0 && Muted()) endpoint_.volume->SetMute(FALSE, &kEventContext);
-    return SUCCEEDED(endpoint_.volume->SetMasterVolumeLevelScalar(next / 100.0f, &kEventContext));
+    if (percents > 0 && Muted()) SetMuted(false);
+    return SUCCEEDED(endpoint_.volume->SetMasterVolumeLevelScalar(next / 100.0f, &context_));
+}
+
+bool MasterVolume::Set(int percent) {
+    const int now = Percent();
+    return now >= 0 && (percent == now || Step(percent - now));
+}
+
+bool MasterVolume::SetMuted(bool muted) {
+    return endpoint_.volume && SUCCEEDED(endpoint_.volume->SetMute(muted, &context_));
 }
 
 }  // namespace mixbar::audio

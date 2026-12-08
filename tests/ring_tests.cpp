@@ -240,6 +240,44 @@ TEST(RingSurvivesAGapLongerThanItself) {
     CHECK(columns[99].high.left > 0);
 }
 
+TEST(RingOfAnotherLengthGoesOnWithWhatThereWas) {
+    Ring before(2, kStart);
+    Player p{before};
+    p.Play(1000);  // 10 s: it has wrapped around several times
+    for (const double seconds : {1.0, 2.0, 6.0}) {
+        Ring ring(seconds, before);
+        const int64_t kept = ring.End();
+        CHECK(kept >= kRate * std::min(seconds, 2.0) && kept <= kRate * std::min(seconds, 4.0));
+        // The same time is the same sound in both.
+        CHECK(std::abs(ring.PositionAt(p.clock) - kept) <= 1);
+        Player q{ring, p.clock, p.next};
+        q.Play(50);
+        const std::vector<Frame> all = ReadAll(ring, ring.End() - kRate, kRate);
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i] != Numbered(q.next - kRate + static_cast<int64_t>(i))) {
+                CHECK(!"a frame is missing or there twice where one ring took over from the other");
+                break;
+            }
+    }
+}
+
+TEST(RingThatTakesOverKeepsTheTimeOfAPause) {
+    // 0.5 s of sound, then nothing for a second, in which another ring takes over; then sound again.
+    Ring before(5, kStart);
+    Player p{before};
+    p.Play(50);
+    Ring ring(10, before);
+    CHECK(ring.PositionAt(kStart) == 0);
+    Player q{ring, p.clock + kSecond, p.next};
+    q.Play(10);
+    CHECK(ring.End() == kRate * 16 / 10);
+    const std::vector<Frame> all = ReadAll(ring, 0, static_cast<size_t>(ring.End()));
+    CHECK(all[0] == Numbered(0) && SilentBetween(all, kRate / 2, kRate * 3 / 2) && all[kRate * 3 / 2] == Numbered(kRate / 2));
+    // One that has held nothing yet began when it began.
+    Ring empty(5, kStart);
+    CHECK(Ring(9, empty).End() == 0 && Ring(9, empty).PositionAt(kStart + kSecond) == kRate);
+}
+
 TEST(RingGoesOnBeingSilentWhenNothingComes) {
     Ring ring(5, kStart);
     Player p{ring};

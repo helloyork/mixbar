@@ -116,6 +116,7 @@ SavedReplay SaveReplay(const audio::Ring& sound, audio::Ticks when, double secon
         filled += n * audio::kWavFrameBytes;
         position += static_cast<int64_t>(n);
     }
+    saved.folder = folder;
     if (to - from < kTooLittle) {
         saved.outcome = Outcome::Nothing;
         return saved;
@@ -135,7 +136,7 @@ wheel::Item ReplaySector(const Replay::State& state) {
     wheel::Item item{L"存下回放", kRecord};
     if (!state.running) {
         item.label = L"回放缓冲";
-        item.detail = L"未开启";
+        item.detail = state.waiting ? L"等待出声" : L"未开启";
     } else {
         item.detail = state.held < 1 ? L"刚开始录" : L"最近" + Length(state.held);
     }
@@ -200,25 +201,40 @@ Replay::~Replay() {
     audio::WaitForCapturesToEnd(1000);
 }
 
-void Replay::Start(const audio::CaptureSource& source, const std::wstring& program) {
+void Replay::Start(const audio::CaptureSource& source, const std::wstring& program, bool sameProgram) {
     const double seconds = ReplaySeconds(settings_);
     if (capture_ && state_.source == source && state_.seconds == seconds) return;
+    const bool goesOn = capture_ && (sameProgram || state_.source == source);
     state_.running = true;
-    state_.since = std::chrono::system_clock::now();
+    state_.waiting = false;
+    if (!goesOn) state_.since = std::chrono::system_clock::now();
     state_.seconds = seconds;
     state_.source = source;
     state_.program = program;
     // The new one first: if it is the same source, its thread goes on.
-    auto capture = std::make_unique<audio::Capture>(source, seconds, [this] { Changed(); });
+    auto capture = std::make_unique<audio::Capture>(source, seconds, [this] { Changed(); }, goesOn ? capture_.get() : nullptr);
     capture_ = std::move(capture);
-    Log(L"replay: keeping the last %.0f s of %ls", seconds, program.empty() ? L"what plays" : program.c_str());
+    Log(L"replay: keeping the last %.0f s of %ls%ls", seconds, program.empty() ? L"what plays" : program.c_str(),
+        goesOn ? L", with what there was" : L"");
+    Changed();
+}
+
+void Replay::Wait(const std::wstring& program) {
+    if (state_.waiting && state_.program == program && state_.seconds == ReplaySeconds(settings_)) return;
+    capture_.reset();
+    state_.running = false;
+    state_.waiting = true;
+    state_.seconds = ReplaySeconds(settings_);
+    state_.source = {};
+    state_.program = program;
+    Log(L"replay: waiting for %ls", program.c_str());
     Changed();
 }
 
 void Replay::Stop() {
-    if (!capture_) return;
+    if (!capture_ && !state_.waiting) return;
     capture_.reset();
-    state_.running = false;
+    state_.running = state_.waiting = false;
     Log(L"replay: stopped");
     Changed();
 }

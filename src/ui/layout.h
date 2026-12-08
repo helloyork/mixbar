@@ -1,10 +1,15 @@
 // Views that arrange other views: rows and columns, and the body of a panel.
 #pragma once
 
+#include <string>
+
 #include "ui/theme.h"
 #include "ui/view.h"
 
 namespace mixbar::ui {
+
+class Icon;
+class Label;
 
 // Children one after the other. Those with SetGrow share the room the others leave; when there is too
 // little, they give way first. A hidden child leaves no gap.
@@ -50,6 +55,24 @@ class Divider : public View {
 protected:
     Size OnMeasure(Size available) override;
     void Paint(Canvas& canvas) override;
+};
+
+// What a panel shows when it has nothing to show: a sentence that says so, perhaps another that says what will
+// change it, and a glyph over them where there is the height for one. In the middle of whatever room it gets.
+class Placeholder : public View {
+public:
+    explicit Placeholder(wchar_t glyph = 0, std::wstring text = {}, std::wstring detail = {});
+    void Set(wchar_t glyph, std::wstring text, std::wstring detail = {});
+    const std::wstring& Text() const;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void OnLayout() override;
+
+private:
+    Icon* icon_;
+    Label* text_;
+    Label* detail_;
 };
 
 // The body of a panel, a popup or a card, with its content in a column. Give the layer it fills an

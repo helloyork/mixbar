@@ -4,6 +4,12 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/panels/media_panel.h"
+#include "features/panels/noise_panel.h"
+#include "features/panels/output_panel.h"
+#include "features/panels/replay_panel.h"
+#include "features/panels/volume_panel.h"
+#include "features/panels/who_panel.h"
 #include "features/replay.h"
 #include "features/solo.h"
 
@@ -35,15 +41,25 @@ private:
 
 }  // namespace
 
-void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Panels& panels) {
+void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
-    RegisterOutput(services, actions);
-    RegisterMedia(services, actions, std::make_shared<media::Players>());
+    const auto outputs = std::make_shared<Outputs>(services);
+    RegisterOutput(services, actions, outputs);
+    const auto players = std::make_shared<PlayerControl>(services);
+    RegisterMedia(services, actions, players);
     const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
     RegisterMute(services, actions, sessions);
-    RegisterSolo(services, actions, sessions);
-    RegisterReplay(services, actions, std::make_shared<Replay>(services.settings));
+    const std::shared_ptr<SoloStatus> solo = RegisterSolo(services, actions, sessions);
+    panels.Add(MakeVolumePanel(services, sessions, solo));
+    panels.Add(MakeOutputPanel(services, outputs));
+    panels.Add(MakeMediaPanel(services, players));
+    const auto replay = std::make_shared<Replay>(services.settings);
+    RegisterReplay(services, actions, replay);
+    const auto listening = std::make_shared<Listening>(sessions);
+    RegisterWho(services, actions, panels, listening);
+    RegisterNoise(services, panels, listening);
+    RegisterReplayPanel(services, panels, replay, sessions);
 }
 
 }  // namespace mixbar

@@ -1,9 +1,14 @@
-// The `output` sector: releasing on it makes the next playback device the default one; the mouse wheel
-// goes through the devices first.
+// The playback devices as Mixbar switches between them, for the `output` sector and the panel alike.
 //
-// settings.json: output.skip is a list of device ids (OutputDevice::id) that are left out of both.
+// The sector: releasing on it makes the next playback device the default one; the mouse wheel goes through
+// the devices first. The panel (panels/output_panel.h) lists them all, and a click takes one.
+//
+// settings.json: output.skip is a list of device ids (OutputDevice::id) that the sector leaves out of both.
 #pragma once
 
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,9 +18,7 @@
 
 namespace mixbar {
 
-void RegisterOutput(Services& services, Actions& actions);
-
-// Which device the sector is about to switch to. It decides and words everything and does nothing, so
+// Which device is about to be switched to. It decides and words everything and does nothing, so
 // that it can be tested without devices. Devices may come and go between any two calls.
 class OutputChoice {
 public:
@@ -29,6 +32,9 @@ public:
     // Moves the pick, beginning at the current device and wrapping around at the ends. Positive steps (the
     // mouse wheel away from the user) go up the list, as in any list on screen.
     void Scroll(int steps);
+
+    // Takes this one, skipped or not: it was pointed at in a list.
+    void Pick(audio::OutputDevice device);
 
     // What the wheel's centre shows instead of the volume; false while nothing has been scrolled. An empty
     // centre means that the devices are not known yet.
@@ -64,5 +70,50 @@ private:
 
 // The card that says what came of a decision. `result` is for Kind::Switch.
 ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::SwitchResult& result);
+
+// Where the devices are, and where a switch happens. An interface, so that what is shown and decided can be
+// tested on devices made up for the purpose.
+class OutputSystem {
+public:
+    virtual ~OutputSystem() = default;
+    // See audio::OutputWatch; the watch lasts as long as what is returned. UI thread.
+    virtual std::shared_ptr<void> Watch(std::function<void(const audio::OutputList&)> changed) = 0;
+    // See audio::ListOutputs and audio::SetDefaultOutput. Both block, and are called from Run's work only.
+    virtual audio::OutputList List() = 0;
+    virtual audio::SwitchResult MakeDefault(const std::wstring& id) = 0;
+    // Runs the work where it may block.
+    virtual void Run(std::function<void()> work) = 0;
+};
+std::shared_ptr<OutputSystem> WindowsOutputs();
+
+// The one way Mixbar switches the output device, with what it says about it, and the devices it skips.
+// Shared by the sector and the panel. UI thread only.
+class Outputs {
+public:
+    explicit Outputs(Services& services, std::shared_ptr<OutputSystem> system = WindowsOutputs())
+        : services_(services), system_(std::move(system)) {}
+
+    // The list, now and whenever it changes, for as long as the result is kept.
+    [[nodiscard]] std::shared_ptr<void> Watch(std::function<void(const audio::OutputList&)> changed) {
+        return system_->Watch(std::move(changed));
+    }
+
+    // Does what `choice` comes to with the devices there are at that moment, and shows a card about it on the
+    // monitor of `window`. Returns at once. `done` is called on the UI thread when it is over.
+    void Switch(OutputChoice choice, HWND window, std::function<void()> done = {});
+
+    // output.skip. Whoever goes through the devices next goes by what it is then.
+    std::vector<std::wstring> Skipped() const;
+    bool IsSkipped(const std::wstring& id) const;
+    void SetSkipped(const std::wstring& id, bool skipped);
+
+private:
+    Services& services_;
+    const std::shared_ptr<OutputSystem> system_;
+    // Switches take turns: the second has to find the device that the first one switched to.
+    const std::shared_ptr<std::mutex> turn_ = std::make_shared<std::mutex>();
+};
+
+void RegisterOutput(Services& services, Actions& actions, std::shared_ptr<Outputs> outputs);
 
 }  // namespace mixbar

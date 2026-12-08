@@ -1,7 +1,6 @@
 #include "features/output.h"
 
 #include <algorithm>
-#include <mutex>
 
 #include "audio/background.h"
 #include "core/log.h"
@@ -39,12 +38,6 @@ const OutputDevice& Move(const OutputList& list, const OutputDevice* from, int s
     return list[((place % count) + count) % count];
 }
 
-std::vector<std::wstring> SkipList(const Store& settings) {
-    std::vector<std::wstring> ids;
-    for (const json::Value& v : settings.Root()[L"output"][L"skip"].Items()) ids.push_back(v.AsString());
-    return ids;
-}
-
 }  // namespace
 
 bool OutputChoice::Skipped(const std::wstring& id) const {
@@ -79,6 +72,12 @@ void OutputChoice::Scroll(int steps) {
     if (list.empty() || (list.size() == 1 && !pick_ && list[0].IsDefault())) return;  // nowhere to go
     const OutputDevice* from = pick_ ? &*pick_ : Current(list);
     pick_ = OutputDevice(Move(list, from, -steps));
+}
+
+void OutputChoice::Pick(OutputDevice device) {
+    scrolled_ = true;
+    waiting_ = 0;
+    pick_ = std::move(device);
 }
 
 bool OutputChoice::Center(wheel::Center* center) const {
@@ -148,11 +147,78 @@ ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::Swi
     return n;
 }
 
+// ---- The devices, shared
+
+namespace {
+
+class WindowsSystem : public OutputSystem {
+public:
+    std::shared_ptr<void> Watch(std::function<void(const OutputList&)> changed) override {
+        return std::make_shared<audio::OutputWatch>(std::move(changed));
+    }
+    OutputList List() override { return audio::ListOutputs(); }
+    audio::SwitchResult MakeDefault(const std::wstring& id) override { return audio::SetDefaultOutput(id); }
+    void Run(std::function<void()> work) override { audio::RunInBackground(std::move(work)); }
+};
+
+}  // namespace
+
+std::shared_ptr<OutputSystem> WindowsOutputs() {
+    return std::make_shared<WindowsSystem>();
+}
+
+void Outputs::Switch(OutputChoice choice, HWND window, std::function<void()> done) {
+    system_->Run([choice = std::move(choice), window, done = std::move(done), system = system_, turn = turn_,
+                  notices = &services_.notices]() mutable {
+        std::lock_guard<std::mutex> hold(*turn);
+        choice.SetDevices(system->List());
+        const OutputChoice::Decision decision = choice.Release();
+        audio::SwitchResult result;
+        if (decision.kind == OutputChoice::Decision::Kind::Switch) {
+            result = system->MakeDefault(decision.device.id);
+            Log(L"output: switching to %ls %ls: default for roles %u, 0x%08X", audio::FullName(decision.device).c_str(),
+                decision.device.id.c_str(), result.roles, static_cast<unsigned>(result.error));
+        }
+        ui::Notice notice = OutputNotice(decision, result);
+        notice.window = window;
+        ui_thread::Post([notices, notice = std::move(notice), done = std::move(done)] {
+            notices->Show(notice);
+            if (done) done();
+        });
+    });
+}
+
+std::vector<std::wstring> Outputs::Skipped() const {
+    std::vector<std::wstring> ids;
+    for (const json::Value& v : services_.settings.Root()[L"output"][L"skip"].Items())
+        if (std::wstring id = v.AsString(); !id.empty()) ids.push_back(std::move(id));
+    return ids;
+}
+
+bool Outputs::IsSkipped(const std::wstring& id) const {
+    const std::vector<std::wstring> ids = Skipped();
+    return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+void Outputs::SetSkipped(const std::wstring& id, bool skipped) {
+    if (id.empty() || IsSkipped(id) == skipped) return;
+    // The others stay as they are, also those that are not plugged in at the moment.
+    json::Value list = json::Value::Array();
+    for (const std::wstring& other : Skipped())
+        if (other != id) list.Append(other);
+    if (skipped) list.Append(id);
+    services_.settings.Section(L"output").Set(L"skip", std::move(list));
+    services_.settings.SaveSoon();
+}
+
+// ---- The sector
+
 namespace {
 
 class SwitchOutput : public SectorAction {
 public:
-    explicit SwitchOutput(Services& services) : services_(services) {}
+    SwitchOutput(Services& services, std::shared_ptr<Outputs> outputs)
+        : services_(services), outputs_(std::move(outputs)) {}
 
     wheel::Item Describe(HWND) override { return {L"输出设备", kSpeakers}; }
 
@@ -160,8 +226,8 @@ public:
     // The first notch does not wait for them: the candidate appears when they are there.
     bool Scroll(int steps, wheel::Center* center) override {
         if (steps && !watch_) {
-            choice_ = OutputChoice(SkipList(services_.settings));
-            watch_ = std::make_unique<audio::OutputWatch>([this](const OutputList& devices) {
+            choice_ = OutputChoice(outputs_->Skipped());
+            watch_ = outputs_->Watch([this](const OutputList& devices) {
                 choice_.SetDevices(devices);
                 services_.sectorsChanged();
             });
@@ -176,36 +242,22 @@ public:
     }
 
     void Run(HWND foreground) override {
-        OutputChoice choice = watch_ ? choice_ : OutputChoice(SkipList(services_.settings));
+        OutputChoice choice = watch_ ? choice_ : OutputChoice(outputs_->Skipped());
         Dismiss();
-        audio::RunInBackground([choice = std::move(choice), foreground, turn = turn_, notices = &services_.notices]() mutable {
-            // One after the other: a second release has to find the device the first one switched to.
-            std::lock_guard<std::mutex> hold(*turn);
-            choice.SetDevices(audio::ListOutputs());
-            const OutputChoice::Decision decision = choice.Release();
-            audio::SwitchResult result;
-            if (decision.kind == OutputChoice::Decision::Kind::Switch) {
-                result = audio::SetDefaultOutput(decision.device.id);
-                Log(L"output: switching to %ls %ls: default for roles %u, 0x%08X", audio::FullName(decision.device).c_str(),
-                    decision.device.id.c_str(), result.roles, static_cast<unsigned>(result.error));
-            }
-            ui::Notice notice = OutputNotice(decision, result);
-            notice.window = foreground;
-            ui_thread::Post([notices, notice = std::move(notice)] { notices->Show(notice); });
-        });
+        outputs_->Switch(std::move(choice), foreground);
     }
 
 private:
     Services& services_;
+    const std::shared_ptr<Outputs> outputs_;
     OutputChoice choice_;
-    std::unique_ptr<audio::OutputWatch> watch_;
-    std::shared_ptr<std::mutex> turn_ = std::make_shared<std::mutex>();
+    std::shared_ptr<void> watch_;
 };
 
 }  // namespace
 
-void RegisterOutput(Services& services, Actions& actions) {
-    actions.Add(L"output", std::make_unique<SwitchOutput>(services));
+void RegisterOutput(Services& services, Actions& actions, std::shared_ptr<Outputs> outputs) {
+    actions.Add(L"output", std::make_unique<SwitchOutput>(services, std::move(outputs)));
 }
 
 }  // namespace mixbar

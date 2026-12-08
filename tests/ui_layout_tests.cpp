@@ -172,6 +172,29 @@ TEST(UiNoticeCardFitsWhatItSays) {
                         fits(scale, most, {title, text, icon, 0xE74F, Notice::Tone::Off});
 }
 
+TEST(UiPlaceholderIsInTheMiddleAndGivesUpWhatHasNoRoom) {
+    Stage s(1, {400, 400});
+    Layer& layer = s.Add({0, 0, 300, 300});
+    auto& view = layer.SetRoot<Placeholder>(wchar_t(0xE7F5), L"没有可用的输出设备", L"连接扬声器或耳机后会出现在这里。");
+    s.scene.Layout();
+    const View &icon = *view.Children()[0], &text = *view.Children()[1], &detail = *view.Children()[2];
+    CHECK(icon.Bounds().h > 0 && text.Bounds().y > icon.Bounds().Bottom() && detail.Bounds().y > text.Bounds().Bottom());
+    CHECK(Near(icon.Bounds().y, 300 - detail.Bounds().Bottom(), 1));
+
+    // Less and less height: the picture goes first, then the detail. The sentence stays, and nothing overlaps.
+    const float words = view.Measure({300, 1000}).h;
+    layer.SetBounds({0, 0, 300, words + 20});
+    s.scene.Layout();
+    CHECK(icon.Bounds().h == 0 && detail.Bounds().h > 0 && detail.Bounds().Bottom() <= words + 20);
+    layer.SetBounds({0, 0, 300, words - 4});
+    s.scene.Layout();
+    CHECK(icon.Bounds().h == 0 && detail.Bounds().h == 0 && text.Bounds().Bottom() <= words - 4);
+    view.Set(0xE7F5, L"没有");
+    layer.SetBounds({0, 0, 300, 300});
+    s.scene.Layout();
+    CHECK(view.Text() == L"没有" && icon.Bounds().h > 0 && detail.Bounds().h == 0);
+}
+
 TEST(UiNoticeStaysAsLongAsItTakesToRead) {
     const float usual = NoticeCard::Hold({L"Spotify", L"已静音"});
     CHECK(usual == NoticeCard::Hold({L"", L""}));

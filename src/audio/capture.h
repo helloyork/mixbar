@@ -61,8 +61,10 @@ Ticks Now();
 class Capture {
 public:
     // Keeps the last `seconds`. `changed` is called on the UI thread when State has changed; it may destroy
-    // the Capture.
-    Capture(const CaptureSource& source, double seconds, std::function<void()> changed = {});
+    // the Capture. With `before`, it begins with what that one holds (see Ring), and if that one records the same
+    // source and goes only after this one has been made, the sound goes on without a break. Should a piece
+    // arrive in the instant between copying and taking over, 10 ms are missing there.
+    Capture(const CaptureSource& source, double seconds, std::function<void()> changed = {}, const Capture* before = nullptr);
     ~Capture();
     Capture(const Capture&) = delete;
     Capture& operator=(const Capture&) = delete;

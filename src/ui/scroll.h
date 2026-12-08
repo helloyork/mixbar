@@ -90,22 +90,31 @@ private:
 };
 
 // What a list is made of: a Row that lights up under the pointer, and can be marked as the one that is
-// current.
+// current. With onClick, all of it that is not a control of its own is also something to press.
 class ListRow : public Row {
 public:
     explicit ListRow(float gap = 0) : Row(gap) {}
     void SetCurrent(bool current);
     bool Current() const { return current_; }
+    std::function<void()> onClick;
 
 protected:
     bool TakesPointer() const override { return true; }
     void Paint(Canvas& canvas) override;
     void OnHoverChanged() override;
+    void OnPress(const PointerEvent& e) override;
+    void OnDrag(const PointerEvent& e) override;
+    void OnRelease(const PointerEvent& e) override;
+    void OnCancel() override { SetDown(false); }
+    void OnReset() override { SetDown(false); }
     void OnFrame(double now) override;
 
 private:
+    void SetDown(bool down);
+
     Transition light_;
     bool current_ = false;
+    bool down_ = false;  // pressed, and the pointer still on it
 };
 
 }  // namespace mixbar::ui

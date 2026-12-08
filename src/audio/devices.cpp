@@ -59,7 +59,9 @@ std::wstring Text(IPropertyStore* props, const PROPERTYKEY& key) {
     return s;
 }
 
-DeviceForm Form(IPropertyStore* props) {
+}  // namespace
+
+DeviceForm ReadForm(IPropertyStore* props) {
     PROPVARIANT v;
     PropVariantInit(&v);
     const UINT form = SUCCEEDED(props->GetValue(kFormFactor, &v)) && v.vt == VT_UI4 ? v.ulVal : UnknownFormFactor;
@@ -75,8 +77,6 @@ DeviceForm Form(IPropertyStore* props) {
     default: return DeviceForm::Other;
     }
 }
-
-}  // namespace
 
 std::wstring FullName(const OutputDevice& d) {
     if (d.adapter.empty() || d.adapter == d.name) return d.name;
@@ -124,7 +124,7 @@ OutputList ListOutputs() {
         d.name = Text(props.Get(), kDescription);
         d.adapter = Text(props.Get(), kAdapterName);
         if (d.name.empty() && d.adapter.empty()) d.name = Text(props.Get(), kFriendlyName);
-        d.form = Form(props.Get());
+        d.form = ReadForm(props.Get());
         for (size_t r = 0; r < std::size(kRoles); ++r)
             if (defaults[r] == d.id) d.roles |= kRoles[r].second;
         list.push_back(std::move(d));
