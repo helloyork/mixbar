@@ -174,8 +174,8 @@ function Get-Heard($tone, [string]$name) {
 # The mute of a tone in the volume mixer, read without Mixbar.
 function Test-Muted([int]$id) { [bool](@(& "$Bin\sessions.exe") | Where-Object { $_ -match "\b$id\b" -and $_ -match 'muted' }) }
 
-# The rail with its six buttons, on this screen.
-$rail = @{ who = 573; noise = 617; replay = 689 }
+# The rail with its seven buttons, on this screen.
+$rail = @{ who = 537; noise = 581; replay = 653 }
 function Click-Rail([string]$id) { [Win]::Click((Get-Overlay), 38, $rail[$id]); Start-Sleep -Milliseconds 300 }
 function Click-In($place, [double]$x, [double]$y) { [Win]::Click((Get-Overlay), $place.x + $x, $place.y + $y) }
 # The button at the right end of the title bar.

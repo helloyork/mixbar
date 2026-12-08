@@ -46,6 +46,7 @@ public:
 
     // ---- For the panel, where they are listed.
 
+    bool OnOverlay() const { return scene_ != nullptr; }
     struct Entry {
         int id = 0;
         const WidgetType* type = nullptr;

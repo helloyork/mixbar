@@ -1,5 +1,6 @@
 // The widgets on a screen that is made up: windows without Windows, a pointer, a clock, and a type of widget that writes
-// down what is done with it. A restart is another Host on a store that has been through the text of the file.
+// down what is done with it. A restart is another Host on a store that has been through the text of the file. The panel
+// that lists them is on a scene of its own here.
 #include <windows.h>
 
 #include <algorithm>
@@ -11,8 +12,10 @@
 #include "check.h"
 #include "core/json.h"
 #include "core/store.h"
+#include "panel_bench.h"
 #include "ui_stage.h"
 #include "widgets/host.h"
+#include "widgets/panel.h"
 
 using namespace mixbar;
 using namespace mixbar::widgets;
@@ -583,4 +586,59 @@ TEST(WidgetAFullScreenProgramFillsTheMonitor) {
     CHECK(!IsFullScreen({1912, -8, 3848, 1088}, monitor, WS_OVERLAPPEDWINDOW | WS_MAXIMIZE, true));
     // A browser keeps the maximised state when it goes to full screen, and takes its frame off.
     CHECK(IsFullScreen(monitor, monitor, WS_POPUP | WS_MAXIMIZE, true));
+}
+
+TEST(WidgetsPanelAddsShowsAndRemoves) {
+    Desktop d;
+    PanelWorld world;
+    const auto panel = MakeWidgetsPanel(world.services, *d.host);
+    PanelBench bench(*panel);
+    d.Come();
+    bench.Open();
+    bench.Look();
+    CHECK(bench.Says(L"还没有挂件") && !bench.Get<ui::Toggle>());
+    bench.Click(*bench.Get<ui::Button>());
+    CHECK(d.host->Entries().size() == 1 && bench.RowNames() == L"点" && bench.Says(L"red") && !bench.Says(L"还没有挂件"));
+    CHECK(bench.Get<ui::ListRow>()->Current() && d.Card());
+
+    // The row selects it, or takes that back.
+    bench.Run(1);
+    bench.Click(*bench.Get<ui::Label>(1));
+    CHECK(!bench.Get<ui::ListRow>()->Current() && !d.Card());
+    bench.Run(1);
+    bench.Click(*bench.Get<ui::Label>(1));
+    CHECK(bench.Get<ui::ListRow>()->Current() && d.Card());
+
+    bench.Run(1);
+    bench.Click(*bench.Get<ui::Toggle>());
+    CHECK(!d.host->Shown() && bench.Says(L"隐藏时挂件不运行") && !bench.Get<ui::ListRow>()->onClick);
+    // From the wheel, while the panel is looked at.
+    d.host->SetShown(true);
+    CHECK(bench.Get<ui::Toggle>()->On() && bench.Get<ui::ListRow>()->onClick);
+
+    bench.Run(1);
+    bench.Click(*bench.Get<ui::IconButton>());
+    CHECK(d.host->Empty() && bench.Says(L"还没有挂件"));
+    bench.Away();
+    d.Go();
+    d.host->Add(d.dots);  // nobody is told
+}
+
+TEST(WidgetsPanelBringsOneFromAnotherMonitor) {
+    Desktop d;
+    PanelWorld world;
+    const auto panel = MakeWidgetsPanel(world.services, *d.host);
+    PanelBench bench(*panel);
+    d.Come(kSide);
+    d.host->Add(d.dots);
+    d.Go();
+    d.Come(kMain);
+    bench.Open();
+    bench.Look();
+    CHECK(bench.Says(L"在另一个显示器上") && !bench.Get<ui::ListRow>()->onClick);
+    bench.Click(*bench.Get<ui::Button>());
+    CHECK(d.host->Entries()[0].here && d.Card() && !bench.Says(L"在另一个显示器上"));
+    // The overlay is put away. The panel fades as it was.
+    d.Go();
+    CHECK(!bench.Says(L"在另一个显示器上"));
 }
