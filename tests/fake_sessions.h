@@ -185,8 +185,11 @@ private:
         if (!j.changes.empty()) ++applies;
         if (beforeApply && !j.changes.empty()) beforeApply(j.changes);
         for (const Change& c : j.changes)
-            for (Session& s : world)
-                if (s.instance == c.instance && c.muted) Set(s, *c.muted);
+            for (Session& s : world) {
+                if (s.instance != c.instance) continue;
+                if (c.muted) Set(s, *c.muted);
+                if (c.volume) s.volume = *c.volume;
+            }
         applied_ = j.ticket;
     }
 

@@ -4,6 +4,7 @@
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
+#include "features/panels/volume_panel.h"
 #include "features/solo.h"
 
 namespace mixbar {
@@ -34,7 +35,7 @@ private:
 
 }  // namespace
 
-void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Panels& panels) {
+void RegisterFeatures(Services& services, Actions& actions, Panels& panels) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
     const auto outputs = std::make_shared<Outputs>(services);
@@ -44,6 +45,7 @@ void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Pan
     const std::shared_ptr<audio::Sessions> sessions = audio::OpenSessions();
     RegisterMute(services, actions, sessions);
     const std::shared_ptr<SoloStatus> solo = RegisterSolo(services, actions, sessions);
+    panels.Add(MakeVolumePanel(services, sessions, solo));
 }
 
 }  // namespace mixbar
