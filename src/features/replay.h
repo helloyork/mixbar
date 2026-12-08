@@ -46,7 +46,7 @@ public:
     // Reads the settings and begins to record: everything, or one program, whose name goes into the names of
     // the files. Starting again, while it runs, with the same source and length changes nothing; otherwise
     // what was held is lost.
-    void Start(const audio::Source& source = {}, const std::wstring& program = {});
+    void Start(const audio::CaptureSource& source = {}, const std::wstring& program = {});
     void Stop();
     bool Running() const { return capture_ != nullptr; }
 
@@ -60,7 +60,7 @@ public:
         std::chrono::system_clock::time_point since;  // when it was started
         double seconds = 0;                           // how much it keeps
         double held = 0;                              // how much of that it has by now
-        audio::Source source;
+        audio::CaptureSource source;
         std::wstring program;
         audio::CaptureState capture;  // whether there is a device, and what is wrong if not
         int saving = 0;
@@ -87,7 +87,7 @@ private:
 void RegisterReplay(Services& services, Actions& actions, std::shared_ptr<Replay> replay);
 
 // For checks: RegisterReplay starts the buffer on this source, with no panel open. Call before it.
-void StartReplayWithMixbar(const audio::Source& source);
+void StartReplayWithMixbar(const audio::CaptureSource& source);
 
 // ---- The parts that need no sound card, for the tests.
 

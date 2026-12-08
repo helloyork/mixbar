@@ -25,7 +25,7 @@
 
 namespace mixbar::audio {
 
-struct Source {
+struct CaptureSource {
     enum class Kind {
         DefaultOutput,  // whichever device is the default at the time
         Output,         // the one with this id; silence while it is not there
@@ -34,7 +34,7 @@ struct Source {
     std::wstring device;  // for Output: OutputDevice::id
     DWORD pid = 0;        // for Program: the process that answers for its sound (Session::owner)
 
-    bool operator==(const Source&) const = default;
+    bool operator==(const CaptureSource&) const = default;
 };
 
 struct CaptureState {
@@ -62,7 +62,7 @@ class Capture {
 public:
     // Keeps the last `seconds`. `changed` is called on the UI thread when State has changed; it may destroy
     // the Capture.
-    Capture(const Source& source, double seconds, std::function<void()> changed = {});
+    Capture(const CaptureSource& source, double seconds, std::function<void()> changed = {});
     ~Capture();
     Capture(const Capture&) = delete;
     Capture& operator=(const Capture&) = delete;

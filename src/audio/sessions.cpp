@@ -11,6 +11,7 @@
 #include <cwctype>
 #include <future>
 #include <mutex>
+#include <utility>
 
 #include "core/log.h"
 #include "core/ui_thread.h"
@@ -33,6 +34,13 @@ constexpr int kRetries = 30;
 // kept for this long, because opening it takes nearly all of the time.
 constexpr DWORD kLingerMs = 100;
 
+// How often the meters are read for SubscribeLevels. They hold a peak for 100 ms, so a program that stays
+// would not need more than that. But the meter of a program that exits is gone with it: one that plays for
+// 50 ms and exits can be read for about 67. Waits end with the system's clock, which ticks every 15.6 ms, so
+// this comes out as 31.
+constexpr double kMeterMs = 30;
+constexpr double kDeliverMs = 100;  // and how often what they showed goes to the UI thread
+
 std::wstring g_onlyUnder;  // see LimitSessionsTo
 
 std::wstring Lower(std::wstring s) {
@@ -46,12 +54,30 @@ std::wstring TakeString(LPWSTR s) {
     return out;
 }
 
+// The executable in the name Windows files a session under, which is still there when the process is not:
+// "{device}|\Device\HarddiskVolume5\apps\player.exe%b{number}". Empty for the system sounds and for store
+// apps, which go by another kind of name.
+std::wstring ExecutableIn(const std::wstring& identifier) {
+    const size_t bar = identifier.find(L'|'), end = identifier.rfind(L"%b");
+    if (bar == std::wstring::npos || end == std::wstring::npos || end <= bar) return {};
+    const std::wstring path = identifier.substr(bar + 1, end - bar - 1);
+    if (path.rfind(L"\\Device\\", 0) != 0) return {};
+    wchar_t drive[] = L"A:", volume[MAX_PATH];
+    for (; drive[0] <= L'Z'; ++drive[0]) {
+        if (!QueryDosDeviceW(drive, volume, MAX_PATH)) continue;
+        const size_t n = wcslen(volume);
+        if (path.size() > n && path[n] == L'\\' && _wcsnicmp(path.c_str(), volume, n) == 0) return drive + path.substr(n);
+    }
+    return {};
+}
+
 // ---------------------------------------------------------------- what Windows tells us
 
 enum Stale : unsigned {
     kValues = 1,    // a volume or a mute
     kSessions = 2,  // which sessions there are, or which are playing
     kDevices = 4,   // the devices, or the audio service itself
+    kMutes = 8,     // whether a device is muted
 };
 
 // Set from Windows' threads, read by ours. Shared, because Windows may let go of a listener late.
@@ -66,12 +92,35 @@ struct Signal {
         stale.fetch_or(what);
         SetEvent(wake);
     }
+
+    // New sessions as Windows announces them, kept only while somebody cannot wait for them to turn up in
+    // the next list of all sessions.
+    void KeepAnnounced(bool keep) {
+        std::vector<ComPtr<IAudioSessionControl>> dropped;  // let go of after the lock
+        std::lock_guard<std::mutex> hold(lock_);
+        keep_ = keep;
+        if (!keep) dropped.swap(announced_);
+    }
+    void Announce(IAudioSessionControl* session) {
+        std::lock_guard<std::mutex> hold(lock_);
+        if (keep_) announced_.emplace_back(session);
+    }
+    std::vector<ComPtr<IAudioSessionControl>> TakeAnnounced() {
+        std::lock_guard<std::mutex> hold(lock_);
+        return std::exchange(announced_, std::vector<ComPtr<IAudioSessionControl>>());
+    }
+
+private:
+    std::mutex lock_;
+    bool keep_ = false;
+    std::vector<ComPtr<IAudioSessionControl>> announced_;
 };
 
 // One object listens to everything. It only notes what has to be read again: the callbacks run on
 // Windows' threads, where calling back into Core Audio can deadlock.
 class Listener : public Microsoft::WRL::RuntimeClass<Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>,
-                                                     IMMNotificationClient, IAudioSessionNotification, IAudioSessionEvents> {
+                                                     IMMNotificationClient, IAudioSessionNotification, IAudioSessionEvents,
+                                                     IAudioEndpointVolumeCallback> {
 public:
     explicit Listener(std::shared_ptr<Signal> signal) : signal_(std::move(signal)) {}
 
@@ -83,7 +132,10 @@ public:
     IFACEMETHODIMP OnPropertyValueChanged(LPCWSTR, const PROPERTYKEY) override { return S_OK; }
 
     // IAudioSessionNotification
-    IFACEMETHODIMP OnSessionCreated(IAudioSessionControl*) override { return Mark(kSessions); }
+    IFACEMETHODIMP OnSessionCreated(IAudioSessionControl* session) override {
+        signal_->Announce(session);
+        return Mark(kSessions);
+    }
 
     // IAudioSessionEvents
     IFACEMETHODIMP OnDisplayNameChanged(LPCWSTR, LPCGUID) override { return S_OK; }
@@ -95,6 +147,9 @@ public:
     IFACEMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason reason) override {
         return Mark(reason == DisconnectReasonDeviceRemoval || reason == DisconnectReasonServerShutdown ? kDevices : kSessions);
     }
+
+    // IAudioEndpointVolumeCallback
+    IFACEMETHODIMP OnNotify(AUDIO_VOLUME_NOTIFICATION_DATA*) override { return Mark(kMutes); }
 
 private:
     HRESULT Mark(unsigned what) {
@@ -124,19 +179,47 @@ public:
     void Apply(const std::vector<Change>& changes);
     std::vector<Session> Sessions() const;
 
+    // ---- for SubscribeLevels: reading the meters, between Meter(true) and Meter(false)
+
+    void Meter(bool on);
+    // Takes on the sessions that have just been announced, without going through all the others.
+    void TakeAnnounced();
+    // Reads the meters of the sessions that are playing. With `all` those of the others too: a stream has
+    // started or stopped, and which one has not been found out yet.
+    void ReadMeters(bool all);
+    bool Playing() const;  // there is a meter worth reading
+    double LastRead() const { return lastRead_; }
+    bool HasLevels() const { return !levels_.empty(); }
+    double FirstLevel() const { return levels_.front().levels.front().at; }
+    Levels TakeLevels() { return std::exchange(levels_, Levels()); }
+
 private:
     struct Held {
         Session info;
         ComPtr<IAudioSessionControl2> control;
         ComPtr<ISimpleAudioVolume> volume;
         ComPtr<IAudioMeterInformation> meter;
+        uint32_t number = 0;  // Track::session
+        bool deviceMuted = false;  // this and the rest only while metering
+        MeterFollower follower;
+        std::shared_ptr<const Source> source;
+
+        bool CanBeHeard() const { return meter && !info.muted && !deviceMuted; }
     };
     struct Device {
         std::wstring id;
+        ComPtr<IMMDevice> device;
         ComPtr<IAudioSessionManager2> manager;
+        ComPtr<IAudioEndpointVolume> volume;  // this and the mute only while metering
+        bool muted = false;
     };
 
+    static bool Begin(IAudioSessionControl* session, Held& h);
+    bool Take(Held& h, const Device& d, RunningProcesses& processes);
     void ReadSessions();
+    void ListenToMute(Device& d);
+    void ReadMutes();
+    void Follow(Held& h, double at, float heard, bool running);
     static void ReadValues(Held& h);
     static void ReadPeak(Held& h);
     static void Identify(Session& s, RunningProcesses& processes);
@@ -148,6 +231,11 @@ private:
     std::vector<Device> open_;
     std::vector<Held> held_;
     bool incomplete_ = false;
+    uint32_t numbers_ = 0;
+    bool metering_ = false;
+    double lastRead_ = 0;
+    Levels levels_;             // not delivered yet
+    std::vector<Level> found_;  // what a follower has just found
 };
 
 void Mixer::Open(bool listen) {
@@ -177,7 +265,9 @@ void Mixer::Open(bool listen) {
             incomplete_ = true;
             continue;
         }
+        d.device = device;
         if (listener_) d.manager->RegisterSessionNotification(listener_.Get());
+        if (metering_) ListenToMute(d);
         open_.push_back(std::move(d));
     }
     ReadSessions();
@@ -187,7 +277,10 @@ void Mixer::Close() {
     for (Held& h : held_) LetGo(h);
     held_.clear();
     if (listener_) {
-        for (Device& d : open_) d.manager->UnregisterSessionNotification(listener_.Get());
+        for (Device& d : open_) {
+            d.manager->UnregisterSessionNotification(listener_.Get());
+            if (d.volume) d.volume->UnregisterControlChangeNotify(listener_.Get());
+        }
         devices_->UnregisterEndpointNotificationCallback(listener_.Get());
     }
     open_.clear();
@@ -197,6 +290,7 @@ void Mixer::Close() {
 }
 
 void Mixer::LetGo(Held& h) {
+    if (h.follower.Audible()) Follow(h, MeterClock(), 0, false);
     if (listener_) h.control->UnregisterAudioSessionNotification(listener_.Get());
 }
 
@@ -207,6 +301,43 @@ void Mixer::ReadAgain(unsigned stale) {
     else if (stale & kSessions) ReadSessions();
     else if (stale & kValues)
         for (Held& h : held_) ReadValues(h);
+    if (stale & kMutes) ReadMutes();
+}
+
+// What tells a session from the others. False for one that has ended.
+bool Mixer::Begin(IAudioSessionControl* session, Held& h) {
+    AudioSessionState state = AudioSessionStateInactive;
+    LPWSTR id = nullptr;
+    if (FAILED(session->QueryInterface(IID_PPV_ARGS(&h.control))) || FAILED(h.control->GetState(&state)) ||
+        state == AudioSessionStateExpired || FAILED(h.control->GetSessionInstanceIdentifier(&id)))
+        return false;
+    h.info.instance = TakeString(id);
+    return true;
+}
+
+// The rest, for one we did not know. False if it is none of our business.
+bool Mixer::Take(Held& h, const Device& d, RunningProcesses& processes) {
+    LPWSTR id = nullptr;
+    h.info.device = d.id;
+    h.info.system = h.control->IsSystemSoundsSession() == S_OK;
+    // A session shared by several processes answers with a success code of its own and one of them.
+    if (!h.info.system && (FAILED(h.control->GetProcessId(&h.info.pid)) || !h.info.pid)) return false;
+    // While we record what a device plays, Windows has a session of ours on it whose meter shows everything the
+    // device plays: we would look like the program that is always the loudest. And muting it, as Solo would,
+    // silences the recording.
+    if (h.info.pid == GetCurrentProcessId()) return false;
+    if (SUCCEEDED(h.control->GetSessionIdentifier(&id))) h.info.identifier = TakeString(id);
+    if (FAILED(h.control.As(&h.volume))) return false;
+    h.control.As(&h.meter);
+    if (!h.info.system) {
+        // A program that only plays one short sound can be gone before we get to look at its process.
+        const std::optional<Process> p = processes.Find(h.info.pid);
+        h.info.path = p ? p->path : ExecutableIn(h.info.identifier);
+    }
+    if (!g_onlyUnder.empty() && _wcsnicmp(h.info.path.c_str(), g_onlyUnder.c_str(), g_onlyUnder.size()) != 0) return false;
+    h.number = ++numbers_;
+    if (listener_) h.control->RegisterAudioSessionNotification(listener_.Get());
+    return true;
 }
 
 void Mixer::ReadSessions() {
@@ -224,13 +355,7 @@ void Mixer::ReadSessions() {
         for (int i = 0; i < count; ++i) {
             ComPtr<IAudioSessionControl> control;
             Held h;
-            AudioSessionState state = AudioSessionStateInactive;
-            LPWSTR id = nullptr;
-            if (FAILED(sessions->GetSession(i, &control)) || FAILED(control.As(&h.control)) ||
-                FAILED(h.control->GetState(&state)) || state == AudioSessionStateExpired ||
-                FAILED(h.control->GetSessionInstanceIdentifier(&id)))
-                continue;
-            h.info.instance = TakeString(id);
+            if (FAILED(sessions->GetSession(i, &control)) || !Begin(control.Get(), h)) continue;
 
             // Keep the object we have of a session we know: it is the one the listener hangs on.
             const auto known = std::find_if(before.begin(), before.end(), [&](const Held& b) {
@@ -241,20 +366,10 @@ void Mixer::ReadSessions() {
             if (known != before.end()) {
                 h = std::move(*known);
                 before.erase(known);
-            } else {
-                h.info.device = d.id;
-                h.info.system = h.control->IsSystemSoundsSession() == S_OK;
-                // A session shared by several processes answers with a success code of its own and one of them.
-                if (!h.info.system && (FAILED(h.control->GetProcessId(&h.info.pid)) || !h.info.pid)) continue;
-                if (SUCCEEDED(h.control->GetSessionIdentifier(&id))) h.info.identifier = TakeString(id);
-                if (FAILED(control.As(&h.volume))) continue;
-                control.As(&h.meter);
-                if (!g_onlyUnder.empty()) {
-                    const std::optional<Process> p = processes.Find(h.info.pid);
-                    if (!p || _wcsnicmp(p->path.c_str(), g_onlyUnder.c_str(), g_onlyUnder.size()) != 0) continue;
-                }
-                if (listener_) h.control->RegisterAudioSessionNotification(listener_.Get());
+            } else if (!Take(h, d, processes)) {
+                continue;
             }
+            h.deviceMuted = d.muted;
             // Again for the ones we know: a window may have opened since and changed whose helper it is.
             Identify(h.info, processes);
             ReadValues(h);
@@ -311,6 +426,103 @@ void Mixer::Apply(const std::vector<Change>& changes) {
     }
 }
 
+void Mixer::Meter(bool on) {
+    if (on == metering_) return;
+    metering_ = on;
+    signal_->KeepAnnounced(on);
+    if (on) {
+        for (Device& d : open_) ListenToMute(d);
+        for (Held& h : held_)
+            for (const Device& d : open_)
+                if (h.info.device == d.id) h.deviceMuted = d.muted;
+        return;
+    }
+    for (Device& d : open_) {
+        if (d.volume && listener_) d.volume->UnregisterControlChangeNotify(listener_.Get());
+        d.volume.Reset();
+        d.muted = false;
+    }
+    for (Held& h : held_) {
+        h.deviceMuted = false;
+        h.follower = {};
+        h.source.reset();
+    }
+    levels_.clear();
+}
+
+void Mixer::ListenToMute(Device& d) {
+    BOOL muted = FALSE;
+    if (!listener_ || FAILED(d.device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+                                                reinterpret_cast<void**>(d.volume.ReleaseAndGetAddressOf()))))
+        return;
+    d.volume->RegisterControlChangeNotify(listener_.Get());
+    d.muted = SUCCEEDED(d.volume->GetMute(&muted)) && muted;
+}
+
+void Mixer::ReadMutes() {
+    for (Device& d : open_) {
+        BOOL muted = FALSE;
+        d.muted = d.volume && SUCCEEDED(d.volume->GetMute(&muted)) && muted;
+        for (Held& h : held_)
+            if (h.info.device == d.id) h.deviceMuted = d.muted;
+    }
+}
+
+void Mixer::TakeAnnounced() {
+    if (!metering_) return;
+    RunningProcesses processes;
+    for (const ComPtr<IAudioSessionControl>& session : signal_->TakeAnnounced()) {
+        Held h;
+        if (!Begin(session.Get(), h)) continue;
+        if (std::any_of(held_.begin(), held_.end(), [&](const Held& k) { return k.info.instance == h.info.instance; })) continue;
+        // Nobody says which device it is on, but its name begins with the device's.
+        const auto d = std::find_if(open_.begin(), open_.end(),
+                                    [&](const Device& o) { return h.info.instance.rfind(o.id + L"|", 0) == 0; });
+        if (d == open_.end() || !Take(h, *d, processes)) continue;
+        h.deviceMuted = d->muted;
+        Identify(h.info, processes);
+        ReadValues(h);
+        held_.push_back(std::move(h));
+    }
+}
+
+void Mixer::ReadMeters(bool all) {
+    if (!metering_) return;
+    for (Held& h : held_) {
+        const bool can = h.CanBeHeard();
+        if (!h.follower.Audible() && !(can && (all || h.info.active))) continue;
+        float peak = 0;
+        if (can) h.meter->GetPeakValue(&peak);
+        const float heard = peak * h.info.volume;
+        bool running = can && h.info.active;
+        // What we know of its state may be old by a moment. Ask where that makes a difference.
+        if (can && (heard >= kAudible ? !h.info.active : h.follower.Audible())) {
+            AudioSessionState state = AudioSessionStateExpired;
+            running = SUCCEEDED(h.control->GetState(&state)) && state == AudioSessionStateActive;
+        }
+        Follow(h, MeterClock(), heard, running);
+    }
+    lastRead_ = MeterClock();
+}
+
+void Mixer::Follow(Held& h, double at, float heard, bool running) {
+    found_.clear();
+    h.follower.Read(at, heard, running, found_);
+    if (found_.empty()) return;
+    if (!h.source || h.source->program != h.info.program)
+        h.source = std::make_shared<Source>(Source{h.info.program, h.info.name, h.info.ownerPath, h.info.system});
+    auto track = std::find_if(levels_.begin(), levels_.end(),
+                              [&](const Track& t) { return t.session == h.number && t.source == h.source; });
+    if (track == levels_.end()) track = levels_.insert(track, Track{h.number, h.source, {}});
+    track->levels.insert(track->levels.end(), found_.begin(), found_.end());
+}
+
+bool Mixer::Playing() const {
+    return metering_ && std::any_of(held_.begin(), held_.end(), [](const Held& h) {
+               return h.follower.Audible() || (h.info.active && h.CanBeHeard());
+           });
+}
+
 std::vector<Session> Mixer::Sessions() const {
     std::vector<Session> out;
     out.reserve(held_.size());
@@ -333,6 +545,11 @@ struct Subscriber {
     bool fresh = true;  // under the lock: has not had its first list
 };
 
+struct LevelSubscriber {
+    std::function<void(const Levels&)> handler;
+    bool live = true;  // as above
+};
+
 struct Job {
     std::vector<Change> changes;
     uint64_t ticket = 0;  // for a job that changes something
@@ -348,6 +565,7 @@ struct Shared {
     // Under the lock:
     std::vector<Job> jobs;
     std::vector<std::shared_ptr<Subscriber>> subscribers;
+    std::vector<std::shared_ptr<LevelSubscriber>> levelSubscribers;
     bool running = false;
     bool closing = false;
     HANDLE thread = nullptr;  // the latest one
@@ -360,6 +578,30 @@ void PostToUi(Sessions::Handler handler, std::shared_ptr<const Listing> listing)
     ui_thread::Post([handler = std::move(handler), listing = std::move(listing)] { handler(*listing); });
 }
 
+// Waits until `wake` is set, or for `ms`. While there are meters worth reading it reads them and delivers what
+// they show. Returns whether it was woken.
+bool WaitMetering(Mixer& mixer, HANDLE wake, DWORD ms, const std::vector<std::shared_ptr<LevelSubscriber>>& subscribers) {
+    const ULONGLONG end = GetTickCount64() + ms;
+    for (;;) {
+        const bool playing = mixer.Playing();
+        const double now = MeterClock();
+        if (mixer.HasLevels() && (!playing || now - mixer.FirstLevel() >= kDeliverMs)) {
+            const auto levels = std::make_shared<const Levels>(mixer.TakeLevels());
+            for (const auto& s : subscribers)
+                ui_thread::Post([s, levels] { if (s->live) s->handler(*levels); });
+        }
+        DWORD wait = INFINITE;
+        if (ms != INFINITE) {
+            const ULONGLONG ticks = GetTickCount64();
+            if (ticks >= end) return false;
+            wait = static_cast<DWORD>(end - ticks);
+        }
+        if (playing) wait = std::min(wait, static_cast<DWORD>(std::clamp(mixer.LastRead() + kMeterMs - now, 0.0, kMeterMs)));
+        if (WaitForSingleObject(wake, wait) != WAIT_TIMEOUT) return true;
+        if (playing) mixer.ReadMeters(false);
+    }
+}
+
 // Runs until there is nothing left to do and nobody subscribed, then lets go of everything and ends.
 void Work(Shared& shared) {
     Mixer mixer(shared.signal);
@@ -368,21 +610,24 @@ void Work(Shared& shared) {
     for (;;) {
         std::vector<Job> jobs;
         std::vector<std::shared_ptr<Subscriber>> subscribers;
+        std::vector<std::shared_ptr<LevelSubscriber>> levelSubscribers;
         bool fresh = false;
         {
             std::lock_guard<std::mutex> hold(shared.lock);
             if (!shared.closing) jobs.swap(shared.jobs);
             if (!shared.closing) subscribers = shared.subscribers;
+            if (!shared.closing) levelSubscribers = shared.levelSubscribers;
             for (const auto& s : subscribers) {
                 fresh |= s->fresh;
                 s->fresh = false;
             }
-            if (jobs.empty() && subscribers.empty() && !mixer.IsOpen()) {
+            if (jobs.empty() && subscribers.empty() && levelSubscribers.empty() && !mixer.IsOpen()) {
                 shared.running = false;
                 return;
             }
         }
-        const bool listen = !subscribers.empty();
+        const bool listen = !subscribers.empty() || !levelSubscribers.empty();
+        mixer.Meter(!levelSubscribers.empty());
         if (!listen && jobs.empty()) {
             if (mixer.Listening() || WaitForSingleObject(shared.signal->wake, kLingerMs) == WAIT_TIMEOUT) mixer.Close();
             continue;  // and look once more before ending
@@ -391,8 +636,16 @@ void Work(Shared& shared) {
         unsigned stale = shared.signal->stale.exchange(0);
         // Nobody tells us what changed since the last job. A change finds its session all the same.
         if (!listen && std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return !j.ticket || j.wait; })) stale |= kSessions;
-        if (!mixer.IsOpen() || listen != mixer.Listening()) mixer.Open(listen);
+        const bool open = !mixer.IsOpen() || listen != mixer.Listening();
+        if (!open && (stale & kSessions)) {
+            // Before going through all the sessions, which takes a while: a short sound may be over by then,
+            // and the program that made it gone.
+            mixer.TakeAnnounced();
+            mixer.ReadMeters(true);
+        }
+        if (open) mixer.Open(listen);
         else if (stale) mixer.ReadAgain(stale);
+        if (open || stale) mixer.ReadMeters(false);
 
         bool changed = fresh;
         const auto list = [&](HWND front) {
@@ -416,15 +669,17 @@ void Work(Shared& shared) {
         }
         if (!listen) continue;
 
-        const auto now = list(nullptr);
-        if (changed || !SameButForPeaks(reported, now->sessions)) {
-            reported = now->sessions;
-            for (const auto& s : subscribers)
-                PostToUi([s](const Listing& l) { if (s->live) s->handler(l); }, now);
+        if (!subscribers.empty() && (changed || open || stale)) {
+            const auto now = list(nullptr);
+            if (changed || !SameButForPeaks(reported, now->sessions)) {
+                reported = now->sessions;
+                for (const auto& s : subscribers)
+                    PostToUi([s](const Listing& l) { if (s->live) s->handler(l); }, now);
+            }
         }
         const bool retry = mixer.Incomplete() && retries < kRetries;
         if (!mixer.Incomplete()) retries = 0;
-        if (WaitForSingleObject(shared.signal->wake, retry ? kRetryMs : INFINITE) == WAIT_TIMEOUT) {
+        if (!WaitMetering(mixer, shared.signal->wake, retry ? kRetryMs : INFINITE, levelSubscribers)) {
             ++retries;
             shared.signal->stale.fetch_or(kDevices);
         }
@@ -475,6 +730,23 @@ public:
 private:
     std::shared_ptr<Shared> shared_;
     std::shared_ptr<Subscriber> subscriber_;
+};
+
+class LevelWatch : public Subscription {
+public:
+    LevelWatch(std::shared_ptr<Shared> shared, std::shared_ptr<LevelSubscriber> subscriber)
+        : shared_(std::move(shared)), subscriber_(std::move(subscriber)) {}
+    ~LevelWatch() override {
+        subscriber_->live = false;
+        std::lock_guard<std::mutex> hold(shared_->lock);
+        auto& all = shared_->levelSubscribers;
+        all.erase(std::remove(all.begin(), all.end(), subscriber_), all.end());
+        SetEvent(shared_->signal->wake);
+    }
+
+private:
+    std::shared_ptr<Shared> shared_;
+    std::shared_ptr<LevelSubscriber> subscriber_;
 };
 
 // A wait in the system's thread pool: no thread of ours stands by for it.
@@ -565,6 +837,17 @@ public:
             EnsureRunning(shared_);
         }
         return std::make_unique<Watch>(shared_, std::move(subscriber));
+    }
+
+    std::unique_ptr<Subscription> SubscribeLevels(std::function<void(const Levels&)> heard) override {
+        auto subscriber = std::make_shared<LevelSubscriber>();
+        subscriber->handler = std::move(heard);
+        {
+            std::lock_guard<std::mutex> hold(shared_->lock);
+            shared_->levelSubscribers.push_back(subscriber);
+            EnsureRunning(shared_);
+        }
+        return std::make_unique<LevelWatch>(shared_, std::move(subscriber));
     }
 
     std::unique_ptr<Subscription> WhenProcessEnds(DWORD pid, std::function<void()> ended) override {

@@ -167,7 +167,7 @@ public:
     ~Stream() { Close(); }
 
     // `volumeChanged` is called on a thread of the system's when somebody else changes our session.
-    HRESULT Open(const Source& source, std::function<void()> volumeChanged);
+    HRESULT Open(const CaptureSource& source, std::function<void()> volumeChanged);
     void Close();
     bool IsOpen() const { return capture_ != nullptr; }
 
@@ -181,7 +181,7 @@ public:
     void SetFullVolume();
 
 private:
-    HRESULT OpenDevice(const Source& source);
+    HRESULT OpenDevice(const CaptureSource& source);
     HRESULT Initialize(DWORD flags, const GUID* session);
 
     HANDLE ready_ = nullptr;
@@ -196,12 +196,13 @@ private:
     Ticks expected_ = 0;  // when the next piece should begin
 };
 
-HRESULT FindDevice(const Source& source, ComPtr<IMMDevice>* device, std::wstring* id) {
+HRESULT FindDevice(const CaptureSource& source, ComPtr<IMMDevice>* device, std::wstring* id) {
     ComPtr<IMMDeviceEnumerator> devices;
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&devices));
     if (FAILED(hr)) return hr;
-    hr = source.kind == Source::Kind::DefaultOutput ? devices->GetDefaultAudioEndpoint(eRender, eConsole, device->ReleaseAndGetAddressOf())
-                                                    : devices->GetDevice(source.device.c_str(), device->ReleaseAndGetAddressOf());
+    IMMDevice** found = device->ReleaseAndGetAddressOf();
+    hr = source.kind == CaptureSource::Kind::DefaultOutput ? devices->GetDefaultAudioEndpoint(eRender, eConsole, found)
+                                                           : devices->GetDevice(source.device.c_str(), found);
     if (FAILED(hr)) return hr;
     DWORD state = 0;
     if (FAILED(hr = (*device)->GetState(&state))) return hr;
@@ -226,7 +227,7 @@ HRESULT Stream::Initialize(DWORD flags, const GUID* session) {
     return client_->GetService(IID_PPV_ARGS(&capture_));
 }
 
-HRESULT Stream::OpenDevice(const Source& source) {
+HRESULT Stream::OpenDevice(const CaptureSource& source) {
     ComPtr<IMMDevice> device;
     HRESULT hr = FindDevice(source, &device, &device_);
     if (FAILED(hr)) return hr;
@@ -235,9 +236,9 @@ HRESULT Stream::OpenDevice(const Source& source) {
     return FAILED(hr) ? hr : Initialize(kSessionFlags, &kSession);
 }
 
-HRESULT Stream::Open(const Source& source, std::function<void()> volumeChanged) {
+HRESULT Stream::Open(const CaptureSource& source, std::function<void()> volumeChanged) {
     Close();
-    program_ = source.kind == Source::Kind::Program;
+    program_ = source.kind == CaptureSource::Kind::Program;
     HRESULT hr = S_OK;
     if (program_) {
         hr = ActivateProgram(source.pid, &client_);
@@ -362,13 +363,13 @@ DWORD RetryDelay(int failures) {
 struct Capture::Engine : std::enable_shared_from_this<Engine> {
     enum Mark : unsigned { kDevices = 1, kVolume = 2 };
 
-    explicit Engine(const Source& s) : source(s) {}
+    explicit Engine(const CaptureSource& s) : source(s) {}
     ~Engine() {
         delete next.load();
         CloseHandle(wake);
     }
 
-    const Source source;
+    const CaptureSource source;
 
     // UI thread only.
     std::vector<Capture*> users;
@@ -387,7 +388,7 @@ struct Capture::Engine : std::enable_shared_from_this<Engine> {
         return all;
     }
 
-    static std::shared_ptr<Engine> For(const Source& source) {
+    static std::shared_ptr<Engine> For(const CaptureSource& source) {
         auto& all = All();
         std::erase_if(all, [](const std::weak_ptr<Engine>& e) {
             const auto engine = e.lock();
@@ -482,7 +483,7 @@ struct Capture::Engine : std::enable_shared_from_this<Engine> {
 };
 
 void Capture::Engine::Run() {
-    const bool program = source.kind == Source::Kind::Program;
+    const bool program = source.kind == CaptureSource::Kind::Program;
     if (program && WindowsBuild() < kProgramsSince) {
         CaptureState unsupported;
         unsupported.kind = CaptureState::Kind::Unsupported;
@@ -507,7 +508,7 @@ void Capture::Engine::Run() {
         if (const Rings* r = next.exchange(nullptr)) rings.reset(r);
         const unsigned marked = marks.exchange(0);
 
-        if ((marked & kDevices) && stream.IsOpen() && source.kind == Source::Kind::DefaultOutput) {
+        if ((marked & kDevices) && stream.IsOpen() && source.kind == CaptureSource::Kind::DefaultOutput) {
             ComPtr<IMMDevice> device;
             std::wstring id;
             if (SUCCEEDED(FindDevice(source, &device, &id)) && id != stream.Device()) {
@@ -568,7 +569,7 @@ void Capture::Engine::Run() {
 
 // ---------------------------------------------------------------- on the UI thread
 
-Capture::Capture(const Source& source, double seconds, std::function<void()> changed)
+Capture::Capture(const CaptureSource& source, double seconds, std::function<void()> changed)
     : engine_(Engine::For(source)), changed_(std::move(changed)) {
     auto ring = std::make_shared<Ring>(seconds, Now());
     ring_ = ring;

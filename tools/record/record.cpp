@@ -29,7 +29,6 @@
 #include <windows.h>
 
 #include <audioclient.h>
-#include <intrin.h>
 #include <mmdeviceapi.h>
 #include <mmreg.h>
 #include <psapi.h>
@@ -103,15 +102,15 @@ void Pump(double ms) {
     PumpUntil(ms, [] { return false; });
 }
 
-bool ReadSource(const std::wstring& text, audio::Source* source) {
+bool ReadSource(const std::wstring& text, audio::CaptureSource* source) {
     if (text == L"default") return true;
     if (text.starts_with(L"pid:")) {
-        source->kind = audio::Source::Kind::Program;
+        source->kind = audio::CaptureSource::Kind::Program;
         source->pid = wcstoul(text.c_str() + 4, nullptr, 10);
         return true;
     }
     if (!text.starts_with(L"output:")) return false;
-    source->kind = audio::Source::Kind::Output;
+    source->kind = audio::CaptureSource::Kind::Output;
     for (const audio::OutputDevice& d : audio::ListOutputs())
         if (d.id.find(text.substr(7)) != std::wstring::npos) source->device = d.id;
     return !source->device.empty();
@@ -126,7 +125,7 @@ std::wstring Describe(const audio::CaptureState& s) {
 // ---------------------------------------------------------------- the buffer
 
 int Save() {
-    audio::Source source;
+    audio::CaptureSource source;
     if (!ReadSource(Arg(1), &source) || Arg(3).empty()) return 2;
     Store settings;
     settings.Section(L"replay").Set(L"folder", Arg(3));
@@ -162,11 +161,18 @@ int Save() {
 
 // What this process has used so far, in ms. By its cycles: GetProcessTimes counts in steps of 15.6 ms.
 double CpuMs() {
+    // How many there are to a millisecond: the most that fit into a few of them with nothing else to do.
     static const double perMs = [] {
-        const double start = Ms();
-        const uint64_t cycles = __rdtsc();
-        while (Ms() - start < 50) {}
-        return static_cast<double>(__rdtsc() - cycles) / (Ms() - start);
+        double most = 0;
+        for (int i = 0; i < 20; ++i) {
+            ULONG64 before = 0, after = 0;
+            const double start = Ms();
+            QueryThreadCycleTime(GetCurrentThread(), &before);
+            while (Ms() - start < 2) {}
+            QueryThreadCycleTime(GetCurrentThread(), &after);
+            most = std::max(most, static_cast<double>(after - before) / (Ms() - start));
+        }
+        return most;
     }();
     ULONG64 used = 0;
     QueryProcessCycleTime(GetCurrentProcess(), &used);
@@ -214,7 +220,7 @@ int CaptureThreads() {
 }
 
 int Cost() {
-    audio::Source source;
+    audio::CaptureSource source;
     if (!ReadSource(Arg(1), &source)) return 2;
     const double seconds = _wtof(Arg(2).c_str()), keep = Number(L"--keep", 30);
     Store settings;
@@ -273,7 +279,7 @@ bool Heard(const audio::Capture& c) {
 }
 
 int Share() {
-    audio::Source source;
+    audio::CaptureSource source;
     if (!ReadSource(Arg(1), &source)) return 2;
     int bad = 0;
     const auto expect = [&](const wchar_t* what, int threads, std::initializer_list<const audio::Capture*> users) {
@@ -306,7 +312,7 @@ int Share() {
     bad += !there;
     Print(there ? L"ok    the sound of one that has gone" : L"WRONG the sound of one that has gone is not there");
     std::unique_ptr<audio::Capture> d;
-    d = std::make_unique<audio::Capture>(audio::Source{audio::Source::Kind::Program, {}, 4}, 1, [&] { d.reset(); });
+    d = std::make_unique<audio::Capture>(audio::CaptureSource{audio::CaptureSource::Kind::Program, {}, 4}, 1, [&] { d.reset(); });
     expect(L"one that ends itself when it is told", 1, {a.get()});
     bad += d != nullptr;
     a.reset();
@@ -315,7 +321,7 @@ int Share() {
 }
 
 int Cycles() {
-    audio::Source source;
+    audio::CaptureSource source;
     const int n = std::max(_wtoi(Arg(2).c_str()), 1);
     if (!ReadSource(Arg(1), &source)) return 2;
     Store settings;

@@ -30,7 +30,7 @@ constexpr int64_t kTooLittle = kRate / 10;  // frames not worth a file
 
 constexpr DWORD kExitWaitMs = 5000;
 
-std::optional<audio::Source> g_startWith;  // see StartReplayWithMixbar
+std::optional<audio::CaptureSource> g_startWith;  // see StartReplayWithMixbar
 
 std::wstring MusicFolder() {
     PWSTR path = nullptr;
@@ -200,7 +200,7 @@ Replay::~Replay() {
     audio::WaitForCapturesToEnd(1000);
 }
 
-void Replay::Start(const audio::Source& source, const std::wstring& program) {
+void Replay::Start(const audio::CaptureSource& source, const std::wstring& program) {
     const double seconds = ReplaySeconds(settings_);
     if (capture_ && state_.source == source && state_.seconds == seconds) return;
     state_.running = true;
@@ -318,7 +318,7 @@ private:
 
 }  // namespace
 
-void StartReplayWithMixbar(const audio::Source& source) {
+void StartReplayWithMixbar(const audio::CaptureSource& source) {
     g_startWith = source;
 }
 

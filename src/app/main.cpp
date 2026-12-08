@@ -474,7 +474,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // --replay <pid>: for checks. The replay buffer runs from the start, on this program; 0 is everything that plays.
     if (const std::wstring* text = Arg(args, L"--replay")) {
         const DWORD pid = wcstoul(text->c_str(), nullptr, 10);
-        StartReplayWithMixbar({pid ? audio::Source::Kind::Program : audio::Source::Kind::DefaultOutput, {}, pid});
+        StartReplayWithMixbar({pid ? audio::CaptureSource::Kind::Program : audio::CaptureSource::Kind::DefaultOutput, {}, pid});
     }
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;

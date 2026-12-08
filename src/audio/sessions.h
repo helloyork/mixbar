@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/levels.h"
 #include "audio/programs.h"
 
 namespace mixbar::audio {
@@ -63,7 +64,7 @@ struct Program {
 };
 
 struct Listing {
-    std::vector<Session> sessions;  // on every active output device
+    std::vector<Session> sessions;  // on every active output device; never our own (Mixbar's recording)
     std::vector<Program> programs;  // the system sounds last
     Target front;                   // with Read: the program behind the window that was asked about
     // The ticket of the last Apply that is already in this list. A list can be on its way while
@@ -116,6 +117,13 @@ public:
     // playing or changes its volume or mute, and when a device comes or goes; also after every Apply.
     // Not for peaks, which change all the time: ask for those with Read.
     [[nodiscard]] virtual std::unique_ptr<Subscription> Subscribe(Handler changed) = 0;
+
+    // Calls `heard` with what could be heard of the sessions: about every tenth of a second while something
+    // can, and not at all while nothing can. The sessions' thread reads the meters by itself, some 30 times a
+    // second and whenever a stream starts or stops, so a busy UI thread gets this late but misses nothing.
+    // While no stream is running it reads nothing. Programs that take a device for themselves (exclusive mode)
+    // play past these meters.
+    [[nodiscard]] virtual std::unique_ptr<Subscription> SubscribeLevels(std::function<void(const Levels&)> heard) = 0;
 
     // Calls `ended` once when the process is gone, at once if it already is.
     [[nodiscard]] virtual std::unique_ptr<Subscription> WhenProcessEnds(DWORD pid, std::function<void()> ended) = 0;
