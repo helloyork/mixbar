@@ -243,9 +243,9 @@ function Test-Panels {
     Start-Sleep -Milliseconds 400
     Check 'and takes that back' (-not (Test-Muted $tone.Id))
     [void](Save-Shot 'both' $null 'both panels, each saying at its foot that the other still uses the record')
-    $heard = Get-Heard $tone 'hum'
-    Say ("look  noise-1-before.png must show: hum, -55 dB, {0:0.00} s; not marked" -f (($early - $heard[0]) / 1000))
-    Say ("look  noise-2-steady.png must show: hum, marked, since when, {0:0.00} s" -f (($late - $heard[0]) / 1000))
+    $hummed = Get-Heard $tone 'hum'
+    Say ("look  noise-1-before.png must show: hum, -55 dB, {0:0.00} s; not marked" -f (($early - $hummed[0]) / 1000))
+    Say ("look  noise-2-steady.png must show: hum, marked, since when, {0:0.00} s" -f (($late - $hummed[0]) / 1000))
     [void](Get-Log)
     Close-Panel 'noise'
     $log = Get-Log

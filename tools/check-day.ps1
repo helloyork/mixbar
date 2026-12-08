@@ -330,6 +330,11 @@ function Test-Day {
     $after = State
     Check 'everything is where it was' ((Places $after) -eq (Places $before) -and "$($after.overlay.open)" -eq "$($before.overlay.open)") (Places $after)
     Leave; Picture '11-again'
+    # What the icon in the tray sends for a click (Tray::kCallback, NIN_SELECT). There is no taskbar here to click on.
+    foreach ($seen in $false, $true) {
+        [void][Win]::SendMessageW($script:main, 0x8001, [IntPtr]::Zero, [IntPtr]0x400); Start-Sleep -Milliseconds 400
+        Check "a click on the icon in the tray $(if ($seen) { 'shows it' } else { 'puts it away' })" ((Seen) -eq $seen)
+    }
     foreach ($id in $rail.Keys) { Click-Rail $id; if (@((State).overlay.open) -contains $id) { Click-Rail $id } }  # one behind others comes forward first
     Check 'the rail closes every panel' (@((State).overlay.open | Where-Object { $_ }).Count -eq 0)
     Hook 5 $game
