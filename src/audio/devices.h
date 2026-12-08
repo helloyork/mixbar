@@ -7,6 +7,7 @@
 
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
 #include <wrl/client.h>
 
 #include <functional>
@@ -48,6 +49,8 @@ std::wstring FullName(const OutputDevice& device);
 std::wstring ShortName(const OutputDevice& device, const OutputList& all);
 // The glyph for a device in Segoe Fluent Icons and Segoe MDL2 Assets alike.
 wchar_t Glyph(DeviceForm form);
+// What the properties of a playback device say it is.
+DeviceForm ReadForm(IPropertyStore* props);
 
 // The order devices are listed and gone through in: by name, then adapter, then id. It depends on
 // nothing but the devices themselves, so it is the same each time, whichever is the default, and a

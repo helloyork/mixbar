@@ -10,7 +10,7 @@
 
 #include "audio/master_volume.h"
 #include "check.h"
-#include "core/ui_thread.h"
+#include "posted.h"
 
 using namespace mixbar;
 using audio::MasterVolume;
@@ -82,28 +82,6 @@ private:
     std::set<IAudioEndpointVolumeCallback*> callbacks_;
 };
 
-// Handles what is posted to this thread until `done`. Returns false if nothing more comes for 5 s.
-template <typename F>
-bool HandleUntil(F done) {
-    while (!done()) {
-        if (MsgWaitForMultipleObjects(0, nullptr, FALSE, 5000, QS_ALLINPUT) == WAIT_TIMEOUT) return false;
-        MSG msg;
-        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
-    }
-    return true;
-}
-
-// Everything posted before this has been handled once it returns.
-void HandlePosted() {
-    bool reached = false;
-    ui_thread::Post([&] { reached = true; });
-    HandleUntil([&] { return reached; });
-}
-
-struct UiThread {
-    UiThread() { ui_thread::Init(); }
-    ~UiThread() { ui_thread::Shutdown(); }
-};
 
 constexpr GUID kSomebodyElse = {1, 2, 3, {4}};
 
@@ -130,8 +108,19 @@ TEST(MasterVolumeIsUnknownUntilFoundAndFollowsOthers) {
 
     // Our own steps are not news: whoever made them knows.
     CHECK(volume.Step(-9) && volume.Percent() == 90);
+    CHECK(volume.Set(45) && volume.Percent() == 45 && !volume.Muted());
+    CHECK(volume.SetMuted(true) && volume.Muted());
     HandlePosted();
     CHECK(told == 3);
+    // Turning it up unmutes, down does not.
+    CHECK(volume.Set(40) && volume.Percent() == 40 && volume.Muted());
+    CHECK(volume.Set(41) && volume.Percent() == 41 && !volume.Muted());
+    // What another part of Mixbar does is news: the wheel and the panel can be open together.
+    MasterVolume other([&] { return audio::VolumeEndpoint{device, L"Fake"}; });
+    CHECK(other.Acquire() && other.Set(90));
+    CHECK(HandleUntil([&] { return told == 4; }));
+    other.Release();
+    told = 3;
 
     // Let go: nothing is called any more, and nothing stays registered with the device.
     device->Change(0.2f, kSomebodyElse);
