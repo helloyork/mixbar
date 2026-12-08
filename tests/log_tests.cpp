@@ -82,3 +82,16 @@ TEST(LogMakesADeletedFileAgain) {
     DeleteFileW(path.c_str());
     DeleteFileW(moved.c_str());
 }
+
+TEST(LogDoesNotGrowForEver) {
+    const std::wstring path = TempLog();
+    for (const wchar_t* line : {L"one", L"two", L"three"}) {
+        LogInit(path, 10);  // any line is longer
+        Log(L"%ls", line);
+    }
+    CHECK(Has(Contents(path), "three") && !Has(Contents(path), "two"));
+    CHECK(Has(Contents(path + L".old"), "two") && !Has(Contents(path + L".old"), "one"));
+    LogInit(L"");
+    DeleteFileW(path.c_str());
+    DeleteFileW((path + L".old").c_str());
+}

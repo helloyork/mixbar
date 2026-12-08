@@ -66,10 +66,14 @@ std::wstring DataDir() {
     return dir;
 }
 
-void LogInit(const std::wstring& path) {
+void LogInit(const std::wstring& path, unsigned long long most) {
     std::lock_guard<std::mutex> hold(g_lock);
     CloseFile();
     g_path = path;
+    WIN32_FILE_ATTRIBUTE_DATA file;
+    if (!path.empty() && GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &file) &&
+        (static_cast<unsigned long long>(file.nFileSizeHigh) << 32 | file.nFileSizeLow) > most)
+        MoveFileExW(path.c_str(), (path + L".old").c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
 void Log(const wchar_t* fmt, ...) {
