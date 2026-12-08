@@ -10,7 +10,7 @@
 # 「回放缓冲」 records one program here, never everything: nobody's own sound gets into the files.
 #
 # About a minute and a half. -Cost measures instead what Mixbar uses while each panel is seen, open but not seen, and
-# closed, with a tone playing (about four minutes).
+# closed, with a tone playing (about five minutes).
 param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
@@ -71,9 +71,10 @@ public static class Win {
         }, IntPtr.Zero);
         return found;
     }
+    // Without this Windows scales the pixels of every message and picture by the zoom of the real screen.
+    public static void Aware() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
     // Returns when it was taken.
     public static double Shot(IntPtr h, string path, int x, int y, int w, int t) {
-        SetThreadDpiAwarenessContext((IntPtr)(-4));
         RECT r; GetWindowRect(h, out r);
         using (var all = new Bitmap(r.r - r.l, r.b - r.t, PixelFormat.Format32bppRgb)) {
             using (var g = Graphics.FromImage(all)) {
@@ -110,6 +111,7 @@ public static class Win {
     }
 }
 '@
+[Win]::Aware()
 
 $script:wrong = 0
 $script:read = 0
@@ -318,6 +320,7 @@ function Measure-Panels {
         Say "$id"
         Send-Hook 5; [void](Wait-Seen $true); Start-Sleep -Milliseconds 300
         Click-Rail $id
+        if (-not ((Get-Log) -match "panel $id starts")) { throw "$id did not open" }
         Measure-Mixbar 'seen'
         Send-Hook 6; [void](Wait-Seen $false)
         Measure-Mixbar 'open, not seen'
@@ -326,6 +329,19 @@ function Measure-Panels {
         Send-Hook 6; [void](Wait-Seen $false)
         Check 'closed' ((Get-Log) -match "panel $id stops")
         Measure-Mixbar 'closed, overlay away'
+    }
+    # What is left behind may be there once. It must not grow, and it must come to rest.
+    Say 'all three'
+    Start-Sleep -Seconds 25
+    Measure-Mixbar 'closed, half a minute later'
+    foreach ($round in 1, 2) {
+        Send-Hook 5; [void](Wait-Seen $true); Start-Sleep -Milliseconds 300
+        foreach ($i in 1..10) { foreach ($id in 'who', 'noise', 'replay') { Click-Rail $id; Click-Rail $id } }
+        Send-Hook 6; [void](Wait-Seen $false)
+        $log = Get-Log
+        Check 'ten times more each' ([regex]::Matches($log, 'panel \S+ starts').Count -eq 30 -and [regex]::Matches($log, 'panel \S+ stops').Count -eq 30)
+        Start-Sleep -Seconds 25
+        Measure-Mixbar "closed, half a minute later"
     }
     [void](Stop-Mixbar)
     Stop-Process -Id $tone.Id
