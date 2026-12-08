@@ -171,6 +171,13 @@ TEST(ReplayNoticesSayWhatHappenedAndWhere) {
     CHECK(ReplayNotice(saved).title == L"已存下 30 秒");
     CHECK(ReplayNotice(saved).text == saved.path);
     CHECK(ReplayNotice(saved).tone == ui::Notice::Tone::Plain);
+    const std::wstring name = L"回放 2026-12-07 14-03-22.wav";
+    saved.path = L"C:\\Users\\somebody\\Music\\Mixbar\\" + name;
+    CHECK(ReplayNotice(saved).text == saved.path);
+    saved.path = L"D:\\Recordings\\Sound\\2026\\Something rather long\\Replays\\" + name;
+    CHECK(ReplayNotice(saved).text == L"…\\Replays\\" + name);
+    saved.path = L"D:\\" + std::wstring(40, L'长') + L"\\" + name;
+    CHECK(ReplayNotice(saved).text == name);
     saved.seconds = 0.4;
     CHECK(ReplayNotice(saved).title == L"已存下不到 1 秒");
     saved.outcome = Outcome::Failed;

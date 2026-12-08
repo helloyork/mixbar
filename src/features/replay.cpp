@@ -45,6 +45,20 @@ std::wstring Length(double seconds) {
     return whole < 1 ? L"不到 1 秒" : Fmt(L" %d 秒", whole);
 }
 
+// A notice has one line for the path and cuts it off at the end, where the name of the file is. So of a long
+// one only the last folder is shown, or not even that. Chinese characters are twice as wide as letters.
+std::wstring Shown(const std::wstring& path) {
+    constexpr size_t kFits = 60;
+    const auto width = [](const std::wstring& s) {
+        return s.size() + static_cast<size_t>(std::count_if(s.begin(), s.end(), [](wchar_t c) { return c >= 0x2E80; }));
+    };
+    const size_t name = path.rfind(L'\\');
+    if (width(path) <= kFits || name == std::wstring::npos || !name) return path;
+    const size_t folder = path.rfind(L'\\', name - 1);
+    if (folder != std::wstring::npos && width(path.substr(folder)) < kFits) return L"…" + path.substr(folder);
+    return path.substr(name + 1);
+}
+
 std::wstring Reason(DWORD error) {
     switch (error) {
     case ERROR_DISK_FULL:
@@ -136,7 +150,7 @@ ui::Notice ReplayNotice(const SavedReplay& saved) {
     case Outcome::Done:
         n.title = L"已存下" + Length(saved.seconds);
         if (saved.silent) n.title += L"（没有声音）";
-        n.text = saved.path;
+        n.text = Shown(saved.path);
         n.glyph = kSaved;
         n.tone = ui::Notice::Tone::Plain;
         break;
