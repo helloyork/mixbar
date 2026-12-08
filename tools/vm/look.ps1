@@ -5,6 +5,17 @@
 #   look.ps1 -Bin <programs> -Out <folder> [-Two]
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [switch]$Two)
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
+# Takes the panel of the outputs by its title, from where it was put on a monitor that begins at $x, $y.
+function Drag-Output([int]$x, [int]$y, [int]$toX, [int]$toY) {
+    [Desk]::MoveTo($x + 620, $y + 84); Start-Sleep -Milliseconds 150
+    [Desk]::Button($true); [Desk]::Glide($x + 620, $y + 84, $x + $toX, $y + $toY, 400); Start-Sleep -Milliseconds 100; [Desk]::Button($false)
+    Start-Sleep -Milliseconds 1200  # until it is on the disk
+}
+# Where that panel is on the monitor of this width, as it is written down.
+function Get-Place([int]$width) {
+    $at = (ConvertFrom-Json (Read-Shared "$MixbarData\state.json")).overlay.screens | Where-Object { $_.width -eq $width } | ForEach-Object { $_.panels } | Where-Object { $_.id -eq 'output' }
+    if ($at) { "$($at.x),$($at.y)" }
+}
 function Open-With([string[]]$open, [hashtable]$places, [int]$dpi, [int[]]$waveform = @()) {
     $null = Stop-Mixbar
     Set-Panels $open $places 1920 1080 $dpi $waveform
@@ -65,7 +76,7 @@ try {
         # The program in front is on the first monitor, and Windows may have left the focus there.
         Check 'Esc puts it away, although the program that was in front is on the other monitor' (Hide-Overlay) (Get-Front)
         $null = Show-Overlay
-        Click-At ($b.X + 190) ($b.Y + 84)
+        Drag-Output $b.X $b.Y 700 300
         $had = Get-Front
         Set-Front $game.MainWindowHandle
         [Desk]::Tap($VK.Esc)
@@ -78,16 +89,16 @@ try {
         $at = [Desk]::RectOf((Get-Overlay))
         Check 'with the pointer on the first, it opens there' ($at[0] -eq 0 -and $at[1] -eq 0) "$at"
         Look 'two-first' 'the overlay on the first monitor, panels where they were put there'
-        [Desk]::MoveTo(620, 84); Start-Sleep -Milliseconds 150
-        [Desk]::Button($true); [Desk]::Glide(620, 84, 900, 400, 400); [Desk]::Button($false)
-        Start-Sleep -Milliseconds 800
+        $before = Get-Place $b.Width
+        Drag-Output 0 0 900 500
         $null = Hide-Overlay
         Start-Sleep -Milliseconds 1500
         [Desk]::MoveTo($b.X + 300, $b.Y + 300)
         $null = Show-Overlay
         Look 'two-second-again' 'the panels of the second monitor are where they were, not where they were dragged on the first'
         $null = Hide-Overlay
-        Note (Read-Shared "$MixbarData\state.json")
+        $first = Get-Place 1920
+        Check 'each monitor has its own place for the panel that was dragged on both' ($before -and $first -ne $before -and (Get-Place $b.Width) -eq $before) "first $first; second $before, then $(Get-Place $b.Width)"
     }
 } catch {
     Check "the script came to its end: $_ at line $($_.InvocationInfo.ScriptLineNumber)" $false ''
