@@ -1,0 +1,648 @@
+#include "ui/controls.h"
+
+#include "ui/canvas.h"
+#include "ui/scene.h"
+#include "ui/scroll.h"
+
+namespace mixbar::ui {
+
+namespace {
+
+// Glyphs: Segoe Fluent Icons code points, all of them in Segoe MDL2 Assets too.
+constexpr wchar_t kChevronDown = 0xE70D;
+constexpr wchar_t kCheckMark = 0xE73E;
+
+constexpr float kTextPadding = 14;  // from a button's edge to its text
+
+// Sliders.
+constexpr float kSliderHeight = 28, kSliderWidth = 120;
+constexpr float kTrackHeight = 6;
+constexpr float kCapWidth = 6, kCapHeight = 18;
+constexpr float kCapGap = 3;  // clear space between the cap and the track on either side
+
+// Meters, in seconds: how long it takes to cover two thirds of the way.
+constexpr double kRise = 0.015, kFall = 0.16;
+constexpr float kStill = 0.003f;
+
+constexpr float kMenuItemHeight = 34;
+constexpr float kMenuPadding = 5;
+constexpr float kMenuMaxHeight = 8 * kMenuItemHeight + 2 * kMenuPadding;
+
+}  // namespace
+
+// ---- Label and Icon
+
+Label::Label(std::wstring text, TextStyle style) : text_(std::move(text), style) {}
+
+void Label::SetText(std::wstring text) {
+    if (!text_.SetText(std::move(text))) return;
+    Invalidate();
+    InvalidateLayout();
+}
+
+void Label::SetStyle(TextStyle style) {
+    if (!text_.SetStyle(style)) return;
+    Invalidate();
+    InvalidateLayout();
+}
+
+void Label::SetColor(Color color) {
+    if (color_ == color) return;
+    color_ = color;
+    Invalidate();
+}
+
+void Label::SetWrap(bool wrap) {
+    if (text_.SetWrap(wrap)) InvalidateLayout();
+}
+
+void Label::SetTextAlign(TextAlign align) {
+    if (text_.SetAlign(align)) Invalidate();
+}
+
+Size Label::OnMeasure(Size available) {
+    return text_.Measure(available.w);
+}
+
+void Label::Paint(Canvas& canvas) {
+    canvas.Text(text_, {0, 0}, Bounds().w,
+                color_.value_or(text_.Style() == TextStyle::Caption ? theme::kTextDim : theme::kText));
+}
+
+Icon::Icon(wchar_t glyph, float size, Color color) : glyph_(glyph), size_(size), color_(color) {}
+
+void Icon::SetGlyph(wchar_t glyph) {
+    if (glyph == glyph_) return;
+    glyph_ = glyph;
+    Invalidate();
+}
+
+void Icon::SetColor(Color color) {
+    if (color == color_) return;
+    color_ = color;
+    Invalidate();
+}
+
+void Icon::Paint(Canvas& canvas) {
+    canvas.Glyph(glyph_, LocalBounds(), size_, color_);
+}
+
+// ---- Pressable
+
+void Pressable::OnHoverChanged() {
+    Animate(light_, Hovered() ? 1.0f : 0.0f, Hovered() ? 0 : theme::kFade);
+}
+
+void Pressable::OnPress(const PointerEvent&) {
+    down_ = true;
+    Invalidate();
+}
+
+void Pressable::OnDrag(const PointerEvent& e) {
+    const bool down = LocalBounds().Contains(e.at);
+    if (down == down_) return;
+    down_ = down;
+    Invalidate();
+}
+
+void Pressable::OnRelease(const PointerEvent& e) {
+    down_ = false;
+    Invalidate();
+    if (!LocalBounds().Contains(e.at)) return;
+    OnClick();
+    Call(onClick);
+}
+
+void Pressable::OnCancel() {
+    down_ = false;
+    Invalidate();
+}
+
+void Pressable::OnReset() {
+    down_ = false;
+    light_.Set(0);
+}
+
+void Pressable::OnFrame(double now) {
+    Invalidate();
+    if (light_.Moving(now)) RequestFrame();
+}
+
+Color Pressable::Surface(Color rest, Color hover, Color press) const {
+    return down_ ? press : Mix(rest, hover, Light());
+}
+
+// ---- IconButton
+
+IconButton::IconButton(wchar_t glyph, float glyphSize) : glyph_(glyph), glyphSize_(glyphSize) {}
+
+void IconButton::SetGlyph(wchar_t glyph) {
+    if (glyph == glyph_) return;
+    glyph_ = glyph;
+    Invalidate();
+}
+
+void IconButton::SetTint(std::optional<Color> tint) {
+    if (tint == tint_) return;
+    tint_ = tint;
+    Invalidate();
+}
+
+void IconButton::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    const Color fill = tint_ ? Surface(tint_->Alpha(0.15f), tint_->Alpha(0.24f), tint_->Alpha(0.11f))
+                             : Surface(White(0), theme::kHover, theme::kPress);
+    canvas.Fill(r, theme::kRadiusControl, fill);
+    const Color icon = tint_ ? *tint_ : Mix(White(0.78f), White(1), Light());
+    canvas.Glyph(glyph_, r, glyphSize_, Down() ? icon.Alpha(icon.a * 0.7f) : icon);
+}
+
+// ---- Button
+
+Button::Button(std::wstring text, Kind kind, wchar_t glyph)
+    : text_(std::move(text), kind == Kind::Primary ? TextStyle::Strong : TextStyle::Body), kind_(kind), glyph_(glyph) {}
+
+void Button::SetText(std::wstring text) {
+    if (!text_.SetText(std::move(text))) return;
+    Invalidate();
+    InvalidateLayout();
+}
+
+Size Button::OnMeasure(Size available) {
+    const float extra = 2 * kTextPadding + (glyph_ ? theme::kIcon + theme::kGap : 0);
+    return {text_.Measure(available.w - extra).w + extra, theme::kControlHeight};
+}
+
+void Button::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    const bool primary = kind_ == Kind::Primary;
+    const theme::AccentColors& accent = theme::Accent();
+    if (primary) {
+        const Color fill = Surface(accent.fill, Lighten(accent.fill, 0.05f), Mix(accent.fill, Black(1), 0.18f));
+        canvas.Fill(r, theme::kRadiusControl, fill);
+        canvas.FillVertical(r, theme::kRadiusControl, White(Down() ? 0 : 0.10f), White(0));
+        canvas.Border(r, theme::kRadiusControl, White(0.26f), White(0.06f));
+    } else {
+        canvas.Fill(r, theme::kRadiusControl, Surface(theme::kControl, theme::kControlHover, theme::kControlPress));
+        canvas.Border(r, theme::kRadiusControl, White(0.11f), White(0.05f));
+    }
+    Color ink = primary ? accent.onFill : theme::kText;
+    if (Down()) ink.a *= 0.72f;
+    const float iconRoom = glyph_ ? theme::kIcon + theme::kGap : 0;
+    const float width = std::min(text_.Measure(kUnbounded).w, std::max(0.0f, r.w - 2 * kTextPadding - iconRoom));
+    const float x = canvas.Snap((r.w - width - iconRoom) / 2);
+    canvas.Glyph(glyph_, {x, 0, theme::kIcon, r.h}, theme::kIcon, ink);
+    canvas.Text(text_, {x + iconRoom, (r.h - LineHeight(text_.Style())) / 2}, width, ink);
+}
+
+// ---- Toggle
+
+Size Toggle::OnMeasure(Size) {
+    return {40, 22};
+}
+
+void Toggle::Move(bool on) {
+    on_ = on;
+    Animate(knob_, on ? 1.0f : 0.0f, theme::kMove);
+}
+
+void Toggle::SetOn(bool on) {
+    if (on != on_) Move(on);
+}
+
+void Toggle::OnClick() {
+    Move(!on_);
+    Call(onChange, on_);
+}
+
+void Toggle::OnFrame(double now) {
+    Pressable::OnFrame(now);
+    if (knob_.Moving(now)) RequestFrame();
+}
+
+void Toggle::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    const float at = knob_.At(Now());
+    const theme::AccentColors& accent = theme::Accent();
+    canvas.Fill(r, r.h / 2, Mix(Mix(White(0.12f), White(0.18f), Light()), Lighten(accent.fill, 0.05f * Light()), at));
+    if (at < 1) canvas.Border(r, r.h / 2, White(0.20f * (1 - at)));
+    // The knob stretches towards the middle while it is pressed, and while it travels.
+    const float size = r.h - 8 + 1.5f * Light(), stretch = Down() ? 4.0f : 0.0f;
+    const float inset = (r.h - size) / 2, travel = r.w - 2 * inset - size - stretch;
+    canvas.Fill({inset + at * travel, inset, size + stretch, size}, size / 2, Mix(White(0.85f), accent.onFill, at));
+}
+
+// ---- Slider
+
+float StepByPercent(float value, float notches, float* remainder) {
+    if (*remainder * notches < 0) *remainder = 0;  // turned round: nothing of the other way is left over
+    *remainder += notches;
+    const float whole = std::trunc(*remainder + (*remainder > 0 ? 1e-4f : -1e-4f));
+    if (whole == 0) return value;
+    *remainder -= whole;
+    return std::clamp((std::round(value * 100) + whole) / 100, 0.0f, 1.0f);
+}
+
+Slider::Slider(float value) : value_(std::clamp(value, 0.0f, 1.0f)) {}
+
+void Slider::SetValue(float value) {
+    value = std::clamp(value, 0.0f, 1.0f);
+    if (dragging_ || value == value_ || std::isnan(value)) return;
+    value_ = value;
+    Invalidate();
+}
+
+Size Slider::OnMeasure(Size) {
+    return {kSliderWidth, kSliderHeight};
+}
+
+Rect Slider::TrackRect() const {
+    return {0, SnapToPixel((Bounds().h - kTrackHeight) / 2, Scale()), Bounds().w, kTrackHeight};
+}
+
+SliderTrack Slider::Track() const {
+    return {0, Bounds().w, kCapWidth};
+}
+
+void Slider::Follow(float value) {
+    if (value == value_) return;
+    value_ = value;
+    Invalidate();
+    Call(onChange, value_);
+}
+
+void Slider::OnHoverChanged() {
+    MoveCap(light_, Hovered() ? 1.0f : 0.0f, Hovered() ? 0 : theme::kFade);
+    if (!Hovered()) wheelRemainder_ = 0;
+}
+
+void Slider::MoveCap(Transition& value, float to, float seconds) {
+    Animate(value, to, seconds);
+    capMoving_ = true;
+}
+
+void Slider::OnPress(const PointerEvent& e) {
+    const float off = e.at.x - Track().CapCenter(value_);
+    // The cap is thin: a few DIPs beside it still mean the cap.
+    grab_ = std::fabs(off) <= kCapWidth / 2 + kCapGap ? off : 0;
+    dragging_ = true;
+    MoveCap(hold_, 1, 0.06f);
+    Follow(Track().ValueAt(e.at.x - grab_));
+}
+
+void Slider::OnDrag(const PointerEvent& e) {
+    Follow(Track().ValueAt(e.at.x - grab_));
+}
+
+void Slider::OnRelease(const PointerEvent&) {
+    OnCancel();
+}
+
+void Slider::OnCancel() {
+    if (!dragging_) return;
+    dragging_ = false;
+    MoveCap(hold_, 0, theme::kFade);
+    Call(onCommit, value_);
+}
+
+void Slider::OnReset() {
+    dragging_ = false;
+    wheelRemainder_ = 0;
+    light_.Set(0);
+    hold_.Set(0);
+}
+
+bool Slider::OnWheel(const PointerEvent&, float notches) {
+    const float value = StepByPercent(value_, notches, &wheelRemainder_);
+    if (value != value_) {
+        Follow(value);
+        Call(onCommit, value);
+    }
+    return true;  // at the end of its range too: the list behind must not start to move instead
+}
+
+void Slider::OnFrame(double now) {
+    if (!capMoving_) return;
+    Invalidate();  // also once after it has arrived
+    capMoving_ = light_.Moving(now) || hold_.Moving(now);
+    if (capMoving_) RequestFrame();
+}
+
+void Slider::PaintFill(Canvas& canvas, const Rect& r) {
+    const theme::AccentColors& accent = theme::Accent();
+    canvas.FillHorizontal(r, r.h / 2, accent.fill, accent.bright, 0, Bounds().w);
+}
+
+void Slider::Paint(Canvas& canvas) {
+    const double now = Now();
+    const float light = light_.At(now), hold = hold_.At(now);
+    const Rect track = TrackRect();
+    const float center = canvas.Snap(Track().CapCenter(value_) - kCapWidth / 2) + kCapWidth / 2;
+
+    const float fillEnd = center - kCapWidth / 2 - kCapGap, restStart = center + kCapWidth / 2 + kCapGap;
+    canvas.Fill({restStart, track.y, track.Right() - restStart, track.h}, track.h / 2,
+                Mix(theme::kTrack, White(0.17f), light));
+    if (fillEnd > 0) PaintFill(canvas, {0, track.y, fillEnd, track.h});
+
+    // Held, the cap gets slimmer and taller: the finger has it.
+    const float w = kCapWidth - 2 * hold, h = kCapHeight + 2 * light + 2 * hold;
+    canvas.Fill({center - w / 2, (Bounds().h - h) / 2, w, h}, w / 2, Mix(White(0.88f), White(1), light));
+}
+
+// ---- LevelSlider
+
+float MeterLength(float peak) {
+    return std::sqrt(std::clamp(peak, 0.0f, 1.0f));
+}
+
+void LevelSlider::SetLevel(float peak) {
+    const float target = muted_ || std::isnan(peak) ? 0 : MeterLength(peak);
+    if (target == target_) return;
+    target_ = target;
+    if (std::fabs(target_ - level_) <= kStill && target_ > 0) return;
+    if (!levelMoving_) last_ = Now();
+    levelMoving_ = true;
+    RequestFrame();
+}
+
+void LevelSlider::SetMuted(bool muted) {
+    if (muted == muted_) return;
+    muted_ = muted;
+    if (muted) target_ = level_ = 0;
+    Invalidate();
+}
+
+void LevelSlider::OnFrame(double now) {
+    if (levelMoving_) {
+        const double tau = target_ > level_ ? kRise : kFall;
+        level_ = target_ + (level_ - target_) * static_cast<float>(std::exp((last_ - now) / tau));
+        last_ = now;
+        if (std::fabs(target_ - level_) <= kStill) {
+            level_ = target_;
+            levelMoving_ = false;
+        } else {
+            RequestFrame();
+        }
+        Invalidate(TrackRect());  // a strip: the rest of the row stays as it is
+    }
+    Slider::OnFrame(now);
+}
+
+void LevelSlider::OnReset() {
+    Slider::OnReset();
+    target_ = level_ = 0;
+    levelMoving_ = false;
+}
+
+void LevelSlider::PaintFill(Canvas& canvas, const Rect& r) {
+    const theme::AccentColors& accent = theme::Accent();
+    if (muted_) {
+        canvas.Fill(r, r.h / 2, White(0.26f));
+        return;
+    }
+    canvas.Fill(r, r.h / 2, accent.fill.Alpha(0.42f));
+    const float lit = r.w * level_;
+    if (lit > 0.5f)
+        canvas.FillHorizontal({r.x, r.y, std::max(lit, std::min(r.w, r.h)), r.h}, r.h / 2, accent.fill, accent.bright, 0,
+                              Bounds().w);
+}
+
+// ---- Segmented
+
+Segmented::Segmented(std::vector<Choice> choices, int selected) : selected_(selected), pill_(static_cast<float>(selected)) {
+    SetChoices(std::move(choices));
+}
+
+void Segmented::SetChoices(std::vector<Choice> choices) {
+    if (choices == choices_) return;
+    choices_ = std::move(choices);
+    texts_.clear();
+    for (const Choice& c : choices_) texts_.emplace_back(c.text, TextStyle::Body);
+    hot_ = -1;
+    Invalidate();
+    InvalidateLayout();
+}
+
+void Segmented::SetSelected(int selected) {
+    if (selected == selected_) return;
+    selected_ = selected;
+    Animate(pill_, static_cast<float>(selected), theme::kMove);
+}
+
+Size Segmented::OnMeasure(Size) {
+    float widest = 0;
+    for (size_t i = 0; i < choices_.size(); ++i) {
+        const float icon = choices_[i].glyph ? theme::kIcon + (choices_[i].text.empty() ? 0 : 6) : 0;
+        widest = std::max(widest, texts_[i].Measure(kUnbounded).w + icon);
+    }
+    return {(widest + 2 * kTextPadding) * choices_.size() + 4, theme::kControlHeight};
+}
+
+Rect Segmented::Segment(float index) const {
+    const Rect inner = LocalBounds().Inset(2);
+    const float w = inner.w / std::max<size_t>(1, choices_.size());
+    return {inner.x + index * w, inner.y, w, inner.h};
+}
+
+int Segmented::At(Point p) const {
+    for (int i = 0; i < static_cast<int>(choices_.size()); ++i)
+        if (p.x < Segment(static_cast<float>(i)).Right() || i + 1 == static_cast<int>(choices_.size())) return i;
+    return -1;
+}
+
+void Segmented::OnHoverChanged() {
+    if (!Hovered()) hot_ = -1;
+    Invalidate();
+}
+
+void Segmented::OnMove(const PointerEvent& e) {
+    const int hot = At(e.at);
+    if (hot == hot_) return;
+    hot_ = hot;
+    Invalidate();
+}
+
+void Segmented::OnPress(const PointerEvent& e) {
+    const int at = At(e.at);
+    if (at < 0 || at == selected_) return;
+    SetSelected(at);
+    Call(onSelect, at);
+}
+
+void Segmented::OnFrame(double now) {
+    Invalidate();
+    if (pill_.Moving(now)) RequestFrame();
+}
+
+void Segmented::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    canvas.Fill(r, theme::kRadiusControl, White(0.06f));
+    if (selected_ >= 0 && selected_ < static_cast<int>(choices_.size())) {
+        const Rect pill = canvas.Snap(Segment(pill_.At(Now())));
+        canvas.Fill(pill, theme::kRadiusControl - 2, White(0.14f));
+        canvas.Border(pill, theme::kRadiusControl - 2, White(0.14f), White(0.05f));
+    }
+    for (int i = 0; i < static_cast<int>(choices_.size()); ++i) {
+        const Rect s = Segment(static_cast<float>(i));
+        const Color ink = i == selected_ ? theme::kText : i == hot_ ? White(0.85f) : theme::kTextDim;
+        const wchar_t glyph = choices_[i].glyph;
+        const float iconRoom = glyph ? theme::kIcon + (choices_[i].text.empty() ? 0 : 6) : 0;
+        const float w = std::min(texts_[i].Measure(kUnbounded).w, std::max(0.0f, s.w - 12 - iconRoom));
+        const float x = canvas.Snap(s.x + (s.w - w - iconRoom) / 2);
+        canvas.Glyph(glyph, {x, 0, theme::kIcon, r.h}, theme::kIcon, ink);
+        canvas.Text(texts_[i], {x + iconRoom, (r.h - LineHeight(TextStyle::Body)) / 2}, w, ink);
+    }
+}
+
+// ---- DropDown
+
+namespace {
+
+class MenuItem : public View {
+public:
+    MenuItem(const Choice& choice, bool selected, std::function<void()> choose)
+        : text_(choice.text, TextStyle::Body), glyph_(choice.glyph), selected_(selected), choose_(std::move(choose)) {}
+
+protected:
+    Size OnMeasure(Size available) override {
+        const float extra = kLeft + (glyph_ ? theme::kIcon + 10 : 0) + kRight;
+        return {text_.Measure(available.w - extra).w + extra, kMenuItemHeight};
+    }
+    bool TakesPointer() const override { return true; }
+    void OnHoverChanged() override { Invalidate(); }
+    void OnPress(const PointerEvent&) override { Invalidate(); }
+    void OnRelease(const PointerEvent& e) override {
+        if (LocalBounds().Contains(e.at)) Call(choose_);
+    }
+    void OnDrop(const PointerEvent&) override { Call(choose_); }
+    void Paint(Canvas& canvas) override {
+        const Rect r = LocalBounds();
+        if (Hovered()) canvas.Fill(r, theme::kRadiusControl - 2, Pressed() ? theme::kPress : theme::kHover);
+        const Color ink = selected_ ? theme::Accent().bright : theme::kText;
+        float x = kLeft;
+        if (glyph_) {
+            canvas.Glyph(glyph_, {x, 0, theme::kIcon, r.h}, theme::kIcon, selected_ ? ink : White(0.8f));
+            x += theme::kIcon + 10;
+        }
+        canvas.Text(text_, {x, (r.h - LineHeight(TextStyle::Body)) / 2}, r.w - x - kRight, ink);
+        if (selected_) canvas.Glyph(kCheckMark, {r.w - kRight, 0, kRight, r.h}, 12, ink);
+    }
+
+private:
+    static constexpr float kLeft = 10, kRight = 34;
+    TextBlock text_;
+    wchar_t glyph_;
+    bool selected_;
+    std::function<void()> choose_;
+};
+
+}  // namespace
+
+DropDown::DropDown(std::vector<Choice> choices, int selected) : choices_(std::move(choices)), selected_(selected) {
+    ShowSelected();
+}
+
+DropDown::~DropDown() = default;
+
+void DropDown::ShowSelected() {
+    const bool any = selected_ >= 0 && selected_ < static_cast<int>(choices_.size());
+    if (!text_.SetText(any ? choices_[selected_].text : placeholder_)) return;
+    Invalidate();
+    InvalidateLayout();
+}
+
+void DropDown::SetChoices(std::vector<Choice> choices) {
+    if (choices == choices_) return;
+    choices_ = std::move(choices);
+    CloseList();
+    ShowSelected();
+    Invalidate();
+    InvalidateLayout();
+}
+
+void DropDown::SetSelected(int selected) {
+    if (selected == selected_) return;
+    selected_ = selected;
+    Invalidate();  // the glyph can differ where the text is the same
+    ShowSelected();
+}
+
+void DropDown::SetPlaceholder(std::wstring text) {
+    placeholder_ = std::move(text);
+    ShowSelected();
+}
+
+Size DropDown::OnMeasure(Size available) {
+    // As wide as its widest entry, so that choosing another does not move what is next to it.
+    float widest = 0;
+    for (const Choice& c : choices_) {
+        TextBlock t(c.text, TextStyle::Body);
+        widest = std::max(widest, t.Measure(kUnbounded).w + (c.glyph ? theme::kIcon + theme::kGap : 0));
+    }
+    return {std::min(available.w, std::max(widest, text_.Measure(kUnbounded).w) + 12 + 34), theme::kControlHeight};
+}
+
+void DropDown::OnPress(const PointerEvent&) {
+    Open();
+}
+
+void DropDown::Open() {
+    Scene* scene = GetScene();
+    if (!scene || choices_.empty()) return;
+    auto card = std::make_unique<Card>(theme::kBodyRaised, theme::kRadiusControl + 3, theme::kPopupShadow);
+    card->SetPadding(kMenuPadding);
+    card->SetMinWidth(Bounds().w);
+    auto& list = card->Add<ScrollView>();
+    list.SetGrow(1);
+    View* current = nullptr;
+    for (int i = 0; i < static_cast<int>(choices_.size()); ++i) {
+        auto& item = list.Content().Add<MenuItem>(choices_[i], i == selected_, [this, i] { Choose(i); });
+        if (i == selected_) current = &item;
+    }
+    card->SetMaxHeight(kMenuMaxHeight);
+    open_ = true;
+    Invalidate();
+    // Give the pointer up, so that a button still held can be dragged into the list.
+    scene->ReleasePointer(*this);
+    scene->OpenPopup(std::move(card), WindowBounds(), theme::kPopupShadow, [this] {
+        open_ = false;
+        Invalidate();
+    });
+    scene->Layout();
+    if (current) list.ScrollIntoView(*current);
+}
+
+void DropDown::Choose(int index) {
+    if (Scene* scene = GetScene()) scene->ClosePopup();
+    if (index == selected_) return;
+    SetSelected(index);
+    Call(onSelect, index);
+}
+
+void DropDown::OnReset() {
+    Pressable::OnReset();
+    CloseList();
+}
+
+void DropDown::CloseList() {
+    if (!open_) return;
+    if (Scene* scene = GetScene()) scene->ClosePopup();
+    open_ = false;
+}
+
+void DropDown::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    canvas.Fill(r, theme::kRadiusControl,
+                open_ ? theme::kControlPress : Surface(theme::kControl, theme::kControlHover, theme::kControlPress));
+    canvas.Border(r, theme::kRadiusControl, White(0.11f), White(0.05f));
+    const bool any = selected_ >= 0 && selected_ < static_cast<int>(choices_.size());
+    float x = 12;
+    if (any && choices_[selected_].glyph) {
+        canvas.Glyph(choices_[selected_].glyph, {x, 0, theme::kIcon, r.h}, theme::kIcon, White(0.8f));
+        x += theme::kIcon + theme::kGap;
+    }
+    canvas.Text(text_, {x, (r.h - LineHeight(TextStyle::Body)) / 2}, r.w - x - 34, any ? theme::kText : theme::kTextDim);
+    canvas.Glyph(kChevronDown, {r.w - 32, 0, 32, r.h}, 10, White(open_ ? 0.9f : 0.6f));
+}
+
+}  // namespace mixbar::ui

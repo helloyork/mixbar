@@ -25,6 +25,9 @@
 #include "core/ui_thread.h"
 #include "features/features.h"
 #include "mixbar/version.h"
+#include "ui/gallery.h"
+#include "ui/notice_card.h"
+#include "ui/notice_check.h"
 #include "wheel/chord.h"
 #include "wheel/hook.h"
 #include "wheel/wheel.h"
@@ -36,12 +39,6 @@ namespace {
 constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
 constexpr UINT kMsgWheel = WM_APP + 10;  // from the keyboard hook: wParam = wheel::Event
-
-// Until there is a card to show, a notice is a line in the log.
-class LogNotices : public ui::Notices {
-public:
-    void Show(const ui::Notice& n) override { Log(L"notice: %ls: %ls", n.title.c_str(), n.text.c_str()); }
-};
 
 // Until there is an overlay and there are widgets.
 class NoShell : public Shell {
@@ -55,7 +52,7 @@ public:
 struct App {
     HWND host = nullptr;
     Store settings, state;
-    LogNotices notices;
+    ui::NoticeCard notices;
     NoShell shell;
     Services services{settings, state, notices, shell};
     Actions actions;
@@ -363,7 +360,14 @@ void TimeWheel(App& app, int n) {
     }
 }
 
-int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpenings) {
+// --render-ui <folder> [--dpi N]: paints the controls, a sample panel and the notice card into PNGs.
+int RenderUi(const std::vector<std::wstring>& args) {
+    const std::wstring* dpi = Arg(args, L"--dpi");
+    return ui::RenderGallery(*Arg(args, L"--render-ui"), dpi ? _wtoi(dpi->c_str()) : 96) ? 0 : 3;
+}
+
+// `timeOpenings` and `checkNotices`: how many to run and measure (--time-wheel, --show-notices), normally none.
+int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpenings, int checkNotices) {
     // A run with a data directory of its own (--data) is apart from the user's Mixbar.
     HANDLE singleton = separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
     if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -424,6 +428,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
         TimeWheel(app, timeOpenings);
         DestroyWindow(app.host);
     }
+    if (checkNotices > 0) ui::StartNoticeCheck(app.notices, checkNotices);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
@@ -470,9 +475,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     int rc;
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
+    else if (Arg(args, L"--render-ui")) rc = RenderUi(args);
     else {
         const std::wstring* openings = Arg(args, L"--time-wheel");
-        rc = Run(instance, renderer, data != nullptr, openings ? _wtoi(openings->c_str()) : 0);
+        const std::wstring* notices = Arg(args, L"--show-notices");
+        rc = Run(instance, renderer, data != nullptr, openings ? _wtoi(openings->c_str()) : 0,
+                 notices ? _wtoi(notices->c_str()) : 0);
     }
     CoUninitialize();
     return rc;

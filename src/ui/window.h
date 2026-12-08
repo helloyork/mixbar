@@ -1,0 +1,78 @@
+// A window that shows a Scene on top of everything: the overlay, a widget, the notice card.
+//
+// It has no frame and no background; what shows is what the scene's layers paint, with per-pixel alpha,
+// composed by DWM. It never takes the focus unless it is told to, so the program the user is in stays
+// "the current program".
+//
+// It draws only when the scene says that something changed, at once when the last drawing is a few
+// milliseconds past, and otherwise with DWM's next frame. There are frames only while something asks for
+// them and a timer only while one is set; a window that stands still costs nothing.
+//
+//   Window window;
+//   window.Create({.renderer = Renderer::Hardware});
+//   window.SetBounds(monitorRect);
+//   Layer& panel = window.GetScene().AddLayer();
+//   panel.SetRoot<Card>()...
+//   window.Show();
+//
+// UI thread only. A Window may be destroyed at any time, also from a callback of something in it.
+#pragma once
+
+#include <windows.h>
+
+#include <functional>
+#include <memory>
+
+#include "ui/device.h"
+#include "ui/scene.h"
+
+namespace mixbar::ui {
+
+struct WindowOptions {
+    Renderer renderer = Renderer::Software;
+    bool mouseThrough = false;  // the mouse goes to the windows below, as if this one were not there
+    bool activates = false;     // takes the focus when shown or clicked
+    const wchar_t* title = L"Mixbar";
+};
+
+class Window {
+public:
+    Window();
+    ~Window();
+    Window(const Window&) = delete;
+    Window& operator=(const Window&) = delete;
+
+    bool Create(const WindowOptions& options = {});
+    HWND Handle() const;
+    Scene& GetScene() const;  // also before Create
+
+    // In physical pixels on the virtual screen. The scene takes its scale from the monitor most of it is
+    // on, so ask for the scale of that monitor (MonitorScale) to turn DIPs into these.
+    void SetBounds(const RECT& bounds);
+
+    // Draws everything, so that Show only has to show it. Not needed for small scenes.
+    void Prepare();
+    // Draws what is missing and shows the window, in front of the other topmost ones.
+    void Show();
+    // Hides the window and gives its surfaces back, and the GPU with them, if this was the last to use
+    // it. `keep` holds on to them: for something large that has to be there at once the next time. With
+    // Renderer::Hardware that is also for what comes and goes often: on an NVIDIA GPU, every Direct2D device
+    // ever made left two handles and 0.1 MB behind.
+    void Hide(bool keep = false);
+    bool Shown() const;
+
+    void SetMouseThrough(bool through);
+
+    // The monitors, their scales or the taskbar have changed. The window is where Windows left it:
+    // call SetBounds again. The scene has been laid out for the new scale already.
+    std::function<void()> onMonitorsChanged;
+
+private:
+    struct Impl;
+    std::shared_ptr<Impl> impl_;
+};
+
+// Pixels per DIP on a monitor.
+float MonitorScale(HMONITOR monitor);
+
+}  // namespace mixbar::ui

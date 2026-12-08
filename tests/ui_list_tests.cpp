@@ -1,0 +1,213 @@
+#include "check.h"
+#include "ui/controls.h"
+#include "ui/scroll.h"
+#include "ui_stage.h"
+
+using namespace mixbar::ui;
+
+namespace {
+
+struct Program {
+    std::wstring key;
+    float volume = 0.5f;
+};
+
+class ProgramRow : public ListRow {
+public:
+    ProgramRow() {
+        SetHeight(40);
+        name = &Add<Label>();
+        name->SetGrow(1);
+        volume = &Add<LevelSlider>();
+        volume->SetWidth(100);
+        close = &Add<IconButton>(wchar_t(0xE8BB));
+        ++made;
+        ++alive;
+    }
+    ~ProgramRow() override { --alive; }
+    void Bind(const Program& p) {
+        name->SetText(p.key);
+        volume->SetValue(p.volume);
+        volume->SetLevel(p.volume / 2);
+    }
+    Label* name;
+    LevelSlider* volume;
+    IconButton* close;
+    static int made, alive;
+};
+int ProgramRow::made = 0;
+int ProgramRow::alive = 0;
+
+struct Panel : Stage {
+    std::vector<Program> programs;
+    List* list;
+    explicit Panel(int count, float height = 200) {
+        ProgramRow::made = 0;
+        for (int i = 0; i < count; ++i) programs.push_back({L"程序 " + std::to_wstring(i)});
+        list = &Add({0, 0, 300, height}).SetRoot<List>();
+        Refresh();
+        scene.Layout();
+    }
+    void Refresh() {
+        list->Sync<ProgramRow>(programs, [](const Program& p) { return p.key; },
+                               [this](ProgramRow& row, const Program& p) {
+                                   row.Bind(p);
+                                   row.close->onClick = [this, key = p.key] {
+                                       std::erase_if(programs, [&](const Program& q) { return q.key == key; });
+                                       Refresh();
+                                   };
+                               });
+    }
+    ProgramRow& Row(const wchar_t* key) { return static_cast<ProgramRow&>(*list->RowFor(key)); }
+};
+
+}  // namespace
+
+TEST(UiListKeepsADragThroughRefreshes) {
+    Panel p(5);
+    ProgramRow& row = p.Row(L"程序 2");
+    std::vector<float> told;
+    int commits = 0;
+    row.volume->onChange = [&](float v) {
+        told.push_back(v);
+        p.programs[0].volume = 0.1f;  // and from inside the drag's own callback
+        p.Refresh();
+    };
+    row.volume->onCommit = [&](float) { ++commits; };
+    const Rect slider = row.volume->WindowBounds();
+    const float y = slider.Center().y;
+    p.scene.PointerDown({slider.x + 20, y});
+    for (int i = 0; i < 30; ++i) {
+        // What ten refreshes a second bring: stale values, another order, new programs, lost ones.
+        for (Program& q : p.programs) q.volume = 0.9f;
+        std::rotate(p.programs.begin(), p.programs.begin() + 1, p.programs.end());
+        if (i == 5) p.programs.insert(p.programs.begin(), {L"新的"});
+        if (i == 9) std::erase_if(p.programs, [](const Program& q) { return q.key == L"程序 4"; });
+        p.Refresh();
+        p.Run(0.1);
+        const float x = slider.x + 20 + i;
+        p.scene.PointerMove({x, y});
+        CHECK(&p.Row(L"程序 2") == &row && row.volume->Pressed());
+        CHECK(Near(row.volume->Value(), row.volume->Track().ValueAt(x - slider.x)));
+    }
+    CHECK(told.size() == 30 && commits == 0);
+    p.scene.PointerUp({slider.x + 50, y});
+    CHECK(commits == 1);
+    p.Refresh();
+    CHECK(row.volume->Value() == 0.9f);  // out of the hand, it listens again
+    CHECK(ProgramRow::made == 6);
+}
+
+TEST(UiListRowsStayLitWhereThePointerIs) {
+    Panel p(5);
+    ProgramRow& second = p.Row(L"程序 1");
+    const Point at{20, 60};
+    p.scene.PointerMove(at);
+    CHECK(second.Hovered());
+    for (int i = 0; i < 10; ++i) {
+        p.programs[1].volume = i / 10.0f;
+        p.Refresh();
+        p.scene.Layout();
+        CHECK(second.Hovered());
+    }
+    // Something new above pushes it down: now the pointer is on the one before it.
+    p.programs.insert(p.programs.begin(), {L"新的"});
+    p.Refresh();
+    p.scene.Layout();
+    CHECK(!second.Hovered() && p.Row(L"程序 0").Hovered());
+}
+
+TEST(UiListLosesTheRowThatIsDragged) {
+    Panel p(3);
+    ProgramRow& row = p.Row(L"程序 1");
+    int commits = 0;
+    row.volume->onCommit = [&](float) { ++commits; };
+    const Point at = row.volume->WindowBounds().Center();
+    p.scene.PointerDown(at);
+    p.programs.erase(p.programs.begin() + 1);
+    p.Refresh();
+    CHECK(!p.scene.Captured() && commits == 0);
+    p.scene.PointerMove({at.x + 5, at.y});
+    p.scene.PointerUp({at.x + 5, at.y});
+    CHECK(p.list->Count() == 2 && ProgramRow::alive == 2);
+    p.Run(2);
+    CHECK(p.Still());
+}
+
+TEST(UiListRowMayRemoveItself) {
+    Panel p(5);
+    while (p.list->Count()) {
+        const size_t before = p.list->Count();
+        ProgramRow& first = static_cast<ProgramRow&>(*p.list->Content().Children().front());
+        p.Click(first.close->WindowBounds().Center());
+        p.scene.Layout();
+        CHECK(p.list->Count() == before - 1 && ProgramRow::alive == static_cast<int>(before) - 1);
+    }
+    p.Run(2);
+    CHECK(p.Still());
+}
+
+TEST(UiListFollowsTheItems) {
+    Panel p(4);
+    const auto order = [&] {
+        std::wstring s;
+        for (auto& c : p.list->Content().Children()) s += static_cast<ProgramRow&>(*c).name->Text().back();
+        return s;
+    };
+    CHECK(order() == L"0123");
+    std::reverse(p.programs.begin(), p.programs.end());
+    p.Refresh();
+    CHECK(order() == L"3210" && ProgramRow::made == 4);
+    p.programs = {{L"b5"}, {L"程序 1"}, {L"b6"}, {L"b6"}};  // two of the same are two rows
+    p.Refresh();
+    CHECK(order() == L"5166" && p.list->Count() == 4 && ProgramRow::made == 7);
+    p.Refresh();
+    CHECK(ProgramRow::made == 7);
+    p.programs.clear();
+    p.Refresh();
+    CHECK(p.list->Count() == 0 && ProgramRow::alive == 0);
+}
+
+TEST(UiListThatGetsShorterScrollsBack) {
+    Panel p(10);  // 400 high, 200 shown
+    p.list->ScrollTo(200);
+    p.scene.Layout();
+    CHECK(p.list->Offset() == 200);
+    p.programs.resize(6);
+    p.Refresh();
+    p.scene.Layout();
+    CHECK(p.list->Offset() == 40);
+    p.programs.resize(2);
+    p.Refresh();
+    p.scene.Layout();
+    CHECK(p.list->Offset() == 0 && p.list->MaxOffset() == 0);
+    CHECK(Near(p.Row(L"程序 0").WindowBounds().y, 0));
+}
+
+TEST(UiScrollBarFollowsTheHand) {
+    Panel p(20);  // 800 high, 200 shown
+    p.scene.PointerMove({100, 100});
+    p.scene.PointerDown({295, 10});  // on the thumb, which is at the top
+    CHECK(p.list->Offset() == 0);
+    p.scene.PointerMove({295, 60});
+    const float part = p.list->Offset();
+    CHECK(part > 150 && part < 250);
+    p.scene.PointerMove({20, 5000});  // far out, and still held
+    CHECK(p.list->Offset() == p.list->MaxOffset());
+    p.scene.PointerUp({20, 5000});
+    p.scene.PointerMove({295, 100});
+    p.Run(1);
+    CHECK(p.list->Offset() == p.list->MaxOffset() && p.Still());
+}
+
+TEST(UiScrollingShowsARow) {
+    Panel p(20);
+    p.list->ScrollIntoView(p.Row(L"程序 10"));
+    CHECK(p.list->Offset() == 11 * 40 - 200);
+    p.list->ScrollIntoView(p.Row(L"程序 9"));  // it is there already
+    CHECK(p.list->Offset() == 11 * 40 - 200);
+    p.list->ScrollIntoView(p.Row(L"程序 0"), true);
+    CHECK(p.list->Offset() > 0);
+    p.Run(1);
+    CHECK(p.list->Offset() == 0 && p.Still());
+}
