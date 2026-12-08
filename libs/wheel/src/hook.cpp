@@ -1,5 +1,7 @@
 #include "wheel/hook.h"
 
+#include <utility>
+
 namespace wheel {
 
 namespace {
@@ -35,20 +37,34 @@ LRESULT CALLBACK KeyboardHook::Proc(int code, WPARAM wp, LPARAM lp) {
         const auto* k = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
         if (k->dwExtraInfo != kInjectTag) {
             const bool down = wp == WM_KEYDOWN || wp == WM_SYSKEYDOWN;
-            if (down && k->vkCode == g_active->tracker_.chord().vk) {
-                // Whether this press opens the wheel depends on the modifiers, so ask the system
+            if (down && k->vkCode == VK_ESCAPE) g_active->tracker_.TakeEscape(g_active->EscapeIsOurs());
+            if (down && g_active->tracker_.IsTrigger(k->vkCode)) {
+                // What this press does depends on the modifiers, so ask the system
                 // rather than trust our own count, which misses releases (see SyncModifier). The
                 // asynchronous state is updated after the hook runs, but only for the key being
                 // reported; the modifiers pressed before it are already current.
                 g_active->SyncModifiers();
             }
-            const Verdict v = g_active->tracker_.OnKey(k->vkCode, down);
+            const Verdict v = g_active->tracker_.OnKey(k->vkCode, down, k->time);
             if (v.event != Event::None) g_active->Dispatch(v);
             g_active->WatchWhileOpen();
             if (v.swallow) return 1;
         }
     }
     return CallNextHookEx(nullptr, code, wp, lp);
+}
+
+bool KeyboardHook::EscapeIsOurs() const {
+    const HWND window = escapeFor_;
+    if (!window) return false;
+    const HWND front = GetForegroundWindow();
+    if (!front || front == window) return true;
+    if (MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) != MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST)) return false;
+    // Few windows are ever above one that is always on top. The limit is for a stack that changes meanwhile.
+    HWND above = window;
+    for (int i = 0; i < 100 && (above = GetWindow(above, GW_HWNDPREV)) != nullptr; ++i)
+        if (above == front) return false;
+    return true;
 }
 
 // While another desktop has the keyboard (a UAC prompt, the lock screen) the system reports every key as up,
@@ -73,13 +89,14 @@ void KeyboardHook::WatchWhileOpen() {
 
 void KeyboardHook::Dispatch(const Verdict& v) {
     LPARAM lp = 0;
-    if (v.event == Event::Open) {
-        if (tracker_.chord().mods & kModWin) GuardStartMenu();
+    if (v.event == Event::Open || v.event == Event::Hotkey) {
+        const Chord& pressed = v.event == Event::Open ? tracker_.chord() : tracker_.hotkeys()[v.hotkey];
+        if (pressed.mods & kModWin) GuardStartMenu();
         lp = reinterpret_cast<LPARAM>(GetForegroundWindow());
     } else if (v.event == Event::Steer) {
         lp = static_cast<LPARAM>(v.direction);
     }
-    PostMessageW(target_, message_, static_cast<WPARAM>(v.event), lp);
+    PostMessageW(target_, message_, MAKEWPARAM(v.event, v.hotkey), lp);
 }
 
 DWORD WINAPI KeyboardHook::ThreadMain(void* param) {
@@ -109,9 +126,9 @@ DWORD WINAPI KeyboardHook::ThreadMain(void* param) {
     return 0;
 }
 
-bool KeyboardHook::Start(const Chord& chord, HWND target, UINT message, SteerKeys keys) {
+bool KeyboardHook::Start(const Chord& chord, HWND target, UINT message, SteerKeys keys, std::vector<Chord> hotkeys) {
     if (g_active) return false;
-    tracker_ = ChordTracker(chord, keys);
+    tracker_ = ChordTracker(chord, keys, std::move(hotkeys));
     target_ = target;
     message_ = message;
     g_active = this;
