@@ -27,6 +27,7 @@
 #include "core/store.h"
 #include "core/ui_thread.h"
 #include "features/features.h"
+#include "features/replay.h"
 #include "mixbar/version.h"
 #include "overlay/check.h"
 #include "overlay/overlay.h"
@@ -540,6 +541,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // --sessions-under <folder>: for checks on a computer somebody is listening to. Only the sound of
     // programs inside this folder is seen or changed.
     if (const std::wstring* folder = Arg(args, L"--sessions-under")) audio::LimitSessionsTo(*folder);
+    // --replay <pid>: for checks. The replay buffer runs from the start, on this program; 0 is everything that plays.
+    if (const std::wstring* text = Arg(args, L"--replay")) {
+        const DWORD pid = wcstoul(text->c_str(), nullptr, 10);
+        StartReplayWithMixbar({pid ? audio::CaptureSource::Kind::Program : audio::CaptureSource::Kind::DefaultOutput, {}, pid});
+    }
     // --hardware draws the wheel on the GPU instead of WARP, for comparing the two.
     const wheel::Renderer renderer = Flag(args, L"--hardware") ? wheel::Renderer::Hardware : wheel::Renderer::Software;
     const std::wstring* screenText = Arg(args, L"--screen");

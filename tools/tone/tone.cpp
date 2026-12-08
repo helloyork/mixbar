@@ -12,6 +12,9 @@
 //                Refused on the desktop people look at: use tools\run-hidden.ps1.
 //   --helper     plays nothing itself and starts this program (a copy of tone, say) with the same level
 //                and length, without a window: the way a browser plays through a helper
+//   --say-when   prints "heard <from> <to>" at the end: when the first stream came out of the device, in
+//                milliseconds of QueryPerformanceCounter, which is the same clock for every process. And
+//                "slipped <ms>" if it was interrupted, so that what came after was later than it should be
 //
 // Windows knows a program by its executable, so a copy of tone.exe under another name is another program.
 // Prints "pid N", and "window 0xN" if it has one, before it starts to play.
@@ -37,7 +40,7 @@ constexpr double kLoudestDb = -50, kPi = 3.14159265358979323846;
 struct Options {
     double seconds = 5, db = -60, hz = 440, onMs = 0, offMs = 0;
     int streams = 1;
-    bool window = false, visible = false;
+    bool window = false, visible = false, sayWhen = false;
     std::wstring device, helper;
 };
 
@@ -92,7 +95,7 @@ HRESULT OpenStream(IMMDevice* device, int index, Stream* s) {
     // number of their own, always the same ones, because Windows remembers volumes by it.
     GUID session = {0x7d3a1c00, 0x52be, 0x4f19, {0x8a, 0x10, 0x3e, 0x96, 0x0b, 0xd4, 0x27, static_cast<BYTE>(index)}};
     hr = s->client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                               2000000 /* 200 ms */, 0, &f, index ? &session : nullptr);
+                               10000000 /* 1 s, for when every processor is taken */, 0, &f, index ? &session : nullptr);
     if (FAILED(hr) || FAILED(hr = s->client->GetBufferSize(&s->frames)) || FAILED(hr = s->client->GetService(IID_PPV_ARGS(&s->render))))
         return hr;
     return S_OK;
@@ -128,6 +131,31 @@ HRESULT Fill(const Options& o, Stream* s) {
     }
     return s->render->ReleaseBuffer(room, 0);
 }
+
+// When a stream comes out of the device, by the device's own account.
+class Heard {
+public:
+    explicit Heard(const Stream& s) {
+        if (FAILED(s.client->GetService(IID_PPV_ARGS(&clock_))) || FAILED(clock_->GetFrequency(&perSecond_))) clock_.Reset();
+    }
+    void Look() {
+        UINT64 position = 0, at = 0;  // `at` in units of 100 ns
+        if (!clock_ || FAILED(clock_->GetPosition(&position, &at)) || !position) return;
+        played_ = position * 1000.0 / perSecond_;
+        const double from = at / 10000.0 - played_;
+        if (!from_) from_ = from;
+        slipped_ = std::max(slipped_, from - from_);
+    }
+    void Print(const Options& o) const {
+        wprintf(L"heard %.1f %.1f\n", from_, from_ + std::min(played_, o.seconds * 1000));
+        if (slipped_ > 10) wprintf(L"slipped %.1f\n", slipped_);
+    }
+
+private:
+    ComPtr<IAudioClock> clock_;
+    UINT64 perSecond_ = 1;
+    double from_ = 0, played_ = 0, slipped_ = 0;
+};
 
 // Whether this process is on the desktop people look at.
 bool OnTheUsersDesktop() {
@@ -177,6 +205,7 @@ bool Read(int argc, wchar_t** argv, Options* o) {
         const std::wstring a = argv[i];
         if (a == L"--window") o->window = true;
         else if (a == L"--visible-window") o->window = o->visible = true;
+        else if (a == L"--say-when") o->sayWhen = true;
         else if (i + 1 >= argc) return false;
         else if (a == L"--seconds") o->seconds = _wtof(argv[++i]);
         else if (a == L"--db") o->db = _wtof(argv[++i]);
@@ -197,7 +226,7 @@ int wmain(int argc, wchar_t** argv) {
     Options o;
     if (!Read(argc, argv, &o)) {
         fwprintf(stderr, L"usage: tone [--seconds 5] [--db -60] [--hz 440] [--on ms --off ms] [--device id] [--streams N]\n"
-                         L"            [--window | --visible-window] [--helper program]\n");
+                         L"            [--window | --visible-window] [--helper program] [--say-when]\n");
         return 2;
     }
     // Several streams add up.
@@ -228,12 +257,16 @@ int wmain(int argc, wchar_t** argv) {
         }
         for (Stream& s : streams) s.client->Start();
         const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(o.seconds * 1000);
-        while (GetTickCount64() < end) {
-            Pump(40);
+        Heard heard(streams[0]);
+        for (ULONGLONG now = GetTickCount64(); now < end; now = GetTickCount64()) {
+            Pump(static_cast<DWORD>(std::min<ULONGLONG>(40, end - now)));
             for (Stream& s : streams)
                 if (FAILED(hr = Fill(o, &s))) return Fail(L"playing", hr);
+            heard.Look();
         }
         for (Stream& s : streams) s.client->Stop();
+        if (o.sayWhen) heard.Print(o);
+        fflush(stdout);
     }
     CoUninitialize();
     return 0;
