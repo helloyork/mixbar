@@ -75,6 +75,10 @@ public static class Desk {
     }
     [StructLayout(LayoutKind.Sequential)] struct NOTIFYICONIDENTIFIER { public int cb; public IntPtr hwnd; public uint id; public Guid guid; }
     [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref NOTIFYICONIDENTIFIER i, out RECT r);
+    // The window that the mouse would reach at a point.
+    [StructLayout(LayoutKind.Sequential)] struct SPOT { public int x, y; }
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(SPOT p);
+    public static IntPtr At(int x, int y) { return WindowFromPoint(new SPOT { x = x, y = y }); }
     // Where the shell has a tray icon, or why it has none.
     public static string TrayIcon(IntPtr window, uint id) {
         var i = new NOTIFYICONIDENTIFIER { hwnd = window, id = id };
@@ -92,6 +96,15 @@ public static class Desk {
             using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
             b.Save(path, ImageFormat.Png);
         }
+    }
+    // How many pixels of a part of the screen are not white, as a screenshot sees it.
+    public static int NotWhite(int x, int y, int w, int h) {
+        int n = 0;
+        using (var b = new Bitmap(w, h, PixelFormat.Format32bppRgb)) {
+            using (var g = Graphics.FromImage(b)) g.CopyFromScreen(x, y, 0, 0, new Size(w, h));
+            for (int i = 0; i < w * h; i++) if ((b.GetPixel(i % w, i / w).ToArgb() & 0xFFFFFF) != 0xFFFFFF) n++;
+        }
+        return n;
     }
     [StructLayout(LayoutKind.Sequential)] struct LUID { public uint low; public int high; }
     [StructLayout(LayoutKind.Sequential)] struct SCALE { public int type, size; public LUID adapter; public uint id; public int a, b, c; }

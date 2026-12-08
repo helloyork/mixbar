@@ -5,9 +5,9 @@
 #   look.ps1 -Bin <programs> -Out <folder> [-Two]
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [switch]$Two)
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
-function Open-With([string[]]$open, [hashtable]$places, [int]$dpi) {
+function Open-With([string[]]$open, [hashtable]$places, [int]$dpi, [int[]]$waveform = @()) {
     $null = Stop-Mixbar
-    Set-Panels $open $places 1920 1080 $dpi
+    Set-Panels $open $places 1920 1080 $dpi $waveform
     Start-Mixbar
 }
 try {
@@ -22,14 +22,14 @@ try {
             Start-Sleep -Milliseconds 4000
             $k = $percent / 100
             $p = { param($x, $y, $w, $h) @($x, $y, [int]($w * $k), [int]($h * $k)) }
-            $sets = if ($percent -eq 100) {
-                @(, @('all', @{ volume = & $p 100 40 380 460; output = & $p 500 40 360 344; media = & $p 880 40 360 290; who = & $p 1260 40 440 420; noise = & $p 100 520 380 400; replay = & $p 500 400 380 540 }))
+            $sets = @(if ($percent -eq 100) {
+                , @('all', @{ volume = & $p 100 40 380 460; output = & $p 500 40 360 344; media = & $p 880 40 360 290; who = & $p 1260 40 440 420; noise = & $p 100 520 380 400; replay = & $p 500 400 380 540; widgets = & $p 900 480 320 340 })
             } else {
-                @('control', @{ volume = & $p 100 40 380 460; output = & $p 690 40 360 344; media = & $p 1250 40 360 290 }),
+                @('control', @{ volume = & $p 100 40 380 460; output = & $p 690 40 360 344; media = & $p 1250 40 360 290; widgets = & $p 1250 490 320 340 }),
                 @('listen', @{ who = & $p 100 40 440 420; noise = & $p 770 40 380 400; replay = & $p 1345 40 380 540 })
-            }
+            })
             foreach ($set in $sets) {
-                Open-With @($set[1].Keys) $set[1] ([int](96 * $k))
+                Open-With @($set[1].Keys) $set[1] ([int](96 * $k)) (& $p 760 840 360 96)
                 Start-Sleep -Milliseconds 14000  # so that the hum counts as steady
                 Set-Front $game.MainWindowHandle
                 $null = Show-Overlay
