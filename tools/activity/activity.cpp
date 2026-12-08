@@ -145,13 +145,17 @@ void Measure(const wchar_t* what, double seconds, F&& run) {
     run();
     const double took = (audio::MeterClock() - start) / 1000;
     QueryProcessCycleTime(GetCurrentProcess(), &after);
-    LARGE_INTEGER t0, t1, f;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&t0);
-    const unsigned long long c0 = __rdtsc();
-    Sleep(50);
-    QueryPerformanceCounter(&t1);
-    const double perSecond = (__rdtsc() - c0) / (static_cast<double>(t1.QuadPart - t0.QuadPart) / f.QuadPart);
+    // How many there are to a second: the most that fit into a few milliseconds of doing nothing else.
+    double perSecond = 0;
+    for (int i = 0; i < 20; ++i) {
+        ULONG64 c0 = 0, c1 = 0;
+        QueryThreadCycleTime(GetCurrentThread(), &c0);
+        const double t = audio::MeterClock();
+        while (audio::MeterClock() - t < 2) {}
+        const double spun = audio::MeterClock() - t;
+        QueryThreadCycleTime(GetCurrentThread(), &c1);
+        perSecond = std::max(perSecond, (c1 - c0) / spun * 1000);
+    }
     wprintf(L"%ls, %.0f s: %.3f million cycles a second, %.4f%% of one processor; %.1f allocations a second\n", what, seconds,
             (after - before) / 1e6 / took, 100 * (after - before) / took / perSecond, (g_allocations - allocations) / took);
     fflush(stdout);
@@ -171,6 +175,7 @@ int Cost(double seconds) {
     Pump(1000);
     wprintf(L"%zu sessions, %zu with a stream running\n", all, active);
     PrintUsage(L"before");
+    Measure(L"before", 10, [] { Pump(10000); });
 
     int changes = 0;
     auto user = activity.Record([&] { ++changes; });
