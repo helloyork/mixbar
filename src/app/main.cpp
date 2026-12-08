@@ -56,6 +56,7 @@ struct App {
     ui::NoticeCard notices;
     NoShell shell;
     Services services{settings, state, notices, shell};
+    Panels panels;
     Actions actions;
     Tray tray;
     wheel::Wheel wheel;
@@ -398,7 +399,7 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, bool separate, int timeOpe
         RefreshSectors(app);
         RefreshCenter(app);
     };
-    RegisterFeatures(app.services, app.actions);
+    RegisterFeatures(app.services, app.actions, app.panels);
     app.sectors = SectorIds(app.settings);
     // Create draws the wheel once, so that the first opening finds the glyphs rasterised. These are the
     // plain sectors: the actions are only asked when the wheel opens.

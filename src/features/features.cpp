@@ -35,7 +35,7 @@ private:
 
 }  // namespace
 
-void RegisterFeatures(Services& services, Actions& actions) {
+void RegisterFeatures(Services& services, Actions& actions, [[maybe_unused]] Panels& panels) {
     actions.Add(L"overlay", std::make_unique<OpenOverlay>(services.shell));
     actions.Add(L"widgets", std::make_unique<ToggleWidgets>(services.shell));
     RegisterOutput(services, actions);
