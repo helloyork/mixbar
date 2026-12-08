@@ -49,4 +49,24 @@ ui::Rect PlaceNew(ui::Size size, const std::vector<ui::Rect>& others, const ui::
     return overlay::FindPlace({r.w, r.h}, others, room);
 }
 
+ui::Rect PlaceBeside(ui::Size card, const ui::Rect& widget, const ui::Rect& room) {
+    const ui::Point middle{widget.Center().x - card.w / 2, widget.Center().y - card.h / 2};
+    const ui::Point tries[] = {{widget.Right() + overlay::kGap, middle.y},
+                               {widget.x - overlay::kGap - card.w, middle.y},
+                               {middle.x, widget.y - overlay::kGap - card.h},
+                               {middle.x, widget.Bottom() + overlay::kGap}};
+    ui::Rect best;
+    float least = 0;
+    for (const ui::Point& at : tries) {
+        const ui::Rect r = overlay::Fit({at.x, at.y, card.w, card.h}, room);
+        const ui::Rect covered = Intersect(r, widget);
+        const float area = covered.Empty() ? 0 : covered.w * covered.h;
+        if (best.Empty() || area < least) {
+            best = r;
+            least = area;
+        }
+    }
+    return best;
+}
+
 }  // namespace mixbar::widgets

@@ -39,4 +39,8 @@ Place Transfer(const Place& place, const Monitors& from, const Monitors& to);
 // that are there already.
 ui::Rect PlaceNew(ui::Size size, const std::vector<ui::Rect>& others, const ui::Rect& work);
 
+// Where a card that belongs to a widget goes: to its right, or else to its left, above or below it, whichever leaves it
+// uncovered. Inside the room in any case, and where the widget leaves no such place, where the card covers least of it.
+ui::Rect PlaceBeside(ui::Size card, const ui::Rect& widget, const ui::Rect& room);
+
 }  // namespace mixbar::widgets
