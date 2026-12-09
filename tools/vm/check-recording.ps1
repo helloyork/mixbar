@@ -10,7 +10,7 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [string]$Only = '')
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 $music = "$([Environment]::GetFolderPath('MyMusic'))\Mixbar"
-$places = @{ who = 100, 40, 440, 420; noise = 100, 480, 380, 400; replay = 560, 40, 380, 540; output = 960, 40, 360, 344; volume = 1340, 40, 380, 460 }
+$places = @{ who = 100, 40, 560, 317; noise = 100, 380, 380, 285; replay = 680, 40, 380, 329; output = 1080, 40, 360, 344; volume = 1460, 40, 380, 460 }
 $script:hz = 600
 function Get-Saved { Get-ChildItem "$music\*.wav" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
 # Plays for three seconds, saves, measures. $ms is how long Mixbar may take until it records again.
@@ -55,7 +55,7 @@ try {
 
     Do-Part 'start' {
         Check-Recorded 'after the start'
-        Show-It 'rec-start' 'who: t700 has played; noise: nothing; replay: recording the whole computer'
+        Show-It 'rec-start' 'who: t700 has played; noise: nothing; replay: records everything, with the red dot'
         Note "powercfg /requests while it records: $((Ask-Admin 'requests') -replace '\s+', ' ')"
     }
     Do-Part 'default' {
@@ -79,7 +79,7 @@ try {
         foreach ($id in $all) { $null = Ask-Admin "off $id" }
         Wait-Outputs 0
         Check 'there is no output at all' (@([Sound]::Outputs()).Count -eq 0) (Get-Now)
-        Show-It 'rec-none' 'who and noise: no output device; replay: no output device, nothing can be recorded; output: none'
+        Show-It 'rec-none' 'who and noise: no output device; replay: the same, and its button is grey; output: none'
         Use-Sector 0
         Start-Sleep -Milliseconds 400
         Look 'rec-none-sector' 'a notice that there is no output device'
@@ -117,12 +117,12 @@ try {
         Start-Sleep -Milliseconds 3000
         Look 'rec-service-open' 'three seconds after the restart: outputs, volume and the rest are all there'
         $id = [Sound]::Defaults()[0]
-        Click-At ([int](1340 + 61 + 258 * 0.6)) (40 + 92)
+        Click-At ([int]($places.volume[0] + 61 + 258 * 0.6)) (40 + 92)
         Start-Sleep -Milliseconds 400
         Check 'the master slider works after the restart' ([Math]::Abs([Sound]::Volume($id) - 0.6) -lt 0.03) "$([Sound]::Volume($id))"
         [Sound]::SetVolume($id, 1)
         Start-Sleep -Milliseconds 600
-        Look 'rec-service-slider' 'the master slider is at 100: it follows what others set' @(1340, 40, 380, 460)
+        Look 'rec-service-slider' 'the master slider is at 100: it follows what others set' $places.volume
         $null = Hide-Overlay
     }
     Do-Part 'format' {
@@ -161,11 +161,14 @@ try {
         Start-Sleep -Milliseconds 1000
         $file = Get-Saved
         $null = Show-Overlay
-        Look 'rec-folder-before' 'the file that was saved is in the list of the replay panel' @(560, 40, 380, 540)
-        # The list is lower while the panel says that what it records is very quiet.
-        foreach ($y in 421, 395) {
+        Look 'rec-folder-before' 'the file that was saved is the first in the list of the replay panel' $places.replay
+        # The list ends 9 above the lower edge of the panel and has room for three rows of 36 at most. How many of them
+        # there are depends on what was saved before: the lowest place is tried first. An empty one does nothing, nor does
+        # a file that has been deleted.
+        foreach ($row in 1, 2, 3) {
             if ([Desk]::ClassOf([Desk]::GetForegroundWindow()) -eq 'CabinetWClass') { break }
-            Click-At (560 + 355) (40 + $y)
+            $x, $y, $w, $h = $places.replay
+            Click-At ($x + 200) ($y + $h - 9 - 36 * $row + 18)
             $null = Wait-For { [Desk]::ClassOf([Desk]::GetForegroundWindow()) -eq 'CabinetWClass' } 6000
         }
         $shell = New-Object -ComObject Shell.Application
