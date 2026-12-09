@@ -24,6 +24,7 @@ Scroller::Scroller(Stack::Direction direction, std::unique_ptr<Stack> content)
     : across_(direction == Stack::Direction::Across), content_(content.get()) {
     Insert(0, std::move(content));
     SetClips(true);
+    barShown_.Set(Rest());
 }
 
 float Scroller::MaxOffset() const {
@@ -115,7 +116,7 @@ void Scroller::MoveBar(Transition& value, float to, float seconds) {
 }
 
 void Scroller::OnHoverChanged() {
-    MoveBar(barShown_, Hovered() ? 1.0f : 0.0f, Hovered() ? 0 : theme::kFade);
+    MoveBar(barShown_, Hovered() ? 1.0f : Rest(), Hovered() ? 0 : theme::kFade);
     if (!Hovered()) MoveBar(barWide_, 0, theme::kFade);
 }
 
@@ -153,7 +154,7 @@ void Scroller::OnCancel() {
 
 void Scroller::OnReset() {
     dragging_ = false;
-    barShown_.Set(0);
+    barShown_.Set(Rest());
     barWide_.Set(0);
     offset_.Set(offset_.Target());
 }

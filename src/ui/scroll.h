@@ -12,7 +12,8 @@
 namespace mixbar::ui {
 
 // What the two below share: content that is moved by the mouse wheel, a touchpad, or the thin bar at the far edge, which
-// is drawn over the content and only while the pointer is here.
+// is drawn over the content while the pointer is here. One at the lower edge is there before that too, fainter: that a
+// list goes on below is what people expect, that it goes on to the side is not.
 class Scroller : public View {
 public:
     float Offset() const;       // how far the content has moved up, or to the left, now
@@ -49,6 +50,7 @@ private:
     Rect Bar() const;  // where it is for the pointer
     bool OnBar(Point p) const { return Scrolls() && Bar().Contains(p); }
     Rect Thumb() const;
+    float Rest() const { return across_ ? 0.6f : 0.0f; }  // what is left of the bar without the pointer
     void MoveBar(Transition& value, float to, float seconds);
 
     const bool across_;

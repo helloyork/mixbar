@@ -163,7 +163,7 @@ World Programs(int count) {
     add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
     add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
     add(kLongName, w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
-    add(L"没有图标的程序", w + L"\\no-such-program.exe", 0.30f, 0.06f);
+    add(L"没有图标的应用", w + L"\\no-such-program.exe", 0.30f, 0.06f);
     world.AddSystemSounds(0.24f);
     world.sessions->front = {100, p + L"\\Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft Edge"};
     return world;
@@ -178,10 +178,10 @@ World ManyPrograms() {
     World world;
     world.device.form = audio::DeviceForm::Headphones;
     for (int i = 0; i < 20; ++i) {
-        std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个程序，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
+        std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个应用，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
                             : i % 4 == 2 ? Fmt(L"Program-without-a-single-space-in-its-name-%d", i + 1)
                             : i % 4 == 3 ? Fmt(L"%d", i + 1)
-                                         : Fmt(L"程序 %d", i + 1);
+                                         : Fmt(L"应用 %d", i + 1);
         world.Add(name, s + files[i], static_cast<float>((i * 37) % 101) / 100, i < 12 ? 0.05f + 0.08f * i : 0, i % 7 == 3);
     }
     world.AddSystemSounds(1);
@@ -238,7 +238,7 @@ std::vector<Shot> VolumeShots() {
             stage.scene.PointerMove(at(0.6f));
             world.sessions->Quit(101);
             World more = world;
-            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
+            more.Add(L"刚打开的应用", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
             world.sessions->Tell();
         };
         shots.push_back(shot);
