@@ -154,7 +154,7 @@ TEST(MediaTextsPutTheTitleFirst) {
 
 TEST(MediaSectorSaysWhatItWillDo) {
     const wheel::Item unknown = PlayPauseItem(nullptr);
-    CHECK(unknown.label == L"播放暂停" && unknown.detail.empty() && unknown.glyph);
+    CHECK(unknown.label == L"播放/暂停" && unknown.detail.empty() && unknown.glyph);
     Player p = Make(L"a", Playback::Playing);
     p.title = L"曲名";
     const wheel::Item playing = PlayPauseItem(&p);
@@ -162,17 +162,18 @@ TEST(MediaSectorSaysWhatItWillDo) {
     p = Make(L"a", Playback::Paused);
     CHECK(PlayPauseItem(&p).label == L"播放" && PlayPauseItem(&p).glyph == unknown.glyph);
     p.can = {};
-    CHECK(PlayPauseItem(&p).label == L"播放暂停");
+    CHECK(PlayPauseItem(&p).label == L"播放/暂停");
 }
 
 TEST(MediaNoticesOnlyWhenItDidNotWork) {
     using K = Outcome::Kind;
     CHECK(!MediaNotice(Command::PlayPause, {K::Done, L"Spotify"}));
     const auto nobody = MediaNotice(Command::PlayPause, {K::NoPlayer, L""});
-    CHECK(nobody && nobody->text == L"没有可以控制的播放器" && !nobody->title.empty());
+    CHECK(nobody && nobody->title == L"无媒体播放" && nobody->text.empty());
     CHECK(nobody->tone == ui::Notice::Tone::Quiet);
     const auto closed = MediaNotice(Command::Next, {K::NoPlayer, L"Spotify"});
-    CHECK(closed && closed->title == L"Spotify" && closed->text != nobody->text);
+    CHECK(closed && closed->title == L"Spotify" && closed->text == L"无媒体播放");
+    CHECK(MediaNotice(Command::Next, {K::Refused, L""})->title == L"无响应");
     const auto next = MediaNotice(Command::Next, {K::NotPossible, L"Spotify"});
     const auto previous = MediaNotice(Command::Previous, {K::NotPossible, L"Spotify"});
     CHECK(next && previous && next->text != previous->text && next->glyph != previous->glyph);
@@ -223,6 +224,6 @@ TEST(MediaFailuresAreReportedWhoeverAsked) {
     system->sent[0].done({Outcome::Kind::Done, L"Music"});
     CHECK(notices.shown.empty());
     system->sent[1].done({Outcome::Kind::NotPossible, L"Music"});
-    CHECK(notices.shown.size() == 1 && notices.shown[0].text == L"现在不能改变播放位置");
+    CHECK(notices.shown.size() == 1 && notices.shown[0].text == L"无法调整进度");
     CHECK(worked == (std::vector<bool>{true, false}));
 }
