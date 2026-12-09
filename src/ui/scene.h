@@ -156,7 +156,7 @@ public:
     void PointerMove(Point at);
     void PointerDown(Point at);  // the left button
     void PointerUp(Point at);
-    void PointerWheel(Point at, float notches);
+    void PointerWheel(Point at, float notches, bool sideways = false);  // see PointerEvent
     void PointerLeave();   // the pointer is no longer on the window
     void PointerLost();    // the system took the mouse away in the middle of a press
     Cursor CurrentCursor() const;

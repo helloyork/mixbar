@@ -22,6 +22,14 @@ constexpr float kTrackHeight = 6;
 constexpr float kCapWidth = 6, kCapHeight = 18;
 constexpr float kCapGap = 3;  // clear space between the cap and the track on either side
 
+// Faders.
+constexpr float kFaderWidth = 40, kFaderLeast = 48;
+constexpr float kFaderTrack = 8;
+constexpr float kFaderCapWidth = 30, kFaderCapHeight = 12;
+constexpr float kFaderLine = 2, kFaderLineInset = 6;  // across the cap, where the value is read
+// The cap covers the track, so its colours are solid.
+constexpr Color kFaderCap = Rgb(0xE3E4E7), kFaderCapMuted = Rgb(0x8B8C91), kFaderLineColor = Rgb(0x6E7077);
+
 // Meters, in seconds: how long it takes to cover two thirds of the way.
 constexpr double kRise = 0.015, kFall = 0.16;
 constexpr float kStill = 0.003f;
@@ -157,11 +165,35 @@ void IconButton::SetQuiet(bool quiet) {
     Invalidate();
 }
 
+void IconButton::SetFilled(bool filled) {
+    if (filled == filled_) return;
+    filled_ = filled;
+    Invalidate();
+}
+
+void IconButton::SetRound(bool round) {
+    if (round == round_) return;
+    round_ = round;
+    Invalidate();
+}
+
 void IconButton::Paint(Canvas& canvas) {
     const Rect r = LocalBounds();
+    const float radius = round_ ? std::min(r.w, r.h) / 2 : theme::kRadiusControl;
+    if (filled_) {
+        const theme::AccentColors& accent = theme::Accent();
+        canvas.Fill(r, radius, Enabled() ? Surface(accent.fill, Lighten(accent.fill, 0.05f), Mix(accent.fill, Black(1), 0.18f))
+                                         : White(0.16f));
+        Color ink = Enabled() ? accent.onFill : theme::kText;
+        if (Down()) ink.a *= 0.72f;
+        // Alone in a circle, a glyph that is off the middle of its square looks like a mistake.
+        if (round_) canvas.GlyphInTheMiddle(glyph_, r, glyphSize_, ink);
+        else canvas.Glyph(glyph_, r, glyphSize_, ink);
+        return;
+    }
     const Color fill = tint_ ? Surface(tint_->Alpha(0.15f), tint_->Alpha(0.24f), tint_->Alpha(0.11f))
                              : Surface(White(0), theme::kHover, theme::kPress);
-    canvas.Fill(r, theme::kRadiusControl, fill);
+    canvas.Fill(r, radius, fill);
     const Color icon = tint_ ? *tint_ : Mix(quiet_ ? theme::kTextFaint : White(0.78f), White(1), Light());
     canvas.Glyph(glyph_, r, glyphSize_, Down() ? icon.Alpha(icon.a * 0.7f) : icon);
 }
@@ -318,6 +350,10 @@ SliderTrack Slider::Track() const {
     return {0, Bounds().w, kCapWidth};
 }
 
+Point Slider::CapAt(float value) const {
+    return {Track().CapCenter(value), Bounds().h / 2};
+}
+
 void Slider::Follow(float value) {
     if (value == value_) return;
     value_ = value;
@@ -336,16 +372,16 @@ void Slider::MoveCap(Transition& value, float to, float seconds) {
 }
 
 void Slider::OnPress(const PointerEvent& e) {
-    const float off = e.at.x - Track().CapCenter(value_);
+    const float off = Along(e.at) - Track().CapCenter(value_);
     // The cap is thin: a few DIPs beside it still mean the cap.
-    grab_ = std::fabs(off) <= kCapWidth / 2 + kCapGap ? off : 0;
+    grab_ = std::fabs(off) <= Track().cap / 2 + kCapGap ? off : 0;
     dragging_ = true;
     MoveCap(hold_, 1, 0.06f);
-    Follow(Track().ValueAt(e.at.x - grab_));
+    Follow(Track().ValueAt(Along(e.at) - grab_));
 }
 
 void Slider::OnDrag(const PointerEvent& e) {
-    Follow(Track().ValueAt(e.at.x - grab_));
+    Follow(Track().ValueAt(Along(e.at) - grab_));
 }
 
 void Slider::OnRelease(const PointerEvent&) {
@@ -373,7 +409,8 @@ void Slider::Turn(float notches) {
     Call(onCommit, value);
 }
 
-bool Slider::OnWheel(const PointerEvent&, float notches) {
+bool Slider::OnWheel(const PointerEvent& e, float notches) {
+    if (e.sideways) return false;
     Turn(notches);
     return true;  // at the end of its range too: the list behind must not start to move instead
 }
@@ -390,8 +427,7 @@ void Slider::PaintFill(Canvas& canvas, const Rect& r) {
 }
 
 void Slider::Paint(Canvas& canvas) {
-    const double now = Now();
-    const float light = light_.At(now), hold = hold_.At(now);
+    const float light = Light(), hold = Hold();
     const Rect track = TrackRect();
     const float center = canvas.Snap(Track().CapCenter(value_) - kCapWidth / 2) + kCapWidth / 2;
 
@@ -457,6 +493,47 @@ void LevelSlider::PaintFill(Canvas& canvas, const Rect& r) {
     const float lit = r.w * level_;
     if (lit > 0.5f)
         canvas.Fill({r.x, r.y, std::max(lit, std::min(r.w, r.h)), r.h}, r.h / 2, accent.bright);
+}
+
+// ---- Fader
+
+Size Fader::OnMeasure(Size) {
+    return {kFaderWidth, kFaderLeast};
+}
+
+SliderTrack Fader::Track() const {
+    return {0, Bounds().h, kFaderCapHeight};
+}
+
+Point Fader::CapAt(float value) const {
+    return {Bounds().w / 2, Bounds().h - Track().CapCenter(value)};
+}
+
+Rect Fader::TrackRect() const {
+    return {SnapToPixel((Bounds().w - kFaderTrack) / 2, Scale()), 0, kFaderTrack, Bounds().h};
+}
+
+void Fader::Paint(Canvas& canvas) {
+    const float light = Light();
+    const Rect track = TrackRect();
+    const float top = canvas.Snap(CapAt(Value()).y - kFaderCapHeight / 2), middle = top + kFaderCapHeight / 2;
+
+    // Both parts end under the cap.
+    const float radius = track.w / 2;
+    canvas.Fill({track.x, 0, track.w, middle}, radius, Mix(theme::kTrack, White(0.17f), light));
+    const Rect below{track.x, middle, track.w, track.h - middle};
+    const theme::AccentColors& accent = theme::Accent();
+    canvas.Fill(below, radius, Muted() ? White(0.26f) : accent.fill.Alpha(0.45f));
+    if (const float lit = below.h * Level(); lit > 0.5f) {
+        const float h = std::max(lit, std::min(below.h, below.w));
+        canvas.Fill({below.x, below.Bottom() - h, below.w, h}, radius, accent.bright);
+    }
+
+    // Held, it is a little wider: the finger has it.
+    const float w = kFaderCapWidth + 2 * Hold(), x = (Bounds().w - w) / 2;
+    canvas.Fill({x, top, w, kFaderCapHeight}, 4, Mix(Muted() ? kFaderCapMuted : kFaderCap, White(1), light));
+    const float line = canvas.Snap(kFaderLine);
+    canvas.Fill({x + kFaderLineInset, canvas.Snap(middle - line / 2), w - 2 * kFaderLineInset, line}, 0, kFaderLineColor);
 }
 
 // ---- Segmented

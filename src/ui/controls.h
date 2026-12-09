@@ -96,6 +96,11 @@ public:
     void SetTint(std::optional<Color> tint);
     // For one that is in every row, or that is seldom needed: faint until the pointer is on it. A tint wins.
     void SetQuiet(bool quiet);
+    // Filled with the accent: something that is on, or what the panel is for. Grey while it cannot be used. Wins over
+    // both.
+    void SetFilled(bool filled);
+    bool Filled() const { return filled_; }
+    void SetRound(bool round);
 
 protected:
     Size OnMeasure(Size) override { return {theme::kControlHeight, theme::kControlHeight}; }
@@ -105,7 +110,7 @@ private:
     wchar_t glyph_;
     float glyphSize_;
     std::optional<Color> tint_;
-    bool quiet_ = false;
+    bool quiet_ = false, filled_ = false, round_ = false;
 };
 
 class Button : public Pressable {
@@ -150,15 +155,16 @@ private:
 
 // ---- Sliders
 
-// Where the cap of a slider is for a value, and the other way round. All in the slider's own DIPs.
+// Where the cap of a slider is for a value, and the other way round. In DIPs along the slider, from the end where it
+// is at nothing.
 struct SliderTrack {
-    float left = 0, width = 0;  // the whole track
-    float cap = 0;              // the cap's width: its middle travels the track less half a cap at each end
+    float start = 0, length = 0;  // the whole track
+    float cap = 0;                // how long the cap is: its middle travels the track less half a cap at each end
 
-    float Travel() const { return std::max(0.0f, width - cap); }
-    float CapCenter(float value) const { return left + cap / 2 + value * Travel(); }
+    float Travel() const { return std::max(0.0f, length - cap); }
+    float CapCenter(float value) const { return start + cap / 2 + value * Travel(); }
     float ValueAt(float center) const {
-        return Travel() > 0 ? std::clamp((center - left - cap / 2) / Travel(), 0.0f, 1.0f) : 0;
+        return Travel() > 0 ? std::clamp((center - start - cap / 2) / Travel(), 0.0f, 1.0f) : 0;
     }
 };
 
@@ -166,7 +172,7 @@ struct SliderTrack {
 // one notch up is 43%, and one down 41%. Parts of a notch are collected in `remainder`.
 float StepByPercent(float value, float notches, float* remainder);
 
-// A fader: 0 to 1. Pressing the cap takes hold of it where it was touched; pressing beside it brings
+// From 0 at the left to 1 at the right. Pressing the cap takes hold of it where it was touched; pressing beside it brings
 // it there and goes on as a drag. While it is held, the value is exactly where the pointer is, and
 // SetValue does nothing: what the system reports back from a moment ago does not pull it out of the hand.
 class Slider : public View {
@@ -184,7 +190,8 @@ public:
     bool Muted() const { return muted_; }
 
     // Where the track and the cap are now, for tests and for views drawn around a slider.
-    SliderTrack Track() const;
+    virtual SliderTrack Track() const;
+    virtual Point CapAt(float value) const;  // the cap's middle, in the slider's coordinates
 
 protected:
     Size OnMeasure(Size available) override;
@@ -199,9 +206,12 @@ protected:
     bool OnWheel(const PointerEvent& e, float notches) override;
     void OnFrame(double now) override;
 
+    virtual float Along(Point p) const { return p.x; }  // as Track counts
+    virtual Rect TrackRect() const;
     // Draws the part of the track below the value; `r` is what there is room for.
     virtual void PaintFill(Canvas& canvas, const Rect& r);
-    Rect TrackRect() const;
+    float Light() const { return light_.At(Now()); }  // 0 at rest, 1 under the pointer
+    float Hold() const { return hold_.At(Now()); }    // 1 while it is in the hand
 
 private:
     void Follow(float value);
@@ -236,11 +246,28 @@ protected:
     void PaintFill(Canvas& canvas, const Rect& r) override;
     void OnFrame(double now) override;
     void OnReset() override;
+    float Level() const { return level_; }  // how much of the part below the cap is lit
 
 private:
     float target_ = 0, level_ = 0;
     double last_ = 0;  // when level_ was last moved
     bool levelMoving_ = false;
+};
+
+// The same standing up, as on a mixing desk: nothing at the bottom, a cap wide enough to take hold of, and the sound
+// rising towards it. It is as high as it is given: let it grow in a Column.
+class Fader : public LevelSlider {
+public:
+    using LevelSlider::LevelSlider;
+
+    SliderTrack Track() const override;
+    Point CapAt(float value) const override;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void Paint(Canvas& canvas) override;
+    float Along(Point p) const override { return Bounds().h - p.y; }
+    Rect TrackRect() const override;
 };
 
 // ---- Choices

@@ -1,4 +1,4 @@
-// Content that is higher than the room for it, and lists that are refreshed while they are in use.
+// Content that is larger than the room for it, and lists that are refreshed while they are in use.
 #pragma once
 
 #include <functional>
@@ -11,20 +11,20 @@
 
 namespace mixbar::ui {
 
-// A column that scrolls: mouse wheel, touchpad, or the thin bar at the right edge, which is drawn over
-// the content and only while the pointer is here. Put the content in Content().
-class ScrollView : public View {
+// What the two below share: content that is moved by the mouse wheel, a touchpad, or the thin bar at the far edge, which
+// is drawn over the content and only while the pointer is here.
+class Scroller : public View {
 public:
-    ScrollView();
-
-    Column& Content() const { return *content_; }
-
-    float Offset() const;       // how far the content has moved up, now
+    float Offset() const;       // how far the content has moved up, or to the left, now
     float MaxOffset() const;    // 0 when everything fits
     void ScrollTo(float offset, bool smooth = false);
     void ScrollIntoView(const View& view, bool smooth = false);
+    // What the mouse wheel does on it, for a view round it that passes on its own. False when everything fits.
+    bool Turn(float notches);
 
 protected:
+    Scroller(Stack::Direction direction, std::unique_ptr<Stack> content);
+
     Size OnMeasure(Size available) override;
     void OnLayout() override;
     void PaintOver(Canvas& canvas) override;
@@ -43,16 +43,36 @@ protected:
 
 private:
     bool Scrolls() const { return MaxOffset() > 0; }
-    bool OnBar(Point p) const;
+    float Along(Point p) const { return across_ ? p.x : p.y; }  // the way it scrolls
+    float Room() const { return across_ ? Bounds().w : Bounds().h; }
+    Size Unlimited(Size s) const { return across_ ? Size{kUnbounded, s.h} : Size{s.w, kUnbounded}; }
+    Rect Bar() const;  // where it is for the pointer
+    bool OnBar(Point p) const { return Scrolls() && Bar().Contains(p); }
     Rect Thumb() const;
     void MoveBar(Transition& value, float to, float seconds);
 
-    Column* content_;
-    float contentHeight_ = 0;
+    const bool across_;
+    Stack* content_;
+    float length_ = 0;  // of the content
     Transition offset_, barShown_, barWide_;
     float shownOffset_ = 0;  // as it was last drawn
     bool dragging_ = false;
-    float grab_ = 0;         // from the thumb's top to the pointer
+    float grab_ = 0;         // from where the thumb begins to the pointer
+};
+
+// A column that scrolls, with the bar at the right edge. Put the content in Content().
+class ScrollView : public Scroller {
+public:
+    ScrollView() : Scroller(Stack::Direction::Down, std::make_unique<Column>()) {}
+    Column& Content() const { return static_cast<Column&>(*Children().front()); }
+};
+
+// A row that scrolls, with the bar at the lower edge. It takes the wheel as it comes, and what is in it does so first;
+// with Shift, or with a wheel that goes to the sides, it scrolls wherever the pointer is.
+class SideScrollView : public Scroller {
+public:
+    SideScrollView() : Scroller(Stack::Direction::Across, std::make_unique<Row>()) {}
+    Row& Content() const { return static_cast<Row&>(*Children().front()); }
 };
 
 // Children of a view that last as long as what they show.
@@ -91,6 +111,12 @@ private:
     };
     View& in_;
     std::vector<Entry> rows_;  // in the order of the view's children
+};
+
+// Columns side by side, scrolling.
+class SideList : public SideScrollView, public Keyed {
+public:
+    SideList() : Keyed(Content()) {}
 };
 
 // Rows one below the other, scrolling.
