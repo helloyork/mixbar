@@ -74,7 +74,7 @@ function Stop-Mixbar { & "$Bin\mixbar.exe" --quit | Out-Null; Wait-For { -not (G
 function Set-Panels([string[]]$open, [hashtable]$places, [int]$width = 1920, [int]$height = 1080, [int]$dpi = 96, [int[]]$waveform = @()) {
     $null = New-Item -ItemType Directory -Force $MixbarData
     $panels = @(foreach ($id in $places.Keys) { $p = $places[$id]; @{ id = $id; x = $p[0]; y = $p[1]; w = $p[2]; h = $p[3]; collapsed = $false } })
-    $state = @{ overlay = @{ open = @($open); screens = @(@{ width = $width; height = $height; dpi = $dpi; panels = $panels }) } }
+    $state = @{ overlay = @{ open = @($open); places = @(@{ width = $width; height = $height; dpi = $dpi; panels = $panels }) } }
     if ($waveform) {
         $w = $waveform
         $state.widgets = @{ hidden = $false; all = @(@{ id = 1; type = 'waveform' }); arrangements = @(@{ monitors = @(@{ x = 0; y = 0; width = $width; height = $height; dpi = $dpi }); places = @(@{ id = 1; monitor = 0; x = $w[0]; y = $w[1]; w = $w[2]; h = $w[3] }) }) }

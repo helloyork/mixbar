@@ -12,7 +12,11 @@ param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [s
 Add-Type -AssemblyName System.Windows.Forms
 $title = 'Mixbar ' + [char]0x6302 + [char]0x4EF6
 $sector = 4  # at the bottom of the wheel
-$panel = 76, 12, 320, 340
+# Its tiles are 152x84, from 14, 40 on. The one after the last widget adds another; the one of a widget on another monitor
+# has a button in its lower right corner that brings it.
+$panel = 100, 12, 340, 231
+$tile = ($panel[0] + 90), ($panel[1] + 82)
+$bring = ($panel[0] + 148), ($panel[1] + 109)
 $playing = '--seconds 600 --hz 300 --on 700 --off 300 --db -50'
 function Get-Widgets { @([Desk]::Windows($mixbar.Id, 'Mixbar.Ui') | Where-Object { [Desk]::TitleOf($_) -eq $title }) }
 function Get-Shown { @(Get-Widgets | Where-Object { [Desk]::IsWindowVisible($_) }) }
@@ -57,12 +61,12 @@ function Test-One {
 
     Show-Sector 'widget-wheel-none' 'the sector at the bottom adds a widget: a plus'
     Check 'without a widget the sector opens the overlay' (Test-Overlay)
-    Look 'widget-panel-empty' 'the panel is open and empty, with a button to add a waveform; the pin in its bar and on the rail'
-    Click-At ($panel[0] + 160) ($panel[1] + $panel[3] - 28)
+    Look 'widget-panel-empty' 'the panel is open and has one tile with a plus; the pin on the rail'
+    Click-At $tile[0] $tile[1]
     Start-Sleep -Milliseconds 2500
     $kept = Get-Kept
     Check 'it is added' (@($kept.all).Count -eq 1) "$(@($kept.all)[0].type)"
-    Look 'widget-card' 'a waveform above the taskbar, its settings beside it, a row for it in the panel'
+    Look 'widget-card' 'a waveform above the taskbar, its settings beside it, a tile that looks like it in the panel'
     $p = @($kept.arrangements[0].places)[0]
     Drag @(($p.x + 180), ($p.y + 48)) @(960, 540)
     Close-All
@@ -92,16 +96,16 @@ function Test-One {
     $inside = 790, 500, 340, 80
     $seen = [Desk]::NotWhite($inside[0], $inside[1], $inside[2], $inside[3])
     Check 'a screenshot has it' ($seen -gt 300) "$seen pixels of the white box are not white"
-    $card = 1152, 236
-    function Switch-It([int]$y, [string]$picture = '') { $null = Show-Overlay; Click-At 960 540; Start-Sleep -Milliseconds 600; Click-At ($card[0] + 288) ($card[1] + $y); Start-Sleep -Milliseconds 400; if ($picture) { Look $picture 'the settings, with the last switch on' }; Close-All; Start-Sleep -Milliseconds 3000 }
-    Switch-It 516 'widget-capture-on'
+    $card = 1152, 279; $fullScreen = 412; $capture = 444  # 320x522, and how far down these two switches are
+    function Switch-It([int]$y, [string]$picture = '') { $null = Show-Overlay; Click-At 960 540; Start-Sleep -Milliseconds 600; Click-At ($card[0] + 284) ($card[1] + $y); Start-Sleep -Milliseconds 400; if ($picture) { Look $picture 'the settings, with the last switch on' }; Close-All; Start-Sleep -Milliseconds 3000 }
+    Switch-It $capture 'widget-capture-on'
     Check 'it is to be kept out of screenshots' (@((Get-Kept).all)[0].look.hideFromCapture)
     $seen = [Desk]::NotWhite($inside[0], $inside[1], $inside[2], $inside[3])
     Check 'its window is there' ((Get-Shown).Count -eq 1) (Get-Where)
     Check 'and a screenshot does not have it' ($seen -eq 0) "$seen pixels are not white"
     Look 'widget-not-captured' 'the text box without the waveform'
     $null = Ask-Outside 'look widget-outside'
-    Switch-It 516
+    Switch-It $capture
     $seen = [Desk]::NotWhite($inside[0], $inside[1], $inside[2], $inside[3])
     Check 'switched off, a screenshot has it again' ($seen -gt 300) "$seen pixels"
 
@@ -118,7 +122,7 @@ function Test-One {
     Check 'a browser fills the screen; without the setting the waveform stays' ((([Desk]::RectOf($w) -join ' ') -eq '0 0 1920 1080') -and (Get-Shown).Count -eq 1) "$([Desk]::RectOf($w) -join ' '); $(Get-Where)"
     Look 'widget-over-film' 'the waveform over the page that fills the screen'
     [Desk]::Tap(0x7A); Start-Sleep -Milliseconds 2000
-    Switch-It 480
+    Switch-It $fullScreen
     Check 'it is to hide behind such programs' (@((Get-Kept).all)[0].look.hideOverFullScreen)
     Set-Front $w
     Check 'the browser in a window does not hide it' ((Get-Shown).Count -eq 1) (Get-Front)
@@ -159,15 +163,14 @@ function Test-Two {
     $null = Stop-Mixbar
     $screens = @(foreach ($s in @(1920, 1080), @(1280, 720)) { @{ width = $s[0]; height = $s[1]; dpi = 96; panels = @(@{ id = 'widgets'; x = $panel[0]; y = $panel[1]; w = $panel[2]; h = $panel[3]; collapsed = $false }) } })
     $null = New-Item -ItemType Directory -Force $MixbarData
-    [IO.File]::WriteAllText("$MixbarData\state.json", (@{ overlay = @{ open = @('widgets'); screens = $screens } } | ConvertTo-Json -Depth 8))
+    [IO.File]::WriteAllText("$MixbarData\state.json", (@{ overlay = @{ open = @('widgets'); places = $screens } } | ConvertTo-Json -Depth 8))
     Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     $first = { [Desk]::MoveTo(1500, 900); $null = Show-Overlay }
     $second = { [Desk]::MoveTo(1920 + 900, 600); $null = Show-Overlay }
-    $row = ($panel[0] + 230), ($panel[1] + 115)  # the button that brings the widget
 
     & $second
-    Click-At (1920 + $panel[0] + 160) ($panel[1] + $panel[3] - 28)
+    Click-At (1920 + $tile[0]) $tile[1]
     Start-Sleep -Milliseconds 2500
     Look 'widgets-two-added' 'the overlay on the second monitor, with a new waveform and its settings there'
     Close-All
@@ -175,15 +178,15 @@ function Test-Two {
     Check 'added on the second monitor, it is there' ([int]($there -split ' ')[0] -ge 1920) $there
     & $first
     Check 'the overlay opens on the first, and it stays on the second' ((Get-Where) -eq $there) (Get-Where)
-    Look 'widgets-two-elsewhere' 'the overlay on the first monitor: the panel says that the waveform is on another one, and has a button to bring it'
-    Click-At $row[0] $row[1]
+    Look 'widgets-two-elsewhere' 'the overlay on the first monitor: the tile of the waveform is faint, with a button that brings it here'
+    Click-At $bring[0] $bring[1]
     Start-Sleep -Milliseconds 1200
     Look 'widgets-two-brought' 'the waveform is on the first monitor now'
     Close-All
     $here = Get-Where
     Check 'the button brings it over' ($here -and [int]($here -split ' ')[0] -lt 1920) $here
     & $second
-    Click-At (1920 + $row[0]) $row[1]
+    Click-At (1920 + $bring[0]) $bring[1]
     Start-Sleep -Milliseconds 1200
     Close-All
     $there = Get-Where

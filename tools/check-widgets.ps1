@@ -228,14 +228,16 @@ function Carry([int[]]$from, [int[]]$to) {
 function Drop([int[]]$at) { [Win]::Up((Overlay), $at[0], $at[1]); Start-Sleep -Milliseconds 500 }
 function Picture([string]$name) { [Win]::Shot((Overlay), "$Work\$name.png", 0, 0, 0, 0) }
 
-# The panel is where state.json puts it. Its button to add one is at the foot, and the widgets are rows of 48 with 2 between.
-$panel = @{ x = 76; y = 12; w = 320; h = 340 }
-function Add-Widget { Click ($panel.x + 160) ($panel.y + $panel.h - 28) }
-function Click-Row([int]$row, [int]$x) { Click ($panel.x + $x) ($panel.y + 115 + 50 * ($row - 1)) }
-# The settings card is 324x608, 12 to the right of its widget, and as far up as half of the difference in height, unless
+# The panel is where state.json puts it. Below its title bar of 40, which has the switch for all of them, are two tiles of
+# 152x84 in a row, with 8 between; the one after the last widget adds another.
+$panel = @{ x = 100; y = 12; w = 340; h = 231 }
+function Click-Tile([int]$tile) { Click ($panel.x + 90 + 160 * (($tile - 1) % 2)) ($panel.y + 82 + 92 * [Math]::Floor(($tile - 1) / 2)) }
+function Add-Widget([int]$after) { Click-Tile ($after + 1) }
+function Click-Switch { Click ($panel.x + 250) ($panel.y + 20) }
+# The settings card is 320x522, 12 to the right of its widget, and as far up as half of the difference in height, unless
 # the screen ends before that.
-function Card($widget) { @(($widget.x + $widget.w + 12), [int][Math]::Min($widget.y + $widget.h / 2 - 304, 1068 - 608)) }
-$on = @{ source = 200, 113; third = 200, 224; filled = 200, 175; background = 288, 444; capture = 288, 516; remove = 162, 582 }
+function Card($widget) { @(($widget.x + $widget.w + 12), [int][Math]::Min($widget.y + $widget.h / 2 - 261, 1068 - 522)) }
+$on = @{ filled = 160, 70; source = 200, 124; third = 200, 235; white = 140, 162; background = 284, 348; capture = 284, 444; remove = 160, 488 }
 function Click-Card($widget, [string]$what) { $c = Card $widget; Click ($c[0] + $on[$what][0]) ($c[1] + $on[$what][1]) }
 
 function Start-Tone([string]$name, [string]$arguments) {
@@ -265,7 +267,7 @@ function Test-Widgets {
     Leave; Picture '1-empty'
 
     Say '-- added'
-    Add-Widget
+    Add-Widget 0
     $log = LogSince
     Check 'it runs, on the overlay' ($log -match 'widget 1, waveform, starts' -and $log -match 'widget 1 on the overlay')
     Check 'its window is not shown' ((Windows).Count -eq 1 -and (ShownWindows).Count -eq 0)
@@ -294,9 +296,9 @@ function Test-Widgets {
     Check 'wider by its right edge' ((Text $w) -eq '460,452 460x96') (Text $w)
     Carry @(690, 500) @(900, 700); Hook 6; Drop @(900, 700)
     Check 'Esc in the middle of a drag: it is where it was, and the overlay is there' ((Seen) -and (Text (Place 1)) -eq '460,452 460x96')
-    Click-Card $w 'filled'
+    Click-Card $w 'filled'; Click-Card $w 'white'
     $kept = @((State).widgets.all)[0]
-    Check 'another style' ($kept.settings.style -eq 'filled') $kept.settings.style
+    Check 'another style and colour' ($kept.settings.style -eq 'filled' -and $kept.settings.colour -eq 'white') "$($kept.settings.style), $($kept.settings.colour)"
     Leave; Picture '4-set-up'
     Hook 6
     Check 'Esc closes the card first' (Seen)
@@ -361,19 +363,23 @@ function Test-Widgets {
 
     Say '-- several'
     Hook 5
-    Add-Widget; Add-Widget
+    Add-Widget 1; Add-Widget 2
     Check 'three run, two of them on everything that plays: two threads' (((State).widgets.all).Count -eq 3 -and (Captures) -eq 2) "$(Captures)"
     Hook 6; Hook 6
     Start-Sleep -Milliseconds 300
     Check 'three windows' ((Windows).Count -eq 3)
     Hook 5
-    Click-Row 3 288
-    Check 'one is removed in the panel' (((State).widgets.all).Count -eq 2 -and (LogSince) -match 'widget 3 removed')
-    Click-Row 2 120
-    Click-Card (Place 2) 'remove'
-    Check 'the other on its card' (@((State).widgets.all).Count -eq 1 -and (LogSince) -match 'widget 2 removed')
+    Click-Switch
+    Check 'the switch on the panel hides them all' ((State).widgets.hidden -and (Captures) -eq 0) "$(Captures)"
+    Leave; Picture '9-all-hidden'
+    Click-Switch
+    Check 'and shows them' (-not (State).widgets.hidden -and (Captures) -eq 2) "$(Captures)"
+    Click-Tile 3; Click-Card (Place 3) 'remove'
+    Check 'a tile opens the card, and there it is deleted' (((State).widgets.all).Count -eq 2 -and (LogSince) -match 'widget 3 removed')
+    Click-Tile 2; Click-Card (Place 2) 'remove'
+    Check 'the next one' (@((State).widgets.all).Count -eq 1 -and (LogSince) -match 'widget 2 removed')
     Check 'and who listened for them has stopped' ((Captures) -eq 1) "$(Captures)"
-    Click-Row 1 288
+    Click-Tile 1; Click-Card (Place 1) 'remove'
     Check 'the last one' (@((State).widgets.all).Count -eq 0 -and (Windows).Count -eq 0 -and (Captures) -eq 0)
     Check 'Mixbar ends with the overlay up' (Stop-Mixbar)
     Check 'without a complaint' (-not ((Read-Shared "$data\mixbar.log") -match 'could not|failed'))
@@ -444,7 +450,7 @@ $perMs = [Win]::CyclesPerMs()
 try {
     Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["widgets", "none", "none", "none", "none", "none", "none", "none"] } }'
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": [], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
-        ' { "id": "widgets", "x": 76, "y": 12, "w": 320, "h": 340, "collapsed": false } ] } ] } }')
+        ' { "id": "widgets", "x": 100, "y": 12, "w": 340, "h": 231, "collapsed": false } ] } ] } }')
     if ($Cost) { Measure-Widgets } else { Test-Widgets }
 } catch {
     $script:wrong++

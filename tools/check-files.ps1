@@ -199,12 +199,12 @@ $good = @'
     "open": ["volume", "who", "replay", "widgets"],
     "places": [
       {"width": 1920, "height": 1080, "dpi": 96, "panels": [
-        {"id": "volume", "x": 76, "y": 12, "w": 380, "h": 460, "collapsed": false},
-        {"id": "who", "x": 480, "y": 12, "w": 420, "h": 380, "collapsed": false},
-        {"id": "replay", "x": 920, "y": 12, "w": 380, "h": 420, "collapsed": false},
-        {"id": "widgets", "x": 1320, "y": 12, "w": 340, "h": 420, "collapsed": false}]},
+        {"id": "volume", "x": 100, "y": 12, "w": 560, "h": 400, "collapsed": false},
+        {"id": "who", "x": 672, "y": 12, "w": 420, "h": 380, "collapsed": false},
+        {"id": "replay", "x": 1104, "y": 12, "w": 380, "h": 420, "collapsed": false},
+        {"id": "widgets", "x": 1496, "y": 12, "w": 340, "h": 231, "collapsed": false}]},
       {"width": 2560, "height": 1440, "dpi": 144, "panels": [
-        {"id": "volume", "x": 114, "y": 18, "w": 570, "h": 690, "collapsed": true}]}
+        {"id": "volume", "x": 150, "y": 18, "w": 840, "h": 600, "collapsed": true}]}
     ]
   },
   "panels": {

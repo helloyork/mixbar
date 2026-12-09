@@ -9,7 +9,7 @@ param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [s
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 try {
     $null = Stop-Mixbar
-    Set-Panels @('volume', 'output') @{ volume = 100, 60, 380, 460; output = 520, 60, 360, 344 }
+    Set-Panels @('volume', 'output') @{ volume = 100, 360, 560, 400; output = 520, 60, 344, 244 }
     Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     $editor = Start-Program 'editor' '--at 1100,300 --title Editor'
@@ -51,8 +51,8 @@ try {
     [Desk]::Tap(0x44)
     Start-Sleep -Milliseconds 200
     Check 'a key typed into the overlay does not reach the text box' ((Get-Typed 'editor') -eq 'abc') (Get-Typed 'editor')
-    [Desk]::MoveTo(620, 84); Start-Sleep -Milliseconds 150
-    [Desk]::Button($true); [Desk]::Glide(620, 84, 900, 500, 400); Start-Sleep -Milliseconds 100; [Desk]::Button($false)
+    [Desk]::MoveTo(640, 80); Start-Sleep -Milliseconds 150  # on its title bar
+    [Desk]::Button($true); [Desk]::Glide(640, 80, 920, 500, 400); Start-Sleep -Milliseconds 100; [Desk]::Button($false)
     Start-Sleep -Milliseconds 600
     Look 'keys-dragged' 'the output panel is further down and to the right, over the desktop'
     Check 'Esc puts it away' (Hide-Overlay) ''
@@ -60,7 +60,7 @@ try {
     foreach ($k in 0x58, 0x59, 0x5A) { [Desk]::Tap($k) }
     Check 'what is typed next arrives there: x, y and z too' ((Get-Typed 'editor') -eq 'abcxyz') (Get-Typed 'editor')
     Start-Sleep -Milliseconds 1500
-    $moved = (Read-Shared "$MixbarData\state.json" | ConvertFrom-Json).overlay.screens[0].panels | Where-Object { $_.id -eq 'output' }
+    $moved = (Read-Shared "$MixbarData\state.json" | ConvertFrom-Json).overlay.places[0].panels | Where-Object { $_.id -eq 'output' }
     Check 'the new place is remembered' ($moved.x -gt 700 -and $moved.y -gt 300) "$($moved.x), $($moved.y)"
     $null = Show-Overlay
     Press-Overlay

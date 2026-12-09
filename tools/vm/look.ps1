@@ -7,13 +7,13 @@ param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [s
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 # Takes the panel of the outputs by its title, from where it was put on a monitor that begins at $x, $y.
 function Drag-Output([int]$x, [int]$y, [int]$toX, [int]$toY) {
-    [Desk]::MoveTo($x + 620, $y + 84); Start-Sleep -Milliseconds 150
-    [Desk]::Button($true); [Desk]::Glide($x + 620, $y + 84, $x + $toX, $y + $toY, 400); Start-Sleep -Milliseconds 100; [Desk]::Button($false)
+    [Desk]::MoveTo($x + 780, $y + 80); Start-Sleep -Milliseconds 150
+    [Desk]::Button($true); [Desk]::Glide($x + 780, $y + 80, $x + $toX, $y + $toY, 400); Start-Sleep -Milliseconds 100; [Desk]::Button($false)
     Start-Sleep -Milliseconds 1200  # until it is on the disk
 }
 # Where that panel is on the monitor of this width, as it is written down.
 function Get-Place([int]$width) {
-    $at = (ConvertFrom-Json (Read-Shared "$MixbarData\state.json")).overlay.screens | Where-Object { $_.width -eq $width } | ForEach-Object { $_.panels } | Where-Object { $_.id -eq 'output' }
+    $at = (ConvertFrom-Json (Read-Shared "$MixbarData\state.json")).overlay.places | Where-Object { $_.width -eq $width } | ForEach-Object { $_.panels } | Where-Object { $_.id -eq 'output' }
     if ($at) { "$($at.x),$($at.y)" }
 }
 function Open-With([string[]]$open, [hashtable]$places, [int]$dpi, [int[]]$waveform = @()) {
@@ -34,10 +34,10 @@ try {
             $k = $percent / 100
             $p = { param($x, $y, $w, $h) @($x, $y, [int]($w * $k), [int]($h * $k)) }
             $sets = @(if ($percent -eq 100) {
-                , @('all', @{ volume = & $p 100 40 380 460; output = & $p 500 40 360 344; media = & $p 880 40 360 290; who = & $p 1260 40 440 420; noise = & $p 100 520 380 400; replay = & $p 500 400 380 540; widgets = & $p 900 480 320 340 })
+                , @('all', @{ volume = & $p 100 40 560 400; output = & $p 680 40 344 244; media = & $p 1044 40 360 290; who = & $p 1424 40 440 420; noise = & $p 100 460 380 340; replay = & $p 500 460 380 340; widgets = & $p 900 350 340 231 })
             } else {
-                @('control', @{ volume = & $p 100 40 380 460; output = & $p 690 40 360 344; media = & $p 1250 40 360 290; widgets = & $p 1250 490 320 340 }),
-                @('listen', @{ who = & $p 100 40 440 420; noise = & $p 770 40 380 400; replay = & $p 1345 40 380 540 })
+                @('control', @{ volume = & $p 150 20 560 400; output = & $p 1010 20 344 244; media = & $p 150 640 360 250; widgets = & $p 1010 406 340 231 }),
+                @('listen', @{ who = & $p 150 20 440 420; noise = & $p 830 20 340 420; replay = & $p 1360 20 360 420 })
             })
             foreach ($set in $sets) {
                 Open-With @($set[1].Keys) $set[1] ([int](96 * $k)) (& $p 760 840 360 96)
@@ -62,7 +62,7 @@ try {
         }
         Note "scaling $([Desk]::SetScale(0, 100))"
     } else {
-        Open-With @('volume', 'output') @{ volume = 100, 60, 380, 460; output = 520, 60, 360, 344 } 96
+        Open-With @('volume', 'output') @{ volume = 100, 60, 560, 400; output = 680, 60, 344, 244 } 96
         Add-Type -AssemblyName System.Windows.Forms
         foreach ($s in [Windows.Forms.Screen]::AllScreens) { Note "monitor $($s.DeviceName) $($s.Bounds) primary $($s.Primary)" }
         $second = @([Windows.Forms.Screen]::AllScreens | Where-Object { -not $_.Primary })[0]

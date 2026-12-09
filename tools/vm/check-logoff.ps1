@@ -20,7 +20,7 @@ function Start-Both {
 try {
     if (-not $After) {
         $null = Stop-Mixbar
-        Set-Panels @('volume', 'who') @{ volume = 100, 60, 380, 460; who = 500, 60, 440, 420 }
+        Set-Panels @('volume', 'who') @{ volume = 100, 60, 560, 400; who = 680, 60, 440, 420 }
         Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
 
         # What Windows does without Mixbar: a program that was muted when it ended is muted when it runs again.

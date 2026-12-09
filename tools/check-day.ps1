@@ -126,6 +126,25 @@ public static class Win {
 }
 '@
 [Win]::Aware()
+
+# The rail is 12 from the left edge and 76 wide, in the middle of the height: from that middle, down to the middle of each
+# button. Between two groups of panels there is a line. The numbers are those of src\overlay\rail.cpp.
+function Get-Rail([string[][]]$groups) {
+    $padding = 6; $button = 58; $gap = 2; $line = 9
+    $at = [ordered]@{}
+    $y = $padding
+    foreach ($group in $groups) {
+        if ($at.Count) { $y += $line + $gap }
+        foreach ($id in $group) { $at[$id] = $y + $button / 2; $y += $button + $gap }
+    }
+    $half = ($y - $gap + $padding) / 2
+    foreach ($id in @($at.Keys)) { $at[$id] -= $half }
+    $at
+}
+$rail = Get-Rail @(@('volume', 'output', 'media'), @('who', 'noise'), @('replay'), @('widgets'))
+# On a title bar, from the right edge of the panel and from its top.
+$chevron = 50; $bar = 20
+
 $null = $Screen -match '^(\d+)x(\d+)@(\d+)$'
 $width = [int]$Matches[1]; $height = [int]$Matches[2]; $scale = [int]$Matches[3] / 96
 
@@ -193,10 +212,10 @@ function Picture([string]$name) { [Win]::Shot((Overlay), "$Work\$name.png") }
 function Picture-Small([string]$name) { $n = 0; foreach ($h in (Small)) { [Win]::Shot($h, "$Work\$name-$((++$n)).png") } }
 # Until the changes of the last action are in the file.
 function State { Start-Sleep -Milliseconds 800; (Read-Shared "$data\state.json") | ConvertFrom-Json }
-function Places($state) { (@($state.overlay.screens)[0].panels | Sort-Object id | ForEach-Object { "$($_.id) $($_.x),$($_.y) $($_.w)x$($_.h) $($_.collapsed)" }) -join '; ' }
+function Places($state) { (@($state.overlay.places)[0].panels | Sort-Object id | ForEach-Object { "$($_.id) $($_.x),$($_.y) $($_.w)x$($_.h) $($_.collapsed)" }) -join '; ' }
 # In DIPs; the file has pixels.
 function Place([string]$id) {
-    $p = @(@((State).overlay.screens)[0].panels | Where-Object { $_.id -eq $id })[0]
+    $p = @(@((State).overlay.places)[0].panels | Where-Object { $_.id -eq $id })[0]
     foreach ($side in 'x', 'y', 'w', 'h') { $p.$side /= $scale }
     $p
 }
@@ -216,9 +235,7 @@ function Drag([double[]]$from, [double[]]$to) {
     [Win]::Up($h, (Px $to[0]), (Px $to[1])); Start-Sleep -Milliseconds 300
 }
 function Leave { [Win]::Move((Overlay), ($width - 4), ($height - 4), $false); Start-Sleep -Milliseconds 500 }
-# The rail is in the middle of the left edge: from its middle, down to each button. They move when a panel is added.
-$rail = [ordered]@{ volume = -163; output = -119; media = -75; who = -3; noise = 41; replay = 113; widgets = 185 }
-function Click-Rail([string]$id, [int]$wait = 300) { Click 38 ($height / $scale / 2 + $rail[$id]) $wait }
+function Click-Rail([string]$id, [int]$wait = 300) { Click 50 ($height / $scale / 2 + $rail[$id]) $wait }
 
 # ---- the programs
 
@@ -300,12 +317,12 @@ function Test-Day {
     Check 'the replay is saved over it' (@(Get-ChildItem "$Work\saved" -Filter *.wav).Count -eq 1)
     Leave; Picture '9-saved'
     $p = Place 'who'
-    Click ($p.x + $p.w - 65) ($p.y + 24)
+    Click ($p.x + $p.w - $chevron) ($p.y + $bar)
     Check 'a panel is folded up' ((Place 'who').collapsed)
-    Click ($p.x + $p.w - 65) ($p.y + 24)
+    Click ($p.x + $p.w - $chevron) ($p.y + $bar)
     Check 'and opened again' (-not (Place 'who').collapsed)
     $n = Place 'noise'
-    Drag @(($n.x + 120), ($n.y + 24)) @(200, ($n.y + 260))  # below the volumes
+    Drag @(($n.x + 100), ($n.y + $bar)) @($(if ($n.x -lt 500) { 1000 } else { 260 }), ($n.y + 260))  # to the other side of the screen
     $moved = Place 'noise'
     Check 'another is moved' ($moved.x -ne $n.x -and $moved.w -eq $n.w -and $moved.h -eq $n.h) "$($n.x),$($n.y) to $($moved.x),$($moved.y)"
     Drag @(($moved.x + $moved.w - 1), ($moved.y + $moved.h / 2)) @(($moved.x + $moved.w + 60), ($moved.y + $moved.h / 2))
