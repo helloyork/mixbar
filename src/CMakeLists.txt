@@ -11,6 +11,7 @@ add_executable(mixbar WIN32
     app/main.cpp
     app/actions.cpp
     app/tray.cpp
+    app/words.cpp
     ${PROJECT_SOURCE_DIR}/res/mixbar.rc
     ${PROJECT_SOURCE_DIR}/res/mixbar.manifest)
 target_link_libraries(mixbar PRIVATE wheel mixbar_core mixbar_audio mixbar_ui mixbar_overlay mixbar_features mixbar_widgets

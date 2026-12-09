@@ -16,13 +16,13 @@ struct Plain {
 // Windows 10 has as well. The one that comes with Windows 11 is newer and says nothing about that.
 const Plain kDefaults[] = {
     {L"output", {L"输出设备", 0xE7F5}},           // Speakers
-    {L"media.play_pause", {L"播放暂停", 0xE768}},  // Play
+    {L"media.play_pause", {L"播放/暂停", 0xE768}},  // Play
     {L"solo", {L"Solo", 0xE7F6}},                 // Headphone
-    {L"mute.foreground", {L"静音当前", 0xE74F}},   // Mute
+    {L"mute.foreground", {L"静音应用", 0xE74F}},   // Mute
     {L"widgets", {L"隐藏挂件", 0xE77A}},           // Unpin
-    {L"replay.save", {L"存下回放", 0xE7C8}},       // Record
+    {L"replay.save", {L"保存回放", 0xE7C8}},       // Record
     {L"overlay", {L"叠层", 0xE8A9}},               // ViewAll
-    {L"who", {L"刚才是谁", 0xE81C}},               // History
+    {L"who", {L"发声记录", 0xE81C}},               // History
 };
 
 // Those that are only there when settings.json asks for them.

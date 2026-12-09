@@ -29,7 +29,7 @@ public:
     virtual void ToggleWidgets() = 0;
     virtual bool WidgetsShown() const = 0;
     virtual bool HasWidgets() const { return true; }
-    // The window that "the current program" means at this moment: the one in front, or, while the overlay has
+    // The window that 「静音应用」 and Solo mean at this moment: the one in front, or, while the overlay has
     // the focus, the one that had it before. Ask when it is needed: the user can go to another at any time.
     virtual HWND Foreground() const { return GetForegroundWindow(); }
 };
