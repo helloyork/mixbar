@@ -1,4 +1,5 @@
-// The sector that silences everybody but the program in front, and gives it all back: `solo`.
+// The sector that silences everybody but the program in front, and gives it all back: `solo`. The volume panel does the
+// same for any program through SoloStatus.
 //
 // What it mutes and gives back is decided in solo_rules.h. This part carries it out: it keeps what has
 // to be restored in state.json (written before anything is muted), listens to the sessions while Solo is
@@ -19,28 +20,53 @@
 
 namespace mixbar {
 
-// Whether Solo is on and for whom, and a way to end it, for whoever shows it. It may outlive the sector, and
+// Whether Solo is on and for whom, and ways to start and to end it, for whoever shows it. It may outlive the sector, and
 // then Solo is off. UI thread only.
 class SoloStatus {
 public:
+    // What the sector does for it.
+    class Control {
+    public:
+        virtual void Start(const std::wstring& program, HWND window) = 0;
+        virtual void End(HWND window) = 0;
+        virtual bool Heard(const audio::Session& session) const = 0;
+        virtual bool Silenced(const audio::Session& session) const = 0;
+
+    protected:
+        ~Control() = default;
+    };
+
     bool On() const { return on_; }
     const audio::Target& Target() const { return target_; }  // while it is on
-    // As releasing on the sector does, with its card on the monitor of `window`. Nothing while it is off.
-    void End(HWND window) {
-        if (on_ && end_) end_(window);
+
+    // For all of one program (audio::Program::key) and nothing else. If Solo is on, it goes over to that one. As from the
+    // wheel, what has to be restored is in state.json before anybody is muted, and the card comes up on the monitor of
+    // `window`. Nothing happens if the program has gone meanwhile.
+    void Start(const std::wstring& program, HWND window) {
+        if (control_) control_->Start(program, window);
     }
-    // Calls `changed` when Solo goes on or off, or over to another process of its program, for as long as the
-    // result is kept.
+    // As releasing on the sector does. Nothing while it is off.
+    void End(HWND window) {
+        if (on_ && control_) control_->End(window);
+    }
+
+    // Whether this session is of the program that Solo is for.
+    bool Heard(const audio::Session& session) const { return control_ && control_->Heard(session); }
+    // Whether it is muted because of Solo, and by nobody else. Also for a moment after Solo has ended.
+    bool Silenced(const audio::Session& session) const { return control_ && control_->Silenced(session); }
+
+    // Calls `changed` when Solo goes on or off, or over to another program or another process of the same, for as long as
+    // the result is kept.
     [[nodiscard]] std::shared_ptr<void> Watch(std::function<void()> changed);
 
     // For the sector.
     void Set(bool on, const audio::Target& target);
-    void SetEnd(std::function<void(HWND)> end) { end_ = std::move(end); }
+    void SetControl(Control* control) { control_ = control; }
 
 private:
     bool on_ = false;
     audio::Target target_;
-    std::function<void(HWND)> end_;
+    Control* control_ = nullptr;
     std::vector<std::weak_ptr<std::function<void()>>> watchers_;
 };
 

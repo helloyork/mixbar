@@ -25,7 +25,7 @@ namespace {
 
 constexpr wchar_t kHeadphone = 0xE7F6, kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
 constexpr wchar_t kSection[] = L"solo";  // in state.json
-constexpr wchar_t kEnded[] = L"Solo 已结束，其他程序的声音已恢复";
+constexpr wchar_t kEnded[] = L"Solo 已关闭";
 
 // How long exiting may take to give the sound back. It takes a few milliseconds unless the audio service
 // hangs, and then the next start does it.
@@ -39,12 +39,12 @@ bool MayExist(const std::wstring& path) {
     return GetFileAttributesW(path.substr(0, 3).c_str()) == INVALID_FILE_ATTRIBUTES;
 }
 
-class Solo : public SectorAction {
+class Solo : public SectorAction, private SoloStatus::Control {
 public:
     Solo(Services& services, std::shared_ptr<audio::Sessions> sessions, std::function<bool(const std::wstring&)> exists,
          std::shared_ptr<SoloStatus> status)
         : services_(services), sessions_(std::move(sessions)), status_(std::move(status)) {
-        status_->SetEnd([this](HWND window) { End(window, kEnded); });
+        status_->SetControl(this);
         if (!services_.state.Root().Find(kSection)) return;
         rules_.Load(services_.state.Root()[kSection], exists ? exists : MayExist);
         Store();  // without what Load dropped
@@ -58,7 +58,7 @@ public:
         alive_.reset();
         targetEnd_.reset();
         rules_.Stop();
-        status_->SetEnd(nullptr);
+        status_->SetControl(nullptr);
         Tell();
         std::vector<audio::Change> changes;
         while (rules_.Owes()) {
@@ -83,15 +83,48 @@ public:
             End(foreground, kEnded);
             return;
         }
-        starting_ = ++requests_;
-        // Subscribed first, so that nothing that starts to play from here on is missed.
-        Listen();
-        sessions_->Read(foreground, Alive([this, foreground, request = starting_](const audio::Listing& l) {
-            if (request == starting_) Begin(foreground, l);
-        }));
+        Ask(foreground, [this, foreground](const audio::Listing& l) {
+            if (l.front) {
+                Begin(foreground, l, l.front, {});
+                return;
+            }
+            Log(L"solo: no program in front (%ls)", DescribeWindow(foreground).c_str());
+            services_.notices.Show({L"无前台应用", {}, {}, kSilent, ui::Notice::Tone::Quiet, foreground});
+            Act(l);
+        });
     }
 
 private:
+    // ---- SoloStatus::Control
+
+    void Start(const std::wstring& program, HWND window) override {
+        Ask(nullptr, [this, program, window](const audio::Listing& l) {
+            for (const audio::Program& p : l.programs)
+                if (p.key == program) {
+                    Begin(window, l, {p.pid, p.path, p.name}, program);
+                    return;
+                }
+            Act(l);
+        });
+    }
+    void End(HWND window) override { End(window, kEnded); }
+    bool Heard(const audio::Session& session) const override { return rules_.Heard(session); }
+    bool Silenced(const audio::Session& session) const override { return rules_.Silenced(session); }
+
+    // ---- what both ways to it share
+
+    // Goes on with a list from now, unless Solo is ended or asked for again before that.
+    void Ask(HWND window, std::function<void(const audio::Listing&)> begin) {
+        starting_ = ++requests_;
+        // Subscribed first, so that nothing that starts to play from here on is missed.
+        Listen();
+        sessions_->Read(window, Alive([this, begin = std::move(begin), request = starting_](const audio::Listing& l) {
+            if (request != starting_) return;
+            starting_ = 0;
+            begin(l);
+        }));
+    }
+
     // Callbacks can be on their way when Windows shuts down and the features are destroyed.
     template <typename F>
     audio::Sessions::Handler Alive(F f) {
@@ -104,26 +137,20 @@ private:
         if (!listening_) listening_ = sessions_->Subscribe(Alive([this](const audio::Listing& l) { Act(l); }));
     }
 
-    void Begin(HWND window, const audio::Listing& l) {
-        starting_ = 0;
-        if (!l.front) {
-            Log(L"solo: no program in front (%ls)", DescribeWindow(window).c_str());
-            services_.notices.Show(
-                {L"没有聚焦的程序", L"先点一下要单独听的窗口", {}, kSilent, ui::Notice::Tone::Quiet, window});
-            Act(l);
-            return;
-        }
-        rules_.Start(l.front);
-        news_ = Fmt(L" on for %ls (pid %u);", l.front.path.c_str(), l.front.pid);
-        if (!Act(l, true)) {
+    // For `target`, or for all of `program` if that is given. Solo may be on for somebody else.
+    void Begin(HWND window, const audio::Listing& l, const audio::Target& target, const std::wstring& program) {
+        const bool was = rules_.On();
+        rules_.Start(target, program);
+        news_ = Fmt(L" on for %ls (pid %u);", target.path.empty() ? target.name.c_str() : target.path.c_str(), target.pid);
+        if (Act(l, true)) {
+            WatchTarget();
+            services_.notices.Show({target.name, L"Solo", target.path, kHeadphone, ui::Notice::Tone::Plain, window});
+        } else {
             // Without a record of what to restore, a crash would leave every program silent.
-            services_.notices.Show({l.front.name, L"不能保存恢复声音所需的记录，Solo 没有开启", l.front.path, kSilent,
-                                    ui::Notice::Tone::Quiet, window});
-            return;
+            targetEnd_.reset();
+            services_.notices.Show({target.name, L"Solo 开启失败", target.path, kSilent, ui::Notice::Tone::Quiet, window});
+            if (!was) return;
         }
-        WatchTarget();
-        services_.notices.Show(
-            {l.front.name, L"Solo 已开启，其他程序已静音", l.front.path, kHeadphone, ui::Notice::Tone::Plain, window});
         services_.sectorsChanged();
         Tell();
     }
@@ -201,6 +228,8 @@ private:
     }
 
     void WatchTarget() {
+        targetEnd_.reset();
+        if (!rules_.Target().pid) return;  // the system sounds
         targetEnd_ = sessions_->WhenProcessEnds(rules_.Target().pid, [this] {
             // The program may have another window, or have started itself again.
             sessions_->Read(nullptr, Alive([this](const audio::Listing& l) {
@@ -209,7 +238,7 @@ private:
                     WatchTarget();
                     Tell();
                 } else {
-                    End(nullptr, L"程序已退出，Solo 已结束");
+                    End(nullptr, L"已退出，Solo 已关闭");
                 }
             }));
         });

@@ -15,9 +15,10 @@ constexpr int kTries = 3;
 
 }  // namespace
 
-void SoloRules::Start(const audio::Target& target) {
+void SoloRules::Start(const audio::Target& target, const std::wstring& program) {
     on_ = true;
     target_ = target;
+    program_ = program;
     seen_.clear();
     unmutedByHand_.clear();
     tries_.clear();
@@ -26,6 +27,10 @@ void SoloRules::Start(const audio::Target& target) {
 void SoloRules::Stop() {
     on_ = false;
     tries_.clear();
+}
+
+bool SoloRules::IsTarget(const Session& s) const {
+    return program_.empty() ? audio::BelongsTo(target_, s) : s.program == program_;
 }
 
 bool SoloRules::Recorded(const std::wstring& instance) const {
@@ -49,9 +54,12 @@ void SoloRules::AddRecord(const Session& s) {
 
 // Unmutes what we muted among these sessions, and forgets the records that are settled. Those are the
 // ones whose identifier has a session that can be heard again and none that is still muted by us; a
-// record without any session stays, because Windows still has that mute on file.
-void SoloRules::GiveBack(const std::vector<const Session*>& sessions, std::vector<Change>* changes) {
-    std::set<std::wstring> heard, muted;
+// record without any session stays, because Windows still has that mute on file. `muted` are the identifiers
+// of other sessions that we keep muted: two apps can play from the same executable (a web runtime), and then
+// they share one.
+void SoloRules::GiveBack(const std::vector<const Session*>& sessions, std::set<std::wstring> muted,
+                         std::vector<Change>* changes) {
+    std::set<std::wstring> heard;
     for (const Session* s : sessions) {
         if (!IsOurs(*s)) continue;
         (s->muted ? muted : heard).insert(s->identifier);
@@ -67,7 +75,7 @@ std::vector<Change> SoloRules::Step(const std::vector<Session>& sessions) {
     std::vector<const Session*> giveBack;
     if (!on_) {
         for (const Session& s : sessions) giveBack.push_back(&s);
-        GiveBack(giveBack, &changes);
+        GiveBack(giveBack, {}, &changes);
         if (records_.empty()) theirs_.clear();
         return changes;
     }
@@ -103,10 +111,12 @@ std::vector<Change> SoloRules::Step(const std::vector<Session>& sessions) {
             known.muted = s.muted;
             continue;
         }
-        if (audio::BelongsTo(target_, s)) {
+        if (IsTarget(s)) {
             seen_[s.instance] = {Kind::Target, s.muted};
-            // Muted by a Solo that ended while this program was not running, or a moment ago.
+            // It may be muted by a Solo that ended while this program was not running, or a moment ago. Else it is the
+            // user who does not want to hear it.
             giveBack.push_back(&s);
+            if (s.muted && !ours.count(s.instance)) theirs_[s.instance] = s.identifier;
         } else if (s.muted && !ours.count(s.instance)) {
             seen_[s.instance] = {Kind::Theirs, true};
             theirs_[s.instance] = s.identifier;
@@ -119,7 +129,10 @@ std::vector<Change> SoloRules::Step(const std::vector<Session>& sessions) {
             if (!s.muted) changes.push_back({s.instance, true, {}});
         }
     }
-    GiveBack(giveBack, &changes);
+    std::set<std::wstring> muted;
+    for (const Session& s : sessions)
+        if (const auto it = seen_.find(s.instance); it != seen_.end() && it->second.kind == Kind::Ours) muted.insert(s.identifier);
+    GiveBack(giveBack, std::move(muted), &changes);
     return changes;
 }
 
@@ -133,11 +146,13 @@ void SoloRules::TakeBackMutes(std::vector<Change>* changes) {
 }
 
 bool SoloRules::GoOnWithAnother(const std::vector<Session>& sessions) {
-    for (const Session& s : sessions)
-        if (s.pid != target_.pid && audio::SamePath(s.path, target_.path)) {
-            target_.pid = s.pid;
-            return true;
-        }
+    for (const Session& s : sessions) {
+        // The process to wait for is the one that answers for the sound, where Solo is for a program as it is listed.
+        const DWORD pid = program_.empty() ? s.pid : s.owner;
+        if (pid == target_.pid || !(program_.empty() ? audio::SamePath(s.path, target_.path) : s.program == program_)) continue;
+        target_.pid = pid;
+        return true;
+    }
     return false;
 }
 
