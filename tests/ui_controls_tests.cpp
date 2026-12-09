@@ -7,7 +7,7 @@
 
 using namespace mixbar::ui;
 
-/// ---- sliders
+// ---- sliders
 
 namespace {
 
@@ -363,6 +363,37 @@ TEST(UiLabelStopsAfterSoManyLines) {
     Label broken(L"a\r\nb\nc", TextStyle::Title);
     broken.SetWrap(true, 2);
     CHECK(Near(broken.Measure({200, kUnbounded}).h, line));
+}
+
+TEST(UiLabelHasAllOfItsTextForATipWhenItIsCutShort) {
+    const std::wstring words = L"a name that is far too long for the room there is";
+    Stage s;
+    auto& label = s.Add({10, 10, 100, LineHeight(TextStyle::Body)}).SetRoot<Label>(words);
+    const auto point = [&](bool at) {
+        s.scene.PointerMove(at ? Point{20, 20} : Point{300, 200});
+        s.scene.Layout();
+    };
+    point(true);
+    CHECK(label.Trimmed() && label.Tip().empty());  // it has not been asked to
+    label.SetTipWhenTrimmed(true);
+    point(false);
+    point(true);
+    CHECK(label.Tip() == words);
+    label.SetText(L"short");  // under the pointer
+    CHECK(label.Tip().empty());
+    point(false);
+    point(true);
+    CHECK(!label.Trimmed() && label.Tip().empty());
+
+    // In more lines than one, whatever fits is not cut short.
+    label.SetText(words);
+    label.SetWrap(true, 2);
+    label.GetLayer()->SetBounds({10, 10, 400, 2 * LineHeight(TextStyle::Body)});
+    s.scene.Layout();
+    CHECK(!label.Trimmed());
+    label.GetLayer()->SetBounds({10, 10, 60, 2 * LineHeight(TextStyle::Body)});
+    s.scene.Layout();
+    CHECK(label.Trimmed());
 }
 
 // ---- pictures that have to be decoded

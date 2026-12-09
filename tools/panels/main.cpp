@@ -372,6 +372,7 @@ struct Players {
     std::shared_ptr<FakePlayers> system = std::make_shared<FakePlayers>();
     media::State state;
     std::wstring chosen;
+    ui::Size large{420, 560};
 
     static media::Player Music() {
         media::Player p;
@@ -392,7 +393,7 @@ struct Players {
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"media-" + name;
-        shot.large = {460, 620};
+        shot.large = large;
         shot.make = [p = *this](Surroundings& around) {
             p.system->names = {{L"cloudmusic.exe", L"网易云音乐"}};
             if (!p.chosen.empty()) around.settings.Section(L"media").Set(L"player", p.chosen);
@@ -418,6 +419,11 @@ std::vector<Shot> MediaShots() {
         return players;
     };
     shots.push_back(with(Players::Music()).Make(L"usual"));
+    // One player: nothing to choose between. The third one is wide and low.
+    Players single = with(Players::Music());
+    single.state.players.pop_back();
+    single.large = {620, 300};
+    shots.push_back(single.Make(L"single"));
 
     media::Player longer = Players::Music();
     longer.title = L"Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto – Allegro assai – 为四位独唱、合唱与乐队而作的终曲（2024 年重制版）";
@@ -449,7 +455,14 @@ std::vector<Shot> MediaShots() {
     mute.can = {};
     mute.duration = mute.position = 0s;
     mute.asOf = {};
-    shots.push_back(with(mute).Make(L"silent"));
+    shots.push_back(with(mute).Make(L"untold"));
+
+    // It has an end, and cannot be told to go anywhere in it.
+    media::Player fixed = Players::Music();
+    fixed.can.seek = false;
+    fixed.can.next = fixed.can.previous = false;
+    fixed.cover = nullptr;
+    shots.push_back(with(fixed).Make(L"no-cover"));
 
     shots.push_back(Players().Make(L"none"));
     Players closed = with(Players::Music());
@@ -458,7 +471,7 @@ std::vector<Shot> MediaShots() {
 
     shots.push_back(with(Players::Music()).Make(L"choosing"));
     shots.back().pose = [](PanelStage& stage) {
-        const ui::Rect r = FindView<ui::DropDown>(*stage.content)->WindowBounds();
+        const ui::Rect r = stage.bar->WindowBounds();
         stage.scene.PointerDown(r.Center());
         stage.scene.PointerUp(r.Center());
     };

@@ -66,6 +66,7 @@ void Label::SetColor(Color color) {
 bool Label::Trimmed() const {
     TextBlock all(Text(), text_.Style());
     all.SetWrap(wrap_);
+    if (maxLines_) all.SetMaxLines(1000);  // with a limit, breaks in the text are not breaks
     const Size size = all.Measure(wrap_ ? Bounds().w : kUnbounded);
     return wrap_ ? size.h > Bounds().h + 0.5f : size.w > Bounds().w + 0.5f;
 }
@@ -76,6 +77,7 @@ void Label::OnHoverChanged() {
 
 void Label::SetWrap(bool wrap, int maxLines) {
     wrap_ = wrap;
+    maxLines_ = maxLines;
     const bool lines = text_.SetMaxLines(maxLines);
     if (text_.SetWrap(wrap) || lines) InvalidateLayout();
 }
@@ -85,10 +87,12 @@ void Label::SetTextAlign(TextAlign align) {
 }
 
 Size Label::OnMeasure(Size available) {
+    text_.SetMaxLines(maxLines_);
     return text_.Measure(available.w);
 }
 
 void Label::Paint(Canvas& canvas) {
+    if (maxLines_) text_.SetMaxLines(std::clamp(static_cast<int>((Bounds().h + 0.5f) / LineHeight(text_.Style())), 1, maxLines_));
     canvas.Text(text_, {0, 0}, Bounds().w,
                 color_.value_or(text_.Style() == TextStyle::Caption ? theme::kTextDim : theme::kText));
 }

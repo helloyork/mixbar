@@ -26,7 +26,7 @@ public:
     const std::wstring& Text() const { return text_.Text(); }
     void SetStyle(TextStyle style);
     void SetColor(Color color);  // else kText, and kTextDim for a Caption
-    void SetWrap(bool wrap, int maxLines = 0);  // see TextBlock
+    void SetWrap(bool wrap, int maxLines = 0);  // see TextBlock; where there is a limit, fewer in a box that is lower
     void SetTextAlign(TextAlign align);
     // Whether it is cut short in the room it has been given.
     bool Trimmed() const;
@@ -43,6 +43,7 @@ private:
     TextBlock text_;
     std::optional<Color> color_;
     bool wrap_ = false, tips_ = false;
+    int maxLines_ = 0;
 };
 
 // A glyph by its code point in Segoe Fluent Icons.
@@ -355,6 +356,7 @@ public:
     void SetChoices(std::vector<Choice> choices);  // closes the list if they differ
     void SetSelected(int selected);                // -1: none
     int Selected() const { return selected_; }
+    const std::wstring& Text() const { return text_.Text(); }  // what it says: the selected entry
     bool IsOpen() const { return open_; }
     void SetPlaceholder(std::wstring text);        // shown while nothing is selected
     // For a title bar: lower, without an outline, and only as wide as what is selected. Limit that with SetMaxWidth.
