@@ -70,7 +70,7 @@ std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay) {
 }
 
 std::wstring CannotStart(const std::wstring& log) {
-    return L"Mixbar 无法启动：创建轮盘窗口或图形设备失败。\n\n日志：" + log;
+    return L"Mixbar 无法启动：创建轮盘窗口或图形设备失败\n\n日志：" + log;
 }
 
 }  // namespace mixbar::words
