@@ -40,6 +40,9 @@ struct PointerEvent {
     Point at;       // in the view's coordinates; outside its bounds when a drag has left it
     Point window;   // in the window's, which stay put when a drag moves the view itself
     int clicks = 1;  // 2 for the second press of a double click, and so on
+    // For OnWheel: it was turned with Shift held, or is the wheel that goes to the sides. For what scrolls that way;
+    // everything else leaves it to its parent.
+    bool sideways = false;
 };
 
 // Where a view goes across its parent's direction (vertically in a Row, horizontally in a Column).

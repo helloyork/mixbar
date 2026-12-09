@@ -10,7 +10,7 @@ param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [P
 try {
     $songs = @($Files -split ',')
     $null = Stop-Mixbar
-    Set-Panels @('volume', 'media') @{ volume = 100, 60, 380, 460; media = 520, 60, 360, 290 }
+    Set-Panels @('volume', 'media') @{ volume = 100, 60, 575, 400; media = 700, 60, 380, 199 }
     Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     Note "players before: $(Get-Media)"
@@ -32,26 +32,28 @@ try {
     $first = ($playing -split ' \| ')[1]
     Start-Sleep -Milliseconds 800
 
-    # ---- the panel at 520,60
+    # ---- the panel at 700,60. Its buttons are beside the cover: 44, 56 and 44 wide.
+    $panel = @(700, 60, 380, 199)
+    function Click-Button([int]$x) { Click-At (700 + $x) (60 + 124) }
     $null = Show-Overlay
     Look 'players-panel' "the panel shows $first, its artist and the cover, and the position moves"
     Start-Sleep -Milliseconds 1500
-    Look 'players-panel-later' 'a second and a half later: the position has moved' @(520, 60, 360, 290)
-    Click-At (520 + 180) (60 + 208)
+    Look 'players-panel-later' 'a second and a half later: the position has moved' $panel
+    Click-Button 214
     $null = Wait-For { (Get-Media) -match '^Paused' } 4000
     Check 'the button in the middle pauses' ((Get-Media) -match '^Paused') (Get-Media)
     Start-Sleep -Milliseconds 500
-    Look 'players-paused' 'the button shows play' @(520, 60, 360, 290)
-    Click-At (520 + 180) (60 + 208)
+    Look 'players-paused' 'the button shows play' $panel
+    Click-Button 214
     $null = Wait-For { (Get-Media) -match '^Playing' } 4000
     Check 'and plays again' ((Get-Media) -match '^Playing') (Get-Media)
-    Click-At (520 + 231) (60 + 208)
+    Click-Button 272
     $null = Wait-For { $m = (Get-Media) -split ' \| '; $m[0] -eq 'Playing' -and $m[1] -and $m[1] -ne $first } 8000
     $second = ((Get-Media) -split ' \| ')[1]
     Check 'the button to the right goes to the next song' ($second -and $second -ne $first) (Get-Media)
     Start-Sleep -Milliseconds 1200
-    Look 'players-next' "the panel shows $second with its own cover" @(520, 60, 360, 290)
-    Click-At (520 + 127) (60 + 208)
+    Look 'players-next' "the panel shows $second with its own cover" $panel
+    Click-Button 156
     Start-Sleep -Milliseconds 2500
     Note "after the button to the left: $(Get-Media)"
     $null = Hide-Overlay

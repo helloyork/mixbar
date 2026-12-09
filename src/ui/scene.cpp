@@ -415,7 +415,7 @@ void Scene::PointerUp(Point at) {
     Layout();
 }
 
-void Scene::PointerWheel(Point at, float notches) {
+void Scene::PointerWheel(Point at, float notches, bool sideways) {
     KeepRemoved keep;
     PointerMove(at);
     HideTip();
@@ -425,7 +425,9 @@ void Scene::PointerWheel(Point at, float notches) {
     if (wheel_ && now - wheelTime_ <= kWheelHold && Near(at, wheelAt_)) first = wheel_;
     wheel_ = nullptr;
     for (View* v = first; v; v = v->parent_) {
-        if (!v->Enabled() || !v->OnWheel(EventFor(*v, at), notches)) continue;
+        PointerEvent e = EventFor(*v, at);
+        e.sideways = sideways;
+        if (!v->Enabled() || !v->OnWheel(e, notches)) continue;
         if (v->layer_) wheel_ = v;
         wheelTime_ = now;
         wheelAt_ = at;

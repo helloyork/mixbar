@@ -28,12 +28,27 @@ struct Bench {
         system->Tell();
         stage->scene.Layout();
     }
-    ui::ListRow& Row(const std::wstring& id) {
-        return *static_cast<ui::ListRow*>(FindView<ui::List>(*stage->content)->RowFor(id));
+    ui::Tile& Tile(const std::wstring& id) {
+        return *static_cast<ui::Tile*>(FindView<ui::TileList>(*stage->content)->RowFor(id));
     }
-    void Press(const std::wstring& id) {
-        const ui::Rect r = Row(id).WindowBounds();
-        stage->Click(ui::Point{r.x + 60, r.Center().y});
+    // A place on it that is not one of its buttons.
+    ui::Point On(const std::wstring& id) {
+        const ui::Rect r = Tile(id).WindowBounds();
+        return {r.x + 60, r.Bottom() - 20};
+    }
+    void Press(const std::wstring& id) { stage->Click(On(id)); }
+    void Point(const std::wstring& id) {
+        stage->scene.PointerMove(On(id));
+        stage->scene.Layout();
+    }
+    // The button in the corner, if it is there.
+    ui::IconButton* Corner(const std::wstring& id) { return FindView<ui::IconButton>(Tile(id)); }
+    // The one tile that is marked as in use.
+    std::wstring Marked() {
+        std::wstring marked;
+        for (const OutputDevice& d : system->devices)
+            if (Tile(d.id).GetMark() == ui::Tile::Mark::Chosen) marked += d.id;
+        return marked;
     }
     // Releases on the sector, and returns the device it has switched to.
     std::wstring Release() {
@@ -52,28 +67,48 @@ struct Bench {
     std::unique_ptr<PanelStage> stage;
 };
 
-}  // namespace
-
-TEST(OutputPanelSaysWhichDeviceIsForWhat) {
-    OutputDevice d = kSpeakers;
-    CHECK(OutputStatus(d).empty());
-    d.roles = audio::kAllRoles;
-    CHECK(OutputStatus(d) == L"当前输出");
-    d.roles = audio::kConsole | audio::kMultimedia;
-    CHECK(OutputStatus(d) == L"当前输出，通话除外");
-    d.roles = audio::kCommunications;
-    CHECK(OutputStatus(d) == L"通话使用此设备");
-
-    Bench b;
-    b.system->Set({kSpeakers, kHeadphones, {L"x", L"", L"USB Audio"}, {L"y", L"CABLE", L"CABLE"}}, L"s", L"h");
-    b.Open();
-    CHECK(b.Row(L"s").Current() && Says(b.Row(L"s"), L"通话除外"));
-    CHECK(!b.Row(L"h").Current() && Says(b.Row(L"h"), L"通话使用此设备"));
-    CHECK(Texts(b.Row(L"x")) == std::vector<std::wstring>{L"USB Audio"});  // no name of its own
-    CHECK(Texts(b.Row(L"y")) == std::vector<std::wstring>{L"CABLE"});      // the same twice
+// The tip of the innermost thing at this place that has one.
+std::wstring TipAt(ui::View& in, ui::Point at) {
+    std::wstring tip;
+    for (ui::View* v : FindViews<ui::View>(in))
+        if (!v->Tip().empty() && v->WindowBounds().Contains(at)) tip = v->Tip();
+    return tip;
 }
 
-TEST(OutputPanelSwitchesToTheRowThatIsPressed) {
+}  // namespace
+
+TEST(OutputPanelHasATileForEachDeviceAndFillsTheCurrentOne) {
+    Bench b;
+    b.system->Set({kSpeakers, kHeadphones, kMonitor, {L"x", L"", L"USB Audio"}}, L"s");
+    b.Open();
+    using Lines = std::vector<std::wstring>;
+    CHECK(Texts(b.Tile(L"s")) == (Lines{L"Realtek(R) Audio", L"扬声器"}));
+    CHECK(Texts(b.Tile(L"m")) == (Lines{L"UHD Monitor", L"显示器"}));
+    CHECK(Texts(b.Tile(L"x")) == (Lines{L"USB Audio"}));
+    CHECK(b.Marked() == L"s");
+    // Two side by side at the usual size, all in view.
+    CHECK(b.Tile(L"m").Bounds().w >= 150 && FindView<ui::TileList>(*b.stage->content)->MaxOffset() == 0);
+}
+
+TEST(OutputPanelMarksTheDeviceForCallsWhenItIsAnother) {
+    Bench b;
+    b.system->Set({kSpeakers, kHeadphones}, L"s", L"h");
+    b.Open();
+    const auto calls = [&](const wchar_t* id) -> ui::View* {
+        for (ui::View* v : FindViews<ui::View>(b.Tile(id)))
+            if (v->Tip() == L"通话设备") return v;
+        return nullptr;
+    };
+    CHECK(b.Marked() == L"s" && calls(L"h") && !calls(L"s"));
+    // It is a part of the tile: pressing it is pressing that, which brings the calls along.
+    b.stage->Click(*calls(L"h"));
+    HandlePosted();
+    b.stage->scene.Layout();
+    CHECK(b.system->switchedTo == std::vector<std::wstring>{L"h"} && b.Marked() == L"h");
+    CHECK(!calls(L"h") && !calls(L"s"));
+}
+
+TEST(OutputPanelSwitchesToTheTileThatIsPressed) {
     Bench b;
     b.system->Set({kSpeakers, kHeadphones, kMonitor}, L"s");
     b.outputs->SetSkipped(L"h", true);  // that is for the sector only
@@ -81,22 +116,64 @@ TEST(OutputPanelSwitchesToTheRowThatIsPressed) {
     b.Press(L"h");
     HandlePosted();
     CHECK(b.system->switchedTo == std::vector<std::wstring>{L"h"});
-    CHECK(b.around.notices.shown.size() == 1 && b.around.notices.shown[0].text == L"已设为输出设备");
-    CHECK(b.around.notices.shown[0].window == reinterpret_cast<HWND>(0x30));
+    CHECK(b.around.notices.shown.size() == 1 && b.around.notices.shown[0].title == L"WH-1000XM5");
+    CHECK(b.around.notices.shown[0].text.empty() && b.around.notices.shown[0].window == reinterpret_cast<HWND>(0x30));
     b.system->Tell();
-    CHECK(b.Row(L"h").Current() && !b.Row(L"s").Current());
+    CHECK(b.Marked() == L"h");
 
     // The one it is already, and one the system refuses.
     b.Press(L"h");
     HandlePosted();
-    CHECK(b.system->switchedTo.size() == 1 && b.around.notices.shown.back().text == L"已经是当前输出设备");
+    CHECK(b.system->switchedTo.size() == 1 && b.around.notices.shown.back().text == L"当前设备" && b.Marked() == L"h");
     b.system->refuse = true;
     b.Press(L"m");
     HandlePosted();
-    CHECK(b.around.notices.shown.back().text == L"未能设为输出设备");
+    CHECK(b.around.notices.shown.back().text == L"切换失败" && b.Marked() == L"h");
+}
+
+TEST(OutputPanelMarksTheTileAtOnceAndTakesItBackWhenItFails) {
+    Bench b;
+    b.system->Set({kSpeakers, kHeadphones, kMonitor}, L"s");
+    b.system->wait = true;
+    b.Open();
+    b.Press(L"h");
+    CHECK(b.Marked() == L"h" && b.system->switchedTo.empty());
+    b.system->Tell();  // about something else, before it is done
+    CHECK(b.Marked() == L"h");
+    b.Press(L"m");  // changed their mind
+    CHECK(b.Marked() == L"m");
+    b.system->Finish();
+    HandlePosted();
+    // Right without waiting for the system to tell.
+    CHECK(b.Marked() == L"m" && b.system->switchedTo == (std::vector<std::wstring>{L"h", L"m"}));
     b.system->Tell();
-    b.stage->Run(1);
-    CHECK(b.Row(L"h").Current() && !Says(*b.stage->content, L"正在切换"));
+    CHECK(b.Marked() == L"m");
+
+    b.system->refuse = true;
+    b.Press(L"s");
+    CHECK(b.Marked() == L"s");
+    b.system->Finish();
+    HandlePosted();
+    CHECK(b.Marked() == L"m" && b.around.notices.shown.back().text == L"切换失败");
+
+    // Unplugged before its turn comes.
+    b.system->refuse = false;
+    b.Press(L"s");
+    b.system->Set({kHeadphones, kMonitor}, L"m");
+    CHECK(b.Marked() == L"m");
+    b.system->Finish();
+    HandlePosted();
+    CHECK(b.Marked() == L"m" && b.around.notices.shown.back().text == L"已断开");
+
+    // Put away before it is done.
+    b.Press(L"h");
+    b.stage->Hide();
+    b.system->Finish();
+    HandlePosted();
+    b.stage->Run(0.5);
+    CHECK(b.system->switchedTo.back() == L"h");
+    b.Open();
+    CHECK(b.Marked() == L"h");
 }
 
 TEST(OutputPanelRotationIsObeyedByTheSectorAtOnce) {
@@ -104,48 +181,41 @@ TEST(OutputPanelRotationIsObeyedByTheSectorAtOnce) {
     b.system->Set({kSpeakers, kHeadphones, kMonitor}, L"s");
     b.Open();
     CHECK(b.Release() == L"m" && b.Release() == L"h" && b.Release() == L"s");
-    ui::Toggle& toggle = *FindView<ui::Toggle>(b.Row(L"m"));
-    CHECK(toggle.On());
+    b.system->Tell();
+    // The button is there for the pointer.
+    CHECK(!b.Corner(L"m"));
+    b.Point(L"m");
+    CHECK(b.Corner(L"m") && b.Corner(L"m")->Tip() == L"从轮盘切换中排除" && !b.Corner(L"h"));
     b.system->switchedTo.clear();
-    b.stage->Click(toggle);
+    b.stage->Click(*b.Corner(L"m"));
     HandlePosted();
-    CHECK(!toggle.On() && b.system->switchedTo.empty());  // it is not a press on the row
+    CHECK(b.system->switchedTo.empty());  // it is not a press on the tile
     CHECK(b.outputs->Skipped() == std::vector<std::wstring>{L"m"});
     CHECK(b.Release() == L"h" && b.Release() == L"s");
-    b.stage->Click(toggle);
-    CHECK(toggle.On() && b.outputs->Skipped().empty() && b.Release() == L"m");
+    // Left out, it stays, wherever the pointer goes.
+    b.system->Tell();
+    b.Point(L"h");
+    CHECK(b.Corner(L"m") && b.Corner(L"m")->Tip() == L"加入轮盘切换");
+    b.stage->Click(*b.Corner(L"m"));
+    CHECK(b.outputs->Skipped().empty() && b.Corner(L"m")->Tip() == L"从轮盘切换中排除" && b.Release() == L"m");
+    b.Point(L"h");
+    CHECK(!b.Corner(L"m"));
 
-    // What the file says is what the switches show.
+    // What the file says is what the tiles show.
     b.outputs->SetSkipped(L"h", true);
     b.Open();
-    CHECK(!FindView<ui::Toggle>(b.Row(L"h"))->On() && FindView<ui::Toggle>(b.Row(L"s"))->On());
+    CHECK(b.Corner(L"h") && !b.Corner(L"s"));
 }
 
-TEST(OutputPanelSaysWhenASwitchTakesLong) {
+TEST(OutputPanelHasTheFullNameForATipWhenItIsCut) {
     Bench b;
-    b.system->Set({kSpeakers, kHeadphones, kMonitor}, L"s");
-    b.system->wait = true;
+    const OutputDevice interface_{L"i", L"Line 1/2", L"Focusrite Scarlett 18i20 USB Audio Interface"};
+    b.system->Set({kSpeakers, interface_}, L"s");
     b.Open();
-    b.Press(L"h");
-    b.stage->Run(0.1);
-    CHECK(!Says(*b.stage->content, L"正在切换"));
-    b.stage->Run(0.3);
-    CHECK(Says(b.Row(L"h"), L"正在切换"));
-    b.Press(L"m");  // changed their mind
-    b.stage->Run(0.4);
-    CHECK(Says(b.Row(L"m"), L"正在切换") && !Says(b.Row(L"h"), L"正在切换"));
-    b.system->Finish();
-    HandlePosted();
-    CHECK(!Says(*b.stage->content, L"正在切换"));
-    CHECK(b.system->switchedTo == (std::vector<std::wstring>{L"h", L"m"}));
-
-    // Put away before it is done.
-    b.Press(L"s");
-    b.stage->Hide();
-    b.system->Finish();
-    HandlePosted();
-    b.stage->Run(0.5);
-    CHECK(b.system->switchedTo.back() == L"s");
+    b.Point(L"i");
+    CHECK(TipAt(*b.stage->content, b.On(L"i")) == L"Line 1/2 (Focusrite Scarlett 18i20 USB Audio Interface)");
+    b.Point(L"s");
+    CHECK(TipAt(*b.stage->content, b.On(L"s")).empty());
 }
 
 TEST(OutputPanelWithoutDevicesSaysSoAndFollowsThem) {
@@ -153,12 +223,12 @@ TEST(OutputPanelWithoutDevicesSaysSoAndFollowsThem) {
     b.Open();
     b.system->Set({}, L"");
     b.stage->scene.Layout();
-    CHECK(Says(*b.stage->content, L"无输出设备") && !Says(*b.stage->content, L"参与轮换"));
+    CHECK(Texts(*b.stage->content) == std::vector<std::wstring>{L"无输出设备"});
     b.system->Set({kSpeakers}, L"s");
     b.stage->scene.Layout();
-    CHECK(!Says(*b.stage->content, L"没有可用") && b.Row(L"s").Current());
+    CHECK(!Says(*b.stage->content, L"无输出设备") && b.Marked() == L"s");
     b.system->Set({kSpeakers, kHeadphones}, L"h");
-    CHECK(b.Row(L"h").Current());
+    CHECK(b.Marked() == L"h");
 }
 
 TEST(OutputPanelWatchesTheDevicesOnlyWhileItIsSeen) {

@@ -243,3 +243,124 @@ TEST(UiListRowIsPressedLikeAButtonAndItsControlsAreNot) {
     p.scene.PointerUp({r.x + 10, r.Center().y});
     CHECK(clicks == 2);
 }
+
+// ---- to the side
+
+namespace {
+
+// Strips 100 wide with a fader in each, in a list that shows three of them.
+class Strip : public Column {
+public:
+    Strip() {
+        SetWidth(100);
+        SetAlign(Align::Stretch);
+        fader = &Add<Fader>(0.5f);
+        fader->SetGrow(1);
+        fader->SetAlign(Align::Center);
+    }
+    Fader* fader;
+};
+
+struct Desk : Stage {
+    SideList* list;
+    std::vector<std::wstring> names;
+    explicit Desk(int count) {
+        for (int i = 0; i < count; ++i) names.push_back(std::to_wstring(i));
+        list = &Add({0, 0, 300, 200}).SetRoot<SideList>();
+        list->Content().SetPadding({0, 0, 0, 20});
+        Refresh();
+    }
+    void Refresh() {
+        list->Sync<Strip>(names, [](const std::wstring& n) { return n; }, [](Strip&, const std::wstring&) {});
+        scene.Layout();
+    }
+    Strip& At(const wchar_t* name) { return static_cast<Strip&>(*list->RowFor(name)); }
+};
+
+}  // namespace
+
+TEST(UiSideListPutsItsColumnsSideBySideInAllTheHeight) {
+    Desk d(2);
+    CHECK(d.At(L"0").WindowBounds() == (Rect{0, 0, 100, 180}) && d.At(L"1").WindowBounds() == (Rect{100, 0, 100, 180}));
+    CHECK(d.list->MaxOffset() == 0);
+    d.scene.PointerWheel({250, 100}, -1);
+    d.scene.PointerWheel({50, 100}, -1, true);
+    d.Run(1);
+    CHECK(d.list->Offset() == 0);  // everything is to be seen
+}
+
+TEST(UiSideListScrollsByShiftAndTheWheelOverAnything) {
+    Desk d(10);  // 1000 wide, 300 shown
+    CHECK(d.list->MaxOffset() == 700);
+    const Point onFader = d.At(L"1").fader->WindowBounds().Center();
+    d.scene.PointerWheel(onFader, 1);
+    d.Run(1);
+    CHECK(Near(d.At(L"1").fader->Value(), 0.51f) && d.list->Offset() == 0);  // without Shift it is the fader's
+    d.scene.PointerWheel(onFader, -1, true);
+    d.Run(1);
+    const float notch = d.list->Offset();
+    CHECK(notch > 50 && notch < 120 && Near(d.At(L"1").fader->Value(), 0.51f));
+    d.scene.PointerWheel(onFader, -0.25f, true);  // a touchpad is followed at once
+    CHECK(Near(d.list->Offset(), notch * 1.25f));
+    d.scene.PointerWheel(onFader, 50, true);
+    d.Run(1);
+    CHECK(d.list->Offset() == 0);
+    d.scene.PointerWheel(onFader, -50, true);
+    d.Run(1);
+    CHECK(d.list->Offset() == 700 && Near(d.At(L"9").WindowBounds().Right(), 300) && d.Still());
+}
+
+TEST(UiSideListTakesThePlainWheelWhereNobodyElseDoes) {
+    Desk d(10);
+    d.scene.PointerWheel({150, 183}, -1);  // below the strips
+    d.Run(1);
+    const float notch = d.list->Offset();
+    CHECK(notch > 0);
+    d.scene.PointerWheel({150, 183}, -1);
+    d.Run(1);
+    CHECK(d.list->Offset() == 2 * notch);
+    for (const std::wstring& name : d.names) CHECK(d.At(name.c_str()).fader->Value() == 0.5f);
+}
+
+TEST(UiSideBarFollowsTheHand) {
+    Desk d(20);  // 2000 wide, 300 shown
+    d.scene.PointerMove({100, 100});
+    d.scene.PointerDown({10, 195});  // on the thumb, which is at the left
+    CHECK(d.list->Offset() == 0);
+    d.scene.PointerMove({85, 195});
+    const float part = d.list->Offset();
+    CHECK(part > 400 && part < 600);
+    d.scene.PointerMove({5000, 20});  // far out, and still held
+    CHECK(d.list->Offset() == d.list->MaxOffset());
+    d.scene.PointerUp({5000, 20});
+    d.scene.PointerDown({150, 195});  // beside it: its middle comes there
+    CHECK(Near(d.list->Offset(), d.list->MaxOffset() / 2, 1));
+    d.scene.PointerUp({150, 195});
+    d.scene.PointerMove({150, 100});
+    d.Run(1);
+    CHECK(d.Still());
+}
+
+TEST(UiSideListShowsAColumnAndComesBackWhenThereAreFewer) {
+    Desk d(10);
+    d.list->ScrollIntoView(d.At(L"6"));
+    CHECK(d.list->Offset() == 400);
+    d.list->ScrollIntoView(d.At(L"5"));  // it is there already
+    CHECK(d.list->Offset() == 400);
+    d.names.resize(5);
+    d.Refresh();
+    CHECK(d.list->Offset() == 200);
+    d.names.resize(2);
+    d.Refresh();
+    CHECK(d.list->Offset() == 0 && d.list->MaxOffset() == 0);
+}
+
+TEST(UiListLeavesTheSidewaysWheelAlone) {
+    Panel p(20);
+    p.scene.PointerWheel({20, 60}, -1, true);
+    p.Run(1);
+    CHECK(p.list->Offset() == 0);
+    p.scene.PointerWheel({20, 60}, -1);
+    p.Run(1);
+    CHECK(p.list->Offset() > 0);
+}

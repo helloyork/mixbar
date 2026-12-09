@@ -54,8 +54,10 @@ void VolumeRows::Adopt(Entry& row, const std::vector<const audio::Session*>& ses
     row.volume = most;
 }
 
-void VolumeRows::Update(const audio::Listing& list, double now, bool peaks) {
+void VolumeRows::Update(const audio::Listing& list, double now, bool peaks, const SoloStatus* solo) {
     peaksKnown_ |= peaks;
+    const bool soloOn = solo && solo->On();
+    bool soloShown = false;
     std::vector<bool> there(rows_.size(), false);
     for (const audio::Program& p : list.programs) {
         Entry* row = Find(p.key);
@@ -66,18 +68,22 @@ void VolumeRows::Update(const audio::Listing& list, double now, bool peaks) {
         } else if (const size_t at = row - rows_.data(); at < there.size()) {
             there[at] = true;
         }
-        changed_ |= row->gone || row->name != p.name;
+        changed_ |= row->gone || row->soundless || row->name != p.name;
         row->name = p.name;
         row->path = p.path;
         row->system = p.system;
-        row->gone = false;
+        row->gone = row->soundless = false;
         row->active = p.active;
 
         std::vector<const audio::Session*> sessions;
         for (const size_t i : p.sessions) sessions.push_back(&list.sessions[i]);
+        const auto any = [&](auto is) { return solo && std::any_of(sessions.begin(), sessions.end(), [&](auto* s) { return is(*s); }); };
+        row->solo = soloOn && any([&](const audio::Session& s) { return solo->Heard(s); });
+        soloShown |= row->solo;
         if (!row->unsent && list.applied >= row->ticket) {
             Adopt(*row, sessions);
             row->muted = p.muted;
+            row->silenced = p.muted && any([&](const audio::Session& s) { return solo->Silenced(s); });
         }
         if (peaks) {
             float heard = 0, most = 0;
@@ -92,23 +98,47 @@ void VolumeRows::Update(const audio::Listing& list, double now, bool peaks) {
         }
         if (row->muted) row->level = 0;
     }
+    const auto isTarget = [&](const Entry& row) {
+        const audio::Target& target = solo->Target();
+        return target.path.empty() ? row.name == target.name : audio::SamePath(row.path, target.path);
+    };
     for (size_t i = 0; i < there.size(); ++i) {
-        if (there[i] || rows_[i].gone) continue;
-        rows_[i].gone = true;
-        rows_[i].active = false;
-        rows_[i].level = 0;
+        Entry& row = rows_[i];
+        if (there[i]) continue;
+        if (soloOn && !soloShown && isTarget(row)) {
+            soloShown = true;
+            changed_ |= row.gone || !row.soundless;
+            row.solo = row.soundless = true;
+            row.gone = row.muted = row.silenced = false;
+        } else {
+            changed_ |= !row.gone;
+            row.gone = true;
+            row.solo = false;
+        }
+        row.active = false;
+        row.level = 0;
+    }
+    if (soloOn && !soloShown) {
+        Entry& row = rows_.emplace_back();
+        row.key = row.path = solo->Target().path;
+        // As the sessions have it: when it begins to play, it is the same row.
+        CharLowerBuffW(row.key.data(), static_cast<DWORD>(row.key.size()));
+        row.name = solo->Target().name;
+        row.solo = row.soundless = true;
         changed_ = true;
     }
 
     const std::vector<size_t> its = front_ ? audio::SessionsOf(front_, list.sessions) : std::vector<size_t>{};
-    for (Entry& row : rows_) row.front = !its.empty() && !row.gone && row.key == list.sessions[its.front()].program;
+    for (Entry& row : rows_)
+        row.front = row.soundless ? front_ && audio::SamePath(row.path, front_.path)
+                                  : !its.empty() && !row.gone && row.key == list.sessions[its.front()].program;
 }
 
 bool VolumeRows::Arrange(double now, bool hold) {
     if (hold && arranged_) return std::exchange(changed_, false);
     changed_ |= std::erase_if(rows_, [](const Entry& r) { return r.gone; }) > 0;
     for (Entry& row : rows_) {
-        const int rank = row.system ? 3 : row.front ? 0 : now - row.played < kLingerSeconds ? 1 : 2;
+        const int rank = row.system ? 3 : row.front ? 0 : row.soundless || now - row.played < kLingerSeconds ? 1 : 2;
         changed_ |= rank != row.rank;
         row.rank = rank;
     }
@@ -139,7 +169,7 @@ bool VolumeRows::Playing() const {
 std::vector<audio::Change> VolumeRows::SetVolume(const std::wstring& key, float volume) {
     std::vector<audio::Change> changes;
     Entry* row = Find(key);
-    if (!row || row->gone || std::isnan(volume)) return changes;
+    if (!row || row->gone || row->soundless || std::isnan(volume)) return changes;
     volume = std::clamp(volume, 0.0f, 1.0f);
     float most = 0;  // the session that had a share of 1 may have ended
     for (const Entry::Member& m : row->members) most = std::max(most, m.share);
@@ -157,9 +187,10 @@ std::vector<audio::Change> VolumeRows::SetVolume(const std::wstring& key, float 
 std::vector<audio::Change> VolumeRows::SetMuted(const std::wstring& key, bool muted) {
     std::vector<audio::Change> changes;
     Entry* row = Find(key);
-    if (!row || row->gone) return changes;
+    if (!row || row->gone || row->soundless) return changes;
     for (const Entry::Member& m : row->members) changes.push_back({m.instance, muted, std::nullopt});
     row->muted = muted;
+    row->silenced = false;  // whatever it is now, it is by hand
     if (muted) row->level = 0;
     row->unsent = true;
     return changes;

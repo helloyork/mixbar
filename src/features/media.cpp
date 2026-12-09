@@ -16,7 +16,7 @@ constexpr wchar_t kPrevious = 0xE892, kNext = 0xE893, kPlay = 0xE768, kPause = 0
 }  // namespace
 
 wheel::Item PlayPauseItem(const media::Player* player) {
-    wheel::Item item{L"播放暂停", kPlay};
+    wheel::Item item{L"播放/暂停", kPlay};
     if (!player) return item;
     item.detail = media::NowPlaying(*player);
     switch (media::PlayPauseFor(player)) {
@@ -33,21 +33,24 @@ wheel::Item PlayPauseItem(const media::Player* player) {
 std::optional<ui::Notice> MediaNotice(Command command, const Outcome& outcome) {
     if (outcome.kind == Outcome::Kind::Done) return std::nullopt;
     ui::Notice n;
-    n.title = outcome.player.empty() ? L"媒体控制" : outcome.player;
+    n.title = outcome.player;
     n.glyph = command == Command::Next ? kNext : command == Command::Previous ? kPrevious : kPlay;
     n.tone = ui::Notice::Tone::Quiet;
     switch (outcome.kind) {
     case Outcome::Kind::NoPlayer:
-        n.text = outcome.player.empty() ? L"没有可以控制的播放器" : L"播放器没有打开，或没有可播放的内容";
+        n.text = L"无媒体播放";
         break;
     case Outcome::Kind::NotPossible:
-        n.text = command == Command::Next       ? L"现在不能切到下一首"
-                 : command == Command::Previous ? L"现在不能切到上一首"
-                 : command == Command::Seek     ? L"现在不能改变播放位置"
-                                                : L"现在不能播放或暂停";
+        n.text = command == Command::Next       ? L"无下一首"
+                 : command == Command::Previous ? L"无上一首"
+                 : command == Command::Seek     ? L"无法调整进度"
+                 : command == Command::Play     ? L"无法播放"
+                 : command == Command::Pause    ? L"无法暂停"
+                                                : L"无法播放或暂停";
         break;
-    default: n.text = L"播放器没有响应";
+    default: n.text = L"无响应";
     }
+    if (n.title.empty()) n.title.swap(n.text);  // no player to name: what there is to say is the title
     return n;
 }
 
@@ -123,7 +126,7 @@ void PlayerControl::SendTo(const media::PlayerRef* player, Command command, HWND
 namespace {
 
 // Describe cannot wait for the players, and nothing may follow them while the wheel is closed. So the
-// sector subscribes when the wheel first asks for it, says 「播放暂停」 until the answer is there, and
+// sector subscribes when the wheel first asks for it, says 「播放/暂停」 until the answer is there, and
 // lets go as the wheel closes. With the subscription goes everything that was known, so that the next
 // opening does not begin with what was playing at the last one.
 class TogglePlayback : public SectorAction {

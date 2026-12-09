@@ -10,9 +10,11 @@
 
 #include "core/store.h"
 #include "fake_sessions.h"
+#include "features/solo.h"
 #include "overlay/panel.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
+#include "ui/panel_frame.h"
 #include "ui/scene.h"
 #include "ui/scroll.h"
 
@@ -29,6 +31,32 @@ struct Surroundings {
     mixbar::Services services{settings, state, notices, shell};
 };
 
+// Solo itself over made-up sessions, with a state.json of its own.
+class SoloOver {
+public:
+    SoloOver(Surroundings& around, std::shared_ptr<FakeSessions> sessions) {
+        wchar_t folder[MAX_PATH] = L"", file[MAX_PATH] = L"";
+        GetTempPathW(MAX_PATH, folder);
+        GetTempFileNameW(folder, L"mxb", 0, file);
+        file_ = file;
+        DeleteFileW(file);
+        around.state.Load(file_);
+        around.services.sectorsChanged = [] {};
+        status = RegisterSolo(around.services, actions, std::move(sessions), [](const std::wstring&) { return true; });
+    }
+    ~SoloOver() {
+        actions = {};
+        DeleteFileW(file_.c_str());
+    }
+    mixbar::SectorAction& Sector() { return *actions.Find(L"solo"); }
+
+    mixbar::Actions actions;
+    std::shared_ptr<mixbar::SoloStatus> status;
+
+private:
+    std::wstring file_;
+};
+
 class PanelStage {
 public:
     explicit PanelStage(mixbar::Panel& panel, float scale = 1) : PanelStage(panel, panel.Info().size, scale) {}
@@ -39,21 +67,14 @@ public:
         // Room round it for the shadow.
         scene.Resize({size.w + 2 * kRoom, size.h + 2 * kRoom}, scale);
         layer_ = &scene.AddLayer();
-        layer_->SetOutset(theme::kPanelShadow.Extent());
-        auto& card = layer_->SetRoot<Card>();
-        auto& header = card.Add<Row>(10.0f);
-        header.SetPadding({16, 0, 8, 0});
-        header.SetHeight(48);
-        header.Add<Icon>(panel.Info().glyph, 16.0f, theme::Accent().bright);
-        header.Add<Label>(panel.Info().title, TextStyle::Title).SetGrow(1);
-        header.Add<IconButton>(wchar_t(0xE70E), 12.0f);
-        header.Add<IconButton>(wchar_t(0xE8BB), 10.0f);
-        card.Add<Divider>();
+        auto& frame = layer_->SetRoot<PanelFrame>(panel.Info().title);
         panel.Start();
         std::unique_ptr<View> view = panel.CreateView();
         content = view.get();
-        view->SetGrow(1);
-        card.Insert(card.Children().size(), std::move(view));
+        frame.SetContent(std::move(view));
+        std::unique_ptr<View> onBar = panel.CreateBar();
+        bar = onBar.get();
+        frame.SetBar(std::move(onBar));
         layer_->SetBounds({kRoom, kRoom, size.w, size.h});
         panel.Refresh();
         scene.Layout();
@@ -69,7 +90,7 @@ public:
     void Hide() {
         if (!content) return;
         panel_.DestroyView();
-        content = nullptr;
+        content = bar = nullptr;
         scene.RemoveLayer(*layer_);
     }
 
@@ -101,6 +122,7 @@ public:
     static constexpr float kRoom = 46;
     mixbar::ui::Scene scene;
     mixbar::ui::View* content = nullptr;  // what the panel made
+    mixbar::ui::View* bar = nullptr;      // and for its title bar, if anything
     double time = 1;
 
 private:

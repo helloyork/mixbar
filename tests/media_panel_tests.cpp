@@ -6,6 +6,7 @@
 #include "fake_players.h"
 #include "panel_stage.h"
 #include "posted.h"
+#include "ui/picture.h"
 
 using namespace mixbar;
 using namespace std::chrono_literals;
@@ -59,20 +60,14 @@ struct Bench {
     }
     ui::View& Content() { return *stage->content; }
     ui::Slider& Seek() { return *FindView<ui::Slider>(Content()); }
-    ui::Point Cap(float value) {
-        const ui::Rect r = Seek().WindowBounds();
-        return {r.x + Seek().Track().CapCenter(value), r.Center().y};
-    }
+    ui::Point Cap(float value) { return Seek().WindowBounds().Origin() + Seek().CapAt(value); }
+    // The choice of player on the title bar, if it is there.
+    ui::DropDown* Choice() { return stage->bar->Visible() ? FindView<ui::DropDown>(*stage->bar) : nullptr; }
     // Previous, play or pause, next.
-    ui::Pressable& Button(int i) {
-        std::vector<ui::Pressable*> all;
-        for (ui::Pressable* p : FindViews<ui::Pressable>(Content()))
-            if (!dynamic_cast<ui::DropDown*>(p)) all.push_back(p);
-        return *all[i];
-    }
+    ui::IconButton& Button(int i) { return *FindViews<ui::IconButton>(Content())[i]; }
     // Opens the list of players, which has three lines, and takes the nth.
     void Choose(int n) {
-        ui::DropDown& d = *FindView<ui::DropDown>(Content());
+        ui::DropDown& d = *Choice();
         stage->Click(d);
         const ui::Layer* list = stage->scene.Popup();
         CHECK(d.IsOpen() && list);
@@ -224,7 +219,7 @@ TEST(MediaPanelChoiceOfPlayerIsTheSectorsToo) {
     RegisterMedia(b.around.services, actions, b.players);
     b.Open();
     b.Set({b.Music(), b.Video()}, 0);
-    CHECK(Says(b.Content(), L"海边的日落") && FindView<ui::DropDown>(b.Content())->Selected() == 0);
+    CHECK(Says(b.Content(), L"海边的日落") && b.Choice() && b.Choice()->Selected() == 0);
     b.Choose(1);  // 自动, Browser, Music
     CHECK(b.around.settings.Root()[L"media"][L"player"].AsString() == L"Browser" && Says(b.Content(), L"一段视频"));
     CHECK(b.system->Chosen() == L"Browser");
@@ -233,10 +228,59 @@ TEST(MediaPanelChoiceOfPlayerIsTheSectorsToo) {
 
     // It is closed. The choice stands, and the panel says so instead of showing another.
     b.Set({b.Music()});
-    CHECK(Says(b.Content(), L"Browser 无媒体播放") && !Says(b.Content(), L"海边的日落"));
-    CHECK(FindView<ui::DropDown>(b.Content())->Selected() == 1);
+    CHECK(Texts(b.Content()) == std::vector<std::wstring>{L"无媒体播放"});
+    CHECK(b.Choice() && b.Choice()->Selected() == 1);
     b.Choose(0);
     CHECK(!b.around.settings.Root()[L"media"].Find(L"player") && Says(b.Content(), L"海边的日落"));
+}
+
+TEST(MediaPanelHasNoChoiceWhereThereIsNothingToChoose) {
+    Bench b;
+    b.Open();
+    CHECK(!b.Choice());
+    b.Set({});
+    CHECK(!b.Choice());
+    b.Set({b.Music()});
+    CHECK(!b.Choice());
+    Player second = b.Music();  // two windows of one program
+    second.ref.nth = 1;
+    b.Set({b.Music(), second});
+    CHECK(!b.Choice());
+    b.Set({b.Music(), b.Video()});
+    CHECK(b.Choice());
+    // With one chosen, there is always a way back.
+    b.players->Choose(L"Music.exe");
+    b.Set({b.Music()});
+    CHECK(b.Choice() && b.Choice()->Selected() == 1);
+}
+
+TEST(MediaPanelKeepsItsButtonsWhenItGetsSmaller) {
+    Bench b;
+    b.Open();
+    b.Set({b.Music()});
+    const auto with = [&](ui::Size size, auto check) {
+        b.stage = nullptr;
+        b.stage = std::make_unique<PanelStage>(*b.panel, size, 1.0f);
+        b.Set({b.Music()});
+        const ui::Rect panel{PanelStage::kRoom, PanelStage::kRoom, size.w, size.h};
+        for (int i = 0; i < 3; ++i) {
+            const ui::Rect r = b.Button(i).WindowBounds();
+            CHECK(r.w == (i == 1 ? 56 : 44) && r.h == r.w && r.x >= panel.x && r.Right() <= panel.Right());
+            CHECK(r.Bottom() <= b.Seek().WindowBounds().y);
+        }
+        check(FindView<ui::Artwork>(b.Content())->Bounds().w, *FindView<ui::Artwork>(b.Content()));
+    };
+    const ui::Size usual = b.panel->Info().size, least = b.panel->Info().least;
+    with(usual, [](float cover, ui::View&) { CHECK(cover == 116); });
+    with({300, usual.h}, [](float cover, ui::View&) { CHECK(cover < 116 && cover >= 64); });
+    with(least, [](float cover, ui::View&) { CHECK(cover == 0); });
+    // And larger: first beside the words, then above them.
+    with({560, 300}, [&](float cover, ui::View& art) {
+        CHECK(cover > 180 && art.WindowBounds().Right() < b.Button(0).WindowBounds().x);
+    });
+    with({420, 560}, [&](float cover, ui::View& art) {
+        CHECK(cover > 240 && art.WindowBounds().Bottom() < b.Button(0).WindowBounds().y);
+    });
 }
 
 TEST(MediaPanelFindsTheNameOfAPlayerThatDoesNotRun) {
@@ -245,9 +289,9 @@ TEST(MediaPanelFindsTheNameOfAPlayerThatDoesNotRun) {
     b.system->names = {{L"cloudmusic.exe", L"网易云音乐"}};
     b.Open();
     b.Set({});
-    CHECK(Says(b.Content(), L"cloudmusic 无媒体播放"));
+    CHECK(Says(b.Content(), L"无媒体播放") && b.Choice() && b.Choice()->Text() == L"cloudmusic");
     b.system->AnswerNames();
-    CHECK(Says(b.Content(), L"网易云音乐 无媒体播放"));
+    CHECK(b.Choice()->Text() == L"网易云音乐");
     b.Open();
     CHECK(b.system->asked.empty());  // it is asked once
 }
@@ -283,15 +327,15 @@ TEST(MediaPanelShowsWhatLittleAPlayerSays) {
     Player p = b.Music();
     p.title = L"";
     b.Set({p});
-    CHECK(Texts(b.Content())[0] == L"晨间电台" && Texts(b.Content())[1] == L"Music");  // the artist once, as the title
+    CHECK(Texts(b.Content())[0] == L"晨间电台" && Texts(b.Content())[1] == L"0:50");  // the artist once, as the title
     p.artist = L"";
     p.duration = p.position = 0s;
     p.asOf = {};
     b.Set({p});
-    CHECK(Says(b.Content(), L"没有曲目信息") && Says(b.Content(), L"--:--") && !b.Seek().Enabled());
+    CHECK(Texts(b.Content()) == std::vector<std::wstring>{L"Music"} && !FindView<ui::Slider>(b.Content()));
     // A stream without an end says how long it has been going.
     p.position = 90s;
     p.asOf = b.Time();
     b.Set({p});
-    CHECK(Says(b.Content(), L"1:30") && Says(b.Content(), L"--:--") && !b.Seek().Enabled());
+    CHECK(Says(b.Content(), L"1:30") && !FindView<ui::Slider>(b.Content()));
 }

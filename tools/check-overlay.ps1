@@ -9,9 +9,9 @@
 # from Core Audio by sessions.exe. The sessions of everybody else, the output devices and the master volume are
 # listed before and after.
 #
-# --sessions-under does not cover two things in the panels, and nothing here may touch them: the first slider of the
-# volume panel is the real master volume, and a click on a row of the output panel switches the real device. So the
-# output panel stays closed, and every point in the volume panel goes through RowPoint, which refuses when the panel
+# --sessions-under does not cover two things in the panels, and nothing here may touch them: the first fader of the
+# volume panel is the real master volume, and a click on a tile of the output panel switches the real device. So the
+# output panel stays closed, and every point in the volume panel goes through StripPoint, which refuses when the panel
 # is not where this script expects it.
 #
 # Windows gives no window of a hidden desktop the focus. So no program is in front for the panel, and none is first in
@@ -47,8 +47,8 @@ if (-not $Inner) {
         & "$Bin\probe.exe" volume watch 1 | Select-Object -Last 1 | ForEach-Object { $_ -replace '^\s*\S+ ms\s+', '' }
     }
     $before = @(Others)
-    $player = Start-Process "$Bin\player.exe" "--id Mixbar.Test.Overlay --log `"$Work\player.log`" --seconds 230 --title Nocturne --duration 600000 --position 30000" -PassThru -WindowStyle Hidden
-    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 240 -WorkingDirectory $Work `
+    $player = Start-Process "$Bin\player.exe" "--id Mixbar.Test.Overlay --log `"$Work\player.log`" --seconds 290 --title Nocturne --duration 600000 --position 30000" -PassThru -WindowStyle Hidden
+    & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 300 -WorkingDirectory $Work `
         -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Inner"
     if (-not $player.HasExited) { Stop-Process -Id $player.Id -Force }
     $after = @(Others)
@@ -112,11 +112,11 @@ public static class Win {
     public static void Move(IntPtr h, int x, int y, bool held) { SendMessageW(h, 0x200, (IntPtr)(held ? 1 : 0), At(x, y)); }
     public static void Down(IntPtr h, int x, int y) { SendMessageW(h, 0x201, (IntPtr)1, At(x, y)); }
     public static void Up(IntPtr h, int x, int y) { SendMessageW(h, 0x202, IntPtr.Zero, At(x, y)); }
-    public static void Wheel(IntPtr h, int x, int y, int notches) {
+    public static void Wheel(IntPtr h, int x, int y, int notches, bool shift) {
         Aware();
         var p = new POINT { x = x, y = y };
         ClientToScreen(h, ref p);
-        SendMessageW(h, 0x20A, (IntPtr)((notches * 120) << 16), At(p.x, p.y));
+        SendMessageW(h, 0x20A, (IntPtr)(((notches * 120) << 16) | (shift ? 4 : 0)), At(p.x, p.y));
     }
 }
 '@
@@ -138,7 +138,7 @@ function Check([string]$what, $ok, [string]$saw = '') {
 
 function Start-Tone([string]$name, [string]$arguments = '', [string]$key = $name) {
     $out = "$Work\$key.out"
-    $p = Start-Process "$tones\$name.exe" "--seconds 230 $arguments" -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
+    $p = Start-Process "$tones\$name.exe" "--seconds 290 $arguments" -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
     $want = 1 + [int]($arguments -match 'window')
     for ($i = 0; $i -lt 200 -and @(Get-Content $out).Count -lt $want; ++$i) { Start-Sleep -Milliseconds 20 }
     $info = @{}
@@ -197,48 +197,64 @@ function Hook([int]$event, [IntPtr]$param = [IntPtr]::Zero) { Assert-Sound $hear
 function GameWindow { [IntPtr][Convert]::ToInt64($script:tone.game.window, 16) }
 # Until the changes of the last action are in the file.
 function State { Start-Sleep -Milliseconds 800; ([IO.File]::ReadAllText("$data\state.json") | ConvertFrom-Json).overlay }
+# Whom Solo has to give their sound back, as the file has it: what a Mixbar that was killed goes by.
+function Check-Owed([string]$want) {
+    $read = { (@(([IO.File]::ReadAllText("$data\state.json") | ConvertFrom-Json).solo.muted | Where-Object { $_ } | ForEach-Object { $_.name }) | Sort-Object) -join ', ' }
+    for ($i = 0; $i -lt 100 -and (& $read) -ne $want; ++$i) { Start-Sleep -Milliseconds 20 }
+    $owed = & $read
+    Check "      state.json has to restore: $(if ($want) { $want } else { 'nobody' })" ($owed -eq $want) $owed
+}
 function Place([string]$id) {
-    $p = (State).screens[0].panels | Where-Object { $_.id -eq $id }
+    $p = (State).places[0].panels | Where-Object { $_.id -eq $id }
     "$($p.x),$($p.y) $($p.w)x$($p.h) $(if ($p.collapsed) { 'folded' } else { 'open' })"
 }
 
 # ---- the mouse. The screen is at 96 dpi, so these are pixels and DIPs.
 
-$panelAt = '76,12 380x460 open'
-$px = 76; $py = 12
-function Click([int]$x, [int]$y) { Assert-Sound $heard; $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
-# The pointer beside everything, so that the rows may move.
-function Leave { [Win]::Move((Overlay), 1500, 900, $false); Start-Sleep -Milliseconds 600 }
-# The pointer on a row, to stay there. After a move Windows says at once that the pointer has left, because the real one
-# is somewhere else. A wheel that does not turn says where the pointer is, and Windows has nothing to add.
-function Rest([int]$row) {
-    $at = RowPoint $row 'name'
-    [Win]::Move((Overlay), $at[0], $at[1], $false); Start-Sleep -Milliseconds 200
-    [Win]::Wheel((Overlay), $at[0], $at[1], 0); Start-Sleep -Milliseconds 200
+$px = 100; $py = 12  # where panels are
+$volumeAt = "$px,$py 575x400"
+$panelAt = "$volumeAt open"
+# The middle of the n-th button of the rail, from 0. It is in the middle of the left edge: seven buttons of 58 with 2
+# between them, and a line of 9 (and 2 more) after the third, the fifth and the sixth. It moves when a panel is added.
+function RailPoint([int]$i) {
+    $lines = @(3, 5, 6 | Where-Object { $i -ge $_ }).Count
+    @(50, [int](1080 / 2 - 463 / 2 + 35 + 60 * $i + 11 * $lines))
 }
-# A point in the n-th program's row. The master volume is above the first: see the top of this file.
-function RowPoint([int]$row, [string]$part, [double]$value = 0) {
-    if ($row -lt 1 -or $row -gt 6) { throw "there is no row $row" }
+function Click([int]$x, [int]$y) { Assert-Sound $heard; $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
+# The pointer beside everything, so that the strips may move.
+function Leave { [Win]::Move((Overlay), 1500, 900, $false); Start-Sleep -Milliseconds 600 }
+# The pointer on a strip, to stay there. After a move Windows says at once that the pointer has left, because the real one
+# is somewhere else. A wheel that does not turn says where the pointer is, and Windows has nothing to add.
+function Rest([int]$strip) {
+    $at = StripPoint $strip 'name'
+    [Win]::Move((Overlay), $at[0], $at[1], $false); Start-Sleep -Milliseconds 200
+    [Win]::Wheel((Overlay), $at[0], $at[1], 0, $false); Start-Sleep -Milliseconds 200
+}
+# A point on the n-th program's strip. The master volume is to the left of the first: see the top of this file.
+function StripPoint([int]$strip, [string]$part, [double]$value = 0) {
+    if ($strip -lt 1 -or $strip -gt 6) { throw "there is no strip $strip" }
     if (-not (Seen)) { throw 'the overlay is not there' }
     $saved = ([IO.File]::ReadAllText("$data\state.json") | ConvertFrom-Json).overlay
-    $p = $saved.screens[0].panels | Where-Object { $_.id -eq 'volume' }
-    if ("$($p.x),$($p.y) $($p.w)x$($p.h)" -ne '76,12 380x460' -or $p.collapsed -or ($saved.open -contains 'output')) { throw 'the panels are not where they should be' }
-    $top = $py + 125 + 54 * ($row - 1)
+    $p = $saved.places[0].panels | Where-Object { $_.id -eq 'volume' }
+    if ("$($p.x),$($p.y) $($p.w)x$($p.h)" -ne $volumeAt -or $p.collapsed -or ($saved.open -contains 'output')) { throw 'the panels are not where they should be' }
+    $left = $px + 101 + 78 * ($strip - 1)
     switch ($part) {
-        'name' { return @(($px + 120), ($top + 14)) }
-        'slider' { return @([int][Math]::Round($px + 61 + 258 * $value), ($top + 36)) }  # 264 wide, with a cap of 6
-        'mute' { return @(($px + 350), ($top + 27)) }
+        'name' { return @(($left + 38), ($py + 92)) }
+        'fader' { return @(($left + 38), [int][Math]::Round($py + $faderBottom - 6 - ($faderHeight - 12) * $value)) }  # with a cap of 12
+        'mute' { return @(($left + 20), ($py + 368)) }
+        'solo' { return @(($left + 56), ($py + 368)) }
     }
 }
-function Turn([int]$row, [int]$notches) {
-    $at = RowPoint $row 'name'
+$faderTop = 122; $faderBottom = 321; $faderHeight = $faderBottom - $faderTop  # from the top of the panel
+function Turn([int]$strip, [int]$notches, [bool]$shift = $false) {
+    $at = StripPoint $strip 'name'
     [Win]::Move((Overlay), $at[0], $at[1], $false)
-    foreach ($i in 1..[Math]::Abs($notches)) { [Win]::Wheel((Overlay), $at[0], $at[1], [Math]::Sign($notches)) }
+    foreach ($i in 1..[Math]::Abs($notches)) { [Win]::Wheel((Overlay), $at[0], $at[1], [Math]::Sign($notches), $shift) }
 }
-function Drag-Volume([int]$row, [double]$from, [double]$to) {
-    $a = RowPoint $row 'slider' $from; $b = RowPoint $row 'slider' $to; $h = Overlay
+function Drag-Volume([int]$strip, [double]$from, [double]$to) {
+    $a = StripPoint $strip 'fader' $from; $b = StripPoint $strip 'fader' $to; $h = Overlay
     [Win]::Move($h, $a[0], $a[1], $false); [Win]::Down($h, $a[0], $a[1])
-    for ($i = 1; $i -le 40; ++$i) { [Win]::Move($h, [int]($a[0] + ($b[0] - $a[0]) * $i / 40), $a[1], $true); Start-Sleep -Milliseconds 8 }
+    for ($i = 1; $i -le 40; ++$i) { [Win]::Move($h, $a[0], [int]($a[1] + ($b[1] - $a[1]) * $i / 40), $true); Start-Sleep -Milliseconds 8 }
     [Win]::Up($h, $b[0], $b[1])
 }
 # What the player was told, in order.
@@ -257,13 +273,14 @@ function Expect-Told([string]$what, [int]$x, [int]$y, [scriptblock]$right) {
     $new = @(@(Told) | Select-Object -Skip $before)
     Check $what ($new.Count -eq 1 -and (& $right $new[0])) ($new -join ', ')
 }
-function Click-Mute([int]$row) { $at = RowPoint $row 'mute'; Click $at[0] $at[1] }
+function Click-Mute([int]$strip) { $at = StripPoint $strip 'mute'; Click $at[0] $at[1] }
+function Click-Solo([int]$strip) { $at = StripPoint $strip 'solo'; Click $at[0] $at[1] }
 
 try {
     # The wheel has the overlay and Solo; other sectors would reach what the user is listening to.
     Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["overlay", "none", "solo", "none", "none", "none", "none", "none"] }, "media": { "player": "Mixbar.Test.Overlay" } }'
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["volume"], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
-        ' { "id": "volume", "x": 76, "y": 12, "w": 380, "h": 460, "collapsed": false } ] } ] } }')
+        ' { "id": "volume", "x": 100, "y": 12, "w": 575, "h": 400, "collapsed": false } ] } ] } }')
     Start-Tone game '--window --hz 300'
     Start-Tone chat '--hz 500'
     Start-Tone music '--hz 400'
@@ -284,11 +301,13 @@ try {
     [Win]::Shot((Overlay), "$Work\1-open.png")
     Expect 'showing it changes nobody' @{ game = '1.000'; chat = '1.000'; music = '0.800'; music2 = '0.400' }
 
-    Say '-- volumes: the rows are chat, game, and music with its two processes'
+    Say '-- volumes: the strips are chat, game, and music with its two processes'
     Drag-Volume 3 0.8 0.4
     Expect 'music dragged from 80% to 40%: both by the same share' @{ game = '1.000'; chat = '1.000'; music = '0.400'; music2 = '0.200' }
     Turn 1 -7
     Expect 'seven notches down on the name of chat' @{ game = '1.000'; chat = '0.930'; music = '0.400' }
+    Turn 1 -3 $true
+    Expect 'with Shift the wheel is for scrolling, and changes nobody' @{ game = '1.000'; chat = '0.930'; music = '0.400' }
     Set-Tone chat 0.5; Start-Sleep -Milliseconds 400
     Turn 1 -1
     Expect 'chat set to 50% from outside, then one notch down: the panel had followed' @{ chat = '0.490' }
@@ -310,10 +329,30 @@ try {
     Expect 'from the wheel over the overlay: for game, which is behind it' @{ game = '1.000'; chat = '0.490 MUTED'; music = '0.400 MUTED'; music2 = '0.200 MUTED' }
     Check 'the overlay stays' (Seen)
     Leave; [Win]::Shot((Overlay), "$Work\3-solo.png")
-    [void](RowPoint 1 'name')
-    Click ($px + 338) ($py + 428)
-    Expect 'ended with the button in the panel: everything back' @{ game = '1.000'; chat = '0.490'; music = '0.400'; music2 = '0.200' }
-    Leave; [Win]::Shot((Overlay), "$Work\4-solo-ended.png")
+    $all = @{ game = '1.000'; chat = '0.490'; music = '0.400'; music2 = '0.200' }
+    Click-Solo 2; Expect 'ended with the button on its strip: everything back' $all
+    Check-Owed ''
+    Click-Solo 3
+    Expect 'started on the strip of music: for both its processes' @{ game = '1.000 MUTED'; chat = '0.490 MUTED'; music = '0.400'; music2 = '0.200' }
+    Check-Owed 'chat, game'
+    Click-Solo 1
+    Expect 'then on that of chat: it goes over' @{ game = '1.000 MUTED'; chat = '0.490'; music = '0.400 MUTED'; music2 = '0.200 MUTED' }
+    Check-Owed 'game, music, music'
+    Leave; [Win]::Shot((Overlay), "$Work\4-solo-strip.png")
+    Click-Solo 1; Expect 'the same again ends it' $all
+    Check-Owed ''
+    Leave
+    Hook 1 (Overlay); Hook 2 ([IntPtr]2); Hook 3
+    Expect 'from the wheel for game' @{ game = '1.000'; chat = '0.490 MUTED'; music = '0.400 MUTED'; music2 = '0.200 MUTED' }
+    Click-Solo 3
+    Expect 'then on the strip of music: it goes over' @{ game = '1.000 MUTED'; chat = '0.490 MUTED'; music = '0.400'; music2 = '0.200' }
+    Stop-Process -Id $script:mixbar.Id -Force; $script:mixbar.WaitForExit()
+    Check-Owed 'chat, game'
+    Start-Mixbar; Expect 'Mixbar is killed and starts again: everything back' $all
+    Check-Owed ''
+    [void](LogSince)
+    Hook 5 (GameWindow); Check 'the overlay is shown' (Seen)
+    Leave
 
     Say '-- programs that come and go'
     Rest 3
@@ -322,17 +361,17 @@ try {
     Start-Sleep -Milliseconds 1000
     [Win]::Shot((Overlay), "$Work\5-resting.png")
     Turn 3 -1
-    Expect 'the pointer rests on music, late starts: the third row is still music' @{ music = '0.390'; music2 = '0.195'; late = '1.000' }
+    Expect 'the pointer rests on music, late starts: the third strip is still music' @{ music = '0.390'; music2 = '0.195'; late = '1.000' }
     Leave  # late takes its place, and music is the fourth
-    $at = RowPoint 4 'slider' 0.39; $to = RowPoint 4 'slider' 0.3
+    $at = StripPoint 4 'fader' 0.39; $to = StripPoint 4 'fader' 0.3
     [Win]::Move((Overlay), $at[0], $at[1], $false); [Win]::Down((Overlay), $at[0], $at[1])
     Stop-Process -Id $script:tone.chat.pid -Force; Start-Sleep -Milliseconds 1000
     [Win]::Shot((Overlay), "$Work\6-held.png")
     [Win]::Move((Overlay), $to[0], $to[1], $true); [Win]::Up((Overlay), $to[0], $to[1])
-    Expect 'the slider of music is held, chat exits, then it goes to 30%' @{ chat = 'gone'; game = '1.000'; music = '0.300'; music2 = '0.150'; late = '1.000' }
+    Expect 'the fader of music is held, chat exits, then it goes to 30%' @{ chat = 'gone'; game = '1.000'; music = '0.300'; music2 = '0.150'; late = '1.000' }
     Leave
     Turn 2 -1
-    Expect 'the pointer was away: the rows are game, late, music' @{ music = '0.300'; late = '0.990'; game = '1.000' }
+    Expect 'the pointer was away: the strips are game, late, music' @{ music = '0.300'; late = '0.990'; game = '1.000' }
     Leave; [Win]::Shot((Overlay), "$Work\7-sorted.png")
 
     Say '-- put away and shown again'
@@ -345,14 +384,12 @@ try {
     Turn 2 -1; Expect 'late was set to 60% meanwhile, then one notch down' @{ late = '0.590' }
 
     Say '-- closed and opened again'
-    [void](RowPoint 1 'name')
-    Click ($px + 356) ($py + 24)
+    [void](StripPoint 1 'name')
+    Click ($px + 575 - 20) ($py + 20)
     $open = (State).open
     Check 'its cross closes the panel' (((LogSince) -match 'panel volume stops') -and @($open) -notcontains 'volume')
     [Win]::Shot((Overlay), "$Work\8-closed.png")
-    # The first button of the rail, which is in the middle of the left edge: four groups with a name each, and seven
-    # buttons of 44 in all. It moves when a panel is added.
-    Click 38 377
+    $at = RailPoint 0; Click $at[0] $at[1]
     $open = (State).open
     Check 'its button on the rail opens it' (((LogSince) -match 'panel volume starts') -and (@($open) -join ' ') -eq 'volume') (@($open) -join ' ')
     Check 'where it was' ((Place 'volume') -eq $panelAt) (Place 'volume')
@@ -376,18 +413,18 @@ try {
 
     Say '-- the player'
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["media"], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
-        ' { "id": "media", "x": 76, "y": 12, "w": 360, "h": 290, "collapsed": false } ] } ] } }')
+        ' { "id": "media", "x": 100, "y": 12, "w": 380, "h": 199, "collapsed": false } ] } ] } }')
     Start-Mixbar
     Hook 5 (GameWindow)
     Check 'its panel is there' ((Seen) -and (LogSince) -match 'panel media starts; it was open')
     Start-Sleep -Milliseconds 800
     [Win]::Shot((Overlay), "$Work\10-media.png")
-    Expect-Told 'pause' 180 208 { param($c) $c -eq 'pause' }
+    Expect-Told 'pause' 214 124 { param($c) $c -eq 'pause' }
     [Win]::Shot((Overlay), "$Work\11-paused.png")
-    Expect-Told 'play' 180 208 { param($c) $c -eq 'play' }
-    Expect-Told 'next' 231 208 { param($c) $c -eq 'next' }
-    Expect-Told 'previous' 127 208 { param($c) $c -eq 'previous' }
-    Expect-Told 'a click in the middle of the position, of 10 minutes' 180 172 { param($c) $c -match '^seek (\d+)$' -and [Math]::Abs([int]$Matches[1] - 300000) -lt 6000 }
+    Expect-Told 'play' 214 124 { param($c) $c -eq 'play' }
+    Expect-Told 'next' 272 124 { param($c) $c -eq 'next' }
+    Expect-Told 'previous' 156 124 { param($c) $c -eq 'previous' }
+    Expect-Told 'a click in the middle of the position, of 10 minutes' 190 176 { param($c) $c -match '^seek (\d+)$' -and [Math]::Abs([int]$Matches[1] - 300000) -lt 6000 }
     Leave; [Win]::Shot((Overlay), "$Work\12-sought.png")
     Check 'Mixbar ends' (Stop-Mixbar)
 } catch {

@@ -92,13 +92,50 @@ protected:
     }
 };
 
+// One that is in use, with everything that can be on it.
+class ChosenTile : public Tile {
+public:
+    ChosenTile() {
+        SetHeight(88);
+        SetMark(Mark::Chosen);
+        auto& all = Add<Column>();
+        all.SetPadding(10);
+        auto& top = all.Add<Row>();
+        top.Add<Icon>(wchar_t(0xE7F6), 24.0f, Ink());
+        top.Add<View>().SetGrow(1);
+        top.Add<IconButton>(wchar_t(0xED1A)).SetInk(Ink());
+        all.Add<Label>(L"WH-1000XM5", TextStyle::Strong).SetColor(Ink());
+        all.Add<Label>(L"头戴式耳机", TextStyle::Caption).SetColor(InkDim());
+    }
+};
+
+std::unique_ptr<Fader> MakeFader(float height) {
+    auto f = std::make_unique<Fader>(0.62f);
+    f->SetHeight(height);
+    return f;
+}
+
+std::unique_ptr<IconButton> MakePlayButton() {
+    auto b = std::make_unique<IconButton>(wchar_t(0xE768), 24.0f);
+    b->SetSize(56, 56);
+    b->SetRound(true);
+    b->SetFilled(true);
+    return b;
+}
+
+std::unique_ptr<IconButton> MakeFilledButton() {
+    auto b = std::make_unique<IconButton>(wchar_t(0xE7F6));
+    b->SetFilled(true);
+    return b;
+}
+
 bool RenderControls(const std::wstring& folder, int dpi) {
     const float scale = dpi / 96.0f;
-    Offscreen out({880, 812}, scale);
+    Offscreen out({880, 1012}, scale);
     if (!out.Ok()) return false;
     out.Backdrop();
     Canvas& canvas = out.GetCanvas();
-    canvas.Body({24, 24, 832, 760}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
+    canvas.Body({24, 24, 832, 960}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
 
     constexpr float kColumns[] = {150, 320, 490, 660};
     constexpr State kStates[] = {State::Rest, State::Hover, State::Press, State::Disabled};
@@ -135,6 +172,16 @@ bool RenderControls(const std::wstring& folder, int dpi) {
             return b;
         });
     });
+    row(L"填充的、圆的", 68, [&](Point at, State s) {
+        Show<IconButton>(out, {at.x, at.y + 12}, s, 0, MakeFilledButton);
+        Show<IconButton>(out, {at.x + 44, at.y}, s, 0, MakePlayButton);
+        Show<IconButton>(out, {at.x + 108, at.y + 6}, s, 0, [] {
+            auto b = std::make_unique<IconButton>(wchar_t(0xE893), 20.0f);
+            b->SetSize(44, 44);
+            b->SetRound(true);
+            return b;
+        });
+    });
     row(L"磁贴", 88, [&](Point at, State s) {
         // The last column has the one that is left out: a tile is never disabled.
         const bool faint = s == State::Disabled;
@@ -163,6 +210,20 @@ bool RenderControls(const std::wstring& folder, int dpi) {
         if (s == State::Hover) Show<Slider>(out, {at.x, at.y + 2}, State::Rest, 148, [] { return std::make_unique<Slider>(0.0f); });
         if (s == State::Press) Show<Slider>(out, {at.x, at.y + 2}, State::Rest, 148, [] { return std::make_unique<Slider>(1.0f); });
         if (s == State::Disabled) Show<Slider>(out, {at.x, at.y + 2}, State::Rest, 148, [] { return std::make_unique<Slider>(0.02f); });
+    });
+    row(L"推子", 132, [&](Point at, State s) {
+        // With a level, without a meter, and muted.
+        Show<Fader>(out, at, s, 0, [] { return MakeFader(120); }, [](Fader& f) { f.SetLevel(0.4f); });
+        Show<Fader>(out, {at.x + 48, at.y}, s, 0, [] {
+            auto f = MakeFader(120);
+            f->SetMetered(false);
+            return f;
+        });
+        Show<Fader>(out, {at.x + 96, at.y}, s, 0, [] {
+            auto f = MakeFader(120);
+            f->SetMuted(true);
+            return f;
+        });
     });
     row(L"分段选择", 46, [&](Point at, State s) {
         Show<Segmented>(out, at, s, 152, [] { return std::make_unique<Segmented>(std::vector<Choice>{{L"波形"}, {L"频谱"}, {L"电平"}}, 0); });
@@ -243,6 +304,7 @@ public:
         volume_ = &middle.Add<LevelSlider>();
         volume_->SetHeight(24);
         mute_ = &Add<IconButton>();
+        mute_->SetQuiet(true);
     }
     void Bind(const Program& p) {
         icon_->SetProgram(p.path);
@@ -253,7 +315,7 @@ public:
         volume_->SetValue(p.volume);
         volume_->SetMuted(p.muted);
         volume_->SetLevel(p.peak);
-        mute_->SetGlyph(p.muted ? 0xE74F : p.volume > 0.5f ? 0xE995 : p.volume > 0 ? 0xE993 : 0xE992);
+        mute_->SetGlyph(p.muted ? 0xE74F : 0xE995);
         mute_->SetTint(p.muted ? std::optional<Color>(theme::kOff) : std::nullopt);
         SetCurrent(p.current);
     }
@@ -276,7 +338,7 @@ std::vector<Program> Programs() {
         {L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f},
         {L"资源管理器", w + L"\\explorer.exe", 0.46f, 0.0f, true},
         {L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", w + L"\\System32\\mmc.exe", 0.88f, 0.75f},
-        {L"没有图标的程序", w + L"\\no-such-program.exe", 0.30f, 0.06f},
+        {L"没有图标的应用", w + L"\\no-such-program.exe", 0.30f, 0.06f},
         {L"系统声音", w + L"\\System32\\control.exe", 0.05f, 0.0f},
     };
 }
@@ -295,11 +357,14 @@ bool RenderPanel(const std::wstring& folder, int dpi) {
     s.scene.AddLayer().SetFill(Black(0.35f));  // the overlay's dimmed screen
     s.scene.Layers().front()->SetBounds({0, 0, window.w, window.h});
     Layer& layer = s.scene.AddLayer();
-    auto& frame = layer.SetRoot<PanelFrame>(L"应用音量");
+    auto& frame = layer.SetRoot<PanelFrame>(L"示例");
     auto content = std::make_unique<List>();
     List& list = *content;
     frame.SetContent(std::move(content));
-    list.Content().SetPadding(8);
+    auto bar = std::make_unique<DropDown>(std::vector<Choice>{{L"标题栏下拉"}}, 0);
+    bar->SetCompact(true);
+    frame.SetBar(std::move(bar));
+    list.Content().SetPadding({8, 0, 8, 8});
     list.Content().SetGap(2);
     const auto refresh = [&] {
         list.Sync<ProgramRow>(programs, [](const Program& p) { return p.name; },
@@ -322,21 +387,26 @@ bool RenderPanel(const std::wstring& folder, int dpi) {
 // navy and a black that have to be lifted, a yellow that needs dark text, a grey, a green and a pink.
 bool RenderAccents(const std::wstring& folder, int dpi) {
     const uint32_t accents[] = {0, 0x0078D4, 0x0B1F5C, 0x000000, 0xFFB900, 0x7A7574, 0x10893E, 0xE3008C};
-    constexpr float kRowHeight = 48;
-    Offscreen out({640, 40 + 24 + kRowHeight * std::size(accents)}, dpi / 96.0f);
+    constexpr float kRowHeight = 100;
+    Offscreen out({980, 40 + 24 + kRowHeight * std::size(accents)}, dpi / 96.0f);
     if (!out.Ok()) return false;
     out.Backdrop();
-    out.GetCanvas().Body({20, 16, 600, 24 + kRowHeight * std::size(accents)}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
+    out.GetCanvas().Body({20, 16, 940, 24 + kRowHeight * std::size(accents)}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
     float y = 36;
     for (uint32_t accent : accents) {
         if (accent != accents[0] || y > 36) theme::SetAccent(Rgb(accent));
-        Show<Button>(out, {40, y}, State::Rest, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
-        Show<Button>(out, {108, y}, State::Hover, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
-        Show<Toggle>(out, {182, y + 5}, State::Rest, 0, [] { return std::make_unique<Toggle>(true); });
-        Show<Slider>(out, {242, y + 2}, State::Rest, 150, [] { return std::make_unique<Slider>(0.8f); });
-        Show<LevelSlider>(out, {412, y + 2}, State::Rest, 150, [] { return std::make_unique<LevelSlider>(0.8f); },
+        const float middle = y + 44;  // of a tile
+        Show<Button>(out, {40, middle - 24}, State::Rest, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
+        Show<Button>(out, {108, middle - 24}, State::Hover, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
+        Show<Toggle>(out, {190, middle - 11}, State::Rest, 0, [] { return std::make_unique<Toggle>(true); });
+        Show<Slider>(out, {250, middle - 16}, State::Rest, 130, [] { return std::make_unique<Slider>(0.8f); });
+        Show<LevelSlider>(out, {400, middle - 16}, State::Rest, 130, [] { return std::make_unique<LevelSlider>(0.8f); },
                           [](LevelSlider& l) { l.SetLevel(0.4f); });
-        Show<Icon>(out, {578, y + 6}, State::Rest, 0, [] { return std::make_unique<Icon>(wchar_t(0xE7F6), 20.0f, theme::Accent().bright); });
+        Show<Icon>(out, {550, middle - 10}, State::Rest, 0, [] { return std::make_unique<Icon>(wchar_t(0xE7F6), 20.0f, theme::Accent().bright); });
+        Show<Fader>(out, {586, y}, State::Rest, 0, [] { return MakeFader(88); }, [](Fader& f) { f.SetLevel(0.4f); });
+        Show<IconButton>(out, {642, middle - 16}, State::Rest, 0, MakeFilledButton);
+        Show<IconButton>(out, {690, middle - 28}, State::Rest, 0, MakePlayButton);
+        Show<ChosenTile>(out, {766, y}, State::Rest, 154, [] { return std::make_unique<ChosenTile>(); });
         y += kRowHeight;
     }
     theme::Refresh();
@@ -375,13 +445,13 @@ bool RenderGallery(const std::wstring& folder, int dpi) {
     ok = RenderAccents(full, dpi) && ok;
     ok = RenderNotice(full, dpi, L"plain", {programs[0].name, L"已取消静音", programs[0].path, 0xE767, Notice::Tone::Plain}) && ok;
     ok = RenderNotice(full, dpi, L"off", {programs[1].name, L"已静音", programs[1].path, 0xE74F, Notice::Tone::Off}) && ok;
-    ok = RenderNotice(full, dpi, L"quiet", {L"没有聚焦的程序", L"先点一下要静音的窗口", L"", 0xE992, Notice::Tone::Quiet}) && ok;
-    ok = RenderNotice(full, dpi, L"device",
-                      {L"Steam Streaming Speakers (Steam Streaming Speakers)", L"已设为输出设备，但通话声音仍用原来的设备", L"", 0xE7F5, Notice::Tone::Plain}) && ok;
-    ok = RenderNotice(full, dpi, L"player", {L"网易云音乐", L"播放器没有打开，或没有可播放的内容", L"", 0xE768, Notice::Tone::Quiet}) && ok;
+    ok = RenderNotice(full, dpi, L"quiet", {L"无前台应用", L"", L"", 0xE992, Notice::Tone::Quiet}) && ok;
+    ok = RenderNotice(full, dpi, L"device", {L"WH-1000XM5", L"", L"", 0xE7F6, Notice::Tone::Plain}) && ok;
+    ok = RenderNotice(full, dpi, L"failed", {L"Steam Streaming Speakers", L"切换失败", L"", 0xE7F5, Notice::Tone::Quiet}) && ok;
+    ok = RenderNotice(full, dpi, L"player", {L"网易云音乐", L"无媒体播放", L"", 0xE768, Notice::Tone::Quiet}) && ok;
     ok = RenderNotice(full, dpi, L"long",
-                      {L"扬声器 (Realtek High Definition Audio) 以及一个很长的后缀名字", L"已切换到这个输出设备，所有程序的声音都从这里出来，直到下次切换", programs[2].path, 0xE7F5,
-                       Notice::Tone::Plain}) && ok;
+                      {L"Focusrite Scarlett 18i20 USB Audio Interface (3rd Generation) 以及一个很长的后缀名字", L"通话设备未切换", programs[2].path,
+                       0xE7F5, Notice::Tone::Plain}) && ok;
     return ok;
 }
 

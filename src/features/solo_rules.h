@@ -23,12 +23,17 @@ namespace mixbar {
 
 class SoloRules {
 public:
-    // Everybody but `target` is muted from the next Step on.
-    void Start(const audio::Target& target);
+    // Everybody but `target` is muted from the next Step on; or, given a `program` (audio::Program::key), everybody but all
+    // of that one, whichever of its processes play. While it is on, it goes over to the new one.
+    void Start(const audio::Target& target, const std::wstring& program = {});
     // What Solo muted is given back from the next Step on.
     void Stop();
     bool On() const { return on_; }
     const audio::Target& Target() const { return target_; }
+    // Whether Solo is on for this session.
+    bool Heard(const audio::Session& s) const { return on_ && IsTarget(s); }
+    // Whether it is muted because of us.
+    bool Silenced(const audio::Session& s) const { return s.muted && IsOurs(s); }
 
     // What to change now. Records of new mutes exist before it returns: store them (Save) before
     // carrying the changes out, so that a crash in between loses nothing.
@@ -67,14 +72,17 @@ private:
         bool muted;
     };
 
+    bool IsTarget(const audio::Session& s) const;
     bool Recorded(const std::wstring& instance) const;
     bool RecordedSibling(const std::wstring& identifier) const;
     bool IsOurs(const audio::Session& s) const;
     void AddRecord(const audio::Session& s);
-    void GiveBack(const std::vector<const audio::Session*>& sessions, std::vector<audio::Change>* changes);
+    void GiveBack(const std::vector<const audio::Session*>& sessions, std::set<std::wstring> muted,
+                  std::vector<audio::Change>* changes);
 
     bool on_ = false;
     audio::Target target_;
+    std::wstring program_;  // empty when it is for `target_`, and for whoever works for that
     std::vector<Record> records_;
     // Sessions that share an identifier with a record and yet are none of ours: the second window of a
     // player, muted by its user before Solo. Instance to identifier; empty when there are no records.

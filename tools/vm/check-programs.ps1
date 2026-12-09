@@ -6,7 +6,7 @@ param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out)
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 try {
     $null = Stop-Mixbar
-    Set-Panels @('volume') @{ volume = 100, 60, 380, 460 }
+    Set-Panels @('volume') @{ volume = 100, 60, 575, 400 }
     Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     $music = Start-Tone 'music' '--seconds 900 --hz 500'
@@ -22,18 +22,26 @@ try {
     # ---- the panel: the program that was in front comes first
     $null = Show-Overlay
     Look 'programs-panel' 'four programs, Game first and marked, with meters that move'
-    $row = 60 + 125
-    Click-At (100 + 350) ($row + 27)
-    Wait-All 'game 1.000 MUTED, music 1.000, chat 1.000, alarm 1.000' 'the mute button of the first row is that of the program in front'
-    Click-At (100 + 350) ($row + 27)
+    # The strips of the programs, from 1, are 78 apart, and the fader of each is 199 high with a cap of 12.
+    function Click-Mute([int]$strip) { Click-At (100 + 101 + 78 * ($strip - 1) + 20) (60 + 368) }
+    function Click-Solo([int]$strip) { Click-At (100 + 101 + 78 * ($strip - 1) + 56) (60 + 368) }
+    Click-Mute 1
+    Wait-All 'game 1.000 MUTED, music 1.000, chat 1.000, alarm 1.000' 'the mute button of the first strip is that of the program in front'
+    Click-Mute 1
     Wait-All 'game 1.000, music 1.000, chat 1.000, alarm 1.000' 'and takes it back'
-    $at = { param($v) [int](100 + 61 + 258 * $v) }
-    [Desk]::MoveTo((& $at 1), $row + 36); Start-Sleep -Milliseconds 150
-    [Desk]::Button($true); [Desk]::Glide((& $at 1), $row + 36, (& $at 0.4), $row + 36, 300); [Desk]::Button($false); Start-Sleep -Milliseconds 400
+    $x = 100 + 101 + 38
+    $at = { param($v) [int](60 + 315 - 187 * $v) }
+    [Desk]::MoveTo($x, (& $at 1)); Start-Sleep -Milliseconds 150
+    [Desk]::Button($true); [Desk]::Glide($x, (& $at 1), $x, (& $at 0.4), 300); [Desk]::Button($false); Start-Sleep -Milliseconds 400
     $v = [double](Get-Session $game.Id)
-    Check 'its slider sets its volume' ([Math]::Abs($v - 0.4) -lt 0.02) "$v"
-    [Desk]::Button($true); [Desk]::Glide((& $at 0.4), $row + 36, (& $at 1.05), $row + 36, 300); [Desk]::Button($false); Start-Sleep -Milliseconds 400
+    Check 'its fader sets its volume' ([Math]::Abs($v - 0.4) -lt 0.02) "$v"
+    [Desk]::Button($true); [Desk]::Glide($x, (& $at 0.4), $x, (& $at 1.05), 300); [Desk]::Button($false); Start-Sleep -Milliseconds 400
     Wait-All 'game 1.000, music 1.000, chat 1.000, alarm 1.000' 'and back to the end'
+    Click-Solo 1
+    Wait-All 'game 1.000, music 1.000 MUTED, chat 1.000 MUTED, alarm 1.000 MUTED' 'the headphones on it are Solo for it'
+    Look 'programs-strip-solo' 'the headphones of Game are filled, and the others are dim' @(100, 60, 575, 400)
+    Click-Solo 1
+    Wait-All 'game 1.000, music 1.000, chat 1.000, alarm 1.000' 'and end it'
     Check 'Esc puts the overlay away' (Hide-Overlay) ''
     Check 'and the program is in front again' ([Desk]::GetForegroundWindow() -eq $game.MainWindowHandle) (Get-Front)
 
@@ -47,8 +55,8 @@ try {
 
     # ---- Solo, with one program that somebody had muted before
     $null = Show-Overlay
-    # The last row is one of the three others. Whichever it is, it has to come out of Solo as it went in.
-    Click-At (100 + 350) ($row + 54 * 3 + 27)
+    # The fourth strip is one of the three others. Whichever it is, it has to come out of Solo as it went in.
+    Click-Mute 4
     Start-Sleep -Milliseconds 500
     $null = Hide-Overlay
     $before = Get-All

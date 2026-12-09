@@ -484,10 +484,15 @@ bool Window::Impl::Handle(UINT msg, WPARAM wp, LPARAM lp, LRESULT* result) {
     case WM_CAPTURECHANGED:
         if (reinterpret_cast<HWND>(lp) != hwnd) scene.PointerLost();
         return true;
-    case WM_MOUSEWHEEL: {
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL: {
         POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
         ScreenToClient(hwnd, &p);
-        scene.PointerWheel({p.x / scene.Scale(), p.y / scene.Scale()}, GET_WHEEL_DELTA_WPARAM(wp) / static_cast<float>(WHEEL_DELTA));
+        // The second wheel counts to the right; the first counts upwards, which with Shift is to the left.
+        const bool second = msg == WM_MOUSEHWHEEL;
+        const float notches = GET_WHEEL_DELTA_WPARAM(wp) / static_cast<float>(WHEEL_DELTA) * (second ? -1 : 1);
+        scene.PointerWheel({p.x / scene.Scale(), p.y / scene.Scale()}, notches,
+                           second || (GET_KEYSTATE_WPARAM(wp) & MK_SHIFT));
         return true;
     }
     case WM_TIMER:

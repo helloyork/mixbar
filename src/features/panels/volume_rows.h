@@ -1,6 +1,7 @@
-// What the volume panel shows about the programs, and what its sliders and buttons set: which rows there are
-// and in which order, one volume for a program that has several, and which lists of sessions to believe while
-// a change is on its way. It decides and does nothing, so that it can be tested without sound.
+// What the volume panel shows about the programs, and what its faders and buttons set: which rows there are
+// and in which order, one volume for a program that has several, which lists of sessions to believe while
+// a change is on its way, and what Solo has to do with each. It decides and does nothing, so that it can be
+// tested without sound.
 #pragma once
 
 #include <cstdint>
@@ -8,6 +9,7 @@
 #include <vector>
 
 #include "audio/sessions.h"
+#include "features/solo.h"
 
 namespace mixbar {
 
@@ -19,6 +21,9 @@ struct VolumeRow {
     bool front = false;  // the program the user is working with
     bool gone = false;   // it has exited; the row only keeps the others in their places
     bool muted = false;
+    bool silenced = false;   // it is muted because of Solo; else the user has done it
+    bool solo = false;       // Solo is for this one
+    bool soundless = false;  // and it has nothing to play with at the moment: no volume, no mute
     float volume = 0;  // of its loudest-set session, 0 to 1
     float level = 0;   // what is heard of it, 0 to 1, as a part of `volume`: see LevelSlider::SetLevel
 };
@@ -43,8 +48,9 @@ public:
         int rank = -1;
     };
 
-    // The sessions as they are. `now` is in seconds. `peaks`: the peaks in it are from now, as with Sessions::Read.
-    void Update(const audio::Listing& list, double now, bool peaks);
+    // The sessions as they are. `now` is in seconds. `peaks`: the peaks in it are from now, as with Sessions::Read. While
+    // Solo is on there is a row for its program, also when it has no session: who else would say why all are silent?
+    void Update(const audio::Listing& list, double now, bool peaks, const SoloStatus* solo = nullptr);
     // The program the user is working with, from the next Update on; an empty target for none.
     void SetFront(const audio::Target& front) {
         front_ = front;

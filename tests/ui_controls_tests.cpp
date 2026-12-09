@@ -9,95 +9,206 @@ using namespace mixbar::ui;
 
 // ---- sliders
 
-TEST(UiSliderFollowsThePointerExactlyAtEveryScale) {
+namespace {
+
+// Every slider does the same, whichever way it stands: these say where a place along it is. `along` counts from the end
+// where it is at nothing.
+struct Lying {
+    using Control = LevelSlider;
+    static constexpr float kCap = 6;
+    static Rect Place(float length) { return {30, 10, length, 40}; }
+    static Point At(const Rect& r, float along, float aside = 0) { return {r.x + along, r.Center().y + aside}; }
+};
+struct Standing {
+    using Control = Fader;
+    static constexpr float kCap = 12;
+    static Rect Place(float length) { return {30, 10, 40, length}; }
+    static Point At(const Rect& r, float along, float aside = 0) { return {r.Center().x + aside, r.Bottom() - along}; }
+};
+
+template <class How>
+void FollowsThePointerExactly() {
     for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f, 3.0f}) {
-        Stage s(scale, {600, 100});
-        Layer& layer = s.Add({30, 10, 400, 40});
-        auto& slider = layer.SetRoot<Slider>(0.5f);
+        Stage s(scale, {600, 600});
+        auto& slider = s.Add(How::Place(400)).template SetRoot<typename How::Control>(0.5f);
         s.scene.Layout();
-        const float left = slider.WindowBounds().x;
+        const Rect r = slider.WindowBounds();
         float reported = -1;
         slider.onChange = [&](float v) { reported = v; };
 
         // Taken by the cap, two pixels beside its middle: it stays two pixels beside the pointer, all the way.
-        const float middle = std::round((left + slider.Track().CapCenter(0.5f)) * scale);
-        const float grab = middle + 2;
-        s.scene.PointerDown({grab / scale, 30});
+        const float middle = std::round(slider.Track().CapCenter(0.5f) * scale);
+        const float grab = (middle + 2) / scale, off = grab - slider.Track().CapCenter(0.5f);
+        s.scene.PointerDown(How::At(r, grab));
         CHECK(Near(slider.Value(), 0.5f, 0.0001f));  // touching it does not move it
-        const float off = grab / scale - left - slider.Track().CapCenter(0.5f);
         float last = -1;
         int same = 0;
-        for (int px = static_cast<int>(30 * scale); px <= static_cast<int>(430 * scale); ++px) {
-            const float x = px / scale;
-            s.scene.PointerMove({x, 500});  // how far above or below does not matter
-            const float cap = left + slider.Track().CapCenter(slider.Value());
+        for (int px = 0; px <= static_cast<int>(400 * scale); ++px) {
+            const float at = px / scale;
+            s.scene.PointerMove(How::At(r, at, 400));  // how far beside it does not matter
             const bool inside = slider.Value() > 0 && slider.Value() < 1;
-            if (inside) CHECK(Near((cap + off) * scale, static_cast<float>(px), 0.02f));
+            if (inside) CHECK(Near((slider.Track().CapCenter(slider.Value()) + off) * scale, static_cast<float>(px), 0.02f));
             if (inside && slider.Value() <= last) ++same;
             last = slider.Value();
+            // The cap is where the track says.
+            const Point cap = slider.CapAt(slider.Value()) + r.Origin(), same_ = How::At(r, slider.Track().CapCenter(slider.Value()));
+            CHECK(Near(cap.x, same_.x) && Near(cap.y, same_.y));
         }
         CHECK(same == 0);  // every pixel is another value
-        s.scene.PointerMove({-100, 30});
+        s.scene.PointerMove(How::At(r, -100));
         CHECK(slider.Value() == 0 && reported == 0);
-        s.scene.PointerMove({5000, 30});
+        s.scene.PointerMove(How::At(r, 5000));
         CHECK(slider.Value() == 1 && reported == 1);
-        s.scene.PointerUp({5000, 30});
+        s.scene.PointerUp(How::At(r, 5000));
         CHECK(slider.Value() == 1);
     }
 }
 
-TEST(UiSliderTrackTurnsValuesIntoPlacesAndBack) {
-    for (const float width : {60.0f, 123.4f, 1000.0f}) {
-        const SliderTrack t{7, width, 6};
-        CHECK(Near(t.CapCenter(0), 10) && Near(t.CapCenter(1), 7 + width - 3));
-        for (int i = 0; i <= 100; ++i) CHECK(Near(t.ValueAt(t.CapCenter(i / 100.0f)), i / 100.0f, 0.0001f));
-        CHECK(t.ValueAt(-50) == 0 && t.ValueAt(5000) == 1);
-    }
-    // Narrower than its cap: nothing to choose, and nothing to divide by.
-    const SliderTrack none{0, 4, 6};
-    CHECK(none.ValueAt(2) == 0);
-}
-
-TEST(UiSliderComesToAPressBesideTheCap) {
+template <class How>
+void ComesToAPressBesideTheCap() {
     Stage s;
-    auto& slider = s.Add({0, 0, 206, 30}).SetRoot<Slider>(0.1f);
+    auto& slider = s.Add(How::Place(200 + How::kCap)).template SetRoot<typename How::Control>(0.1f);
+    s.scene.Layout();
+    const Rect r = slider.WindowBounds();
+    const float first = How::kCap / 2;
     std::vector<float> changes, commits;
     slider.onChange = [&](float v) { changes.push_back(v); };
     slider.onCommit = [&](float v) { commits.push_back(v); };
-    s.scene.PointerDown({153, 15});
+    s.scene.PointerDown(How::At(r, first + 150));
     CHECK(Near(slider.Value(), 0.75f));  // with its middle, at once
-    s.scene.PointerMove({163, 15});
+    s.scene.PointerMove(How::At(r, first + 160));
     CHECK(Near(slider.Value(), 0.80f));
     CHECK(commits.empty());
-    s.scene.PointerUp({163, 15});
+    s.scene.PointerUp(How::At(r, first + 160));
     CHECK(changes.size() == 2 && commits.size() == 1 && Near(commits[0], 0.80f));
 }
 
-TEST(UiSliderInTheHandIsNotMovedFromElsewhere) {
+template <class How>
+void IsNotMovedFromElsewhere() {
     Stage s;
-    auto& slider = s.Add({0, 0, 206, 30}).SetRoot<Slider>(0.5f);
+    auto& slider = s.Add(How::Place(206)).template SetRoot<typename How::Control>(0.5f);
+    s.scene.Layout();
+    const Rect r = slider.WindowBounds();
     int changes = 0;
     slider.onChange = [&](float) { ++changes; };
     slider.SetValue(0.6f);
     CHECK(slider.Value() == 0.6f && changes == 0);  // a setter does not call back
-    s.scene.PointerDown({103, 15});
-    s.scene.PointerMove({143, 15});
+    s.scene.PointerDown(How::At(r, 103));
+    s.scene.PointerMove(How::At(r, 143));
     const float mine = slider.Value();
     slider.SetValue(0.2f);  // what the system reports from a moment ago
     CHECK(slider.Value() == mine);
-    s.scene.PointerUp({143, 15});
+    s.scene.PointerUp(How::At(r, 143));
     slider.SetValue(0.2f);
     CHECK(slider.Value() == 0.2f);
     slider.SetValue(7);
     CHECK(slider.Value() == 1);
     slider.SetValue(std::nanf(""));
     CHECK(slider.Value() == 1);
+    // Broken off by the system: it keeps what it has, says so, and listens again.
+    int commits = 0;
+    slider.onCommit = [&](float) { ++commits; };
+    s.scene.PointerDown(How::At(r, 103));
+    s.scene.PointerLost();
+    CHECK(commits == 1);
+    slider.SetValue(0.2f);
+    CHECK(slider.Value() == 0.2f);
 }
 
-TEST(UiSliderTurnsByOnePercent) {
+template <class How>
+void TurnsByOnePercent() {
+    Stage s;
+    auto& slider = s.Add(How::Place(206)).template SetRoot<typename How::Control>(0.5f);
+    s.scene.Layout();
+    const Rect r = slider.WindowBounds();
+    int changes = 0, commits = 0;
+    slider.onChange = [&](float) { ++changes; };
+    slider.onCommit = [&](float) { ++commits; };
+    s.scene.PointerWheel(How::At(r, 20), 1);
+    CHECK(Near(slider.Value(), 0.51f) && changes == 1 && commits == 1);
+    s.scene.PointerWheel(How::At(r, 20), 1, true);  // that is for what scrolls to the side
+    CHECK(Near(slider.Value(), 0.51f) && changes == 1);
+    s.scene.PointerDown(slider.CapAt(0.51f) + r.Origin());
+    s.scene.PointerWheel(slider.CapAt(0.51f) + r.Origin(), 1);  // not while it is in the hand
+    CHECK(Near(slider.Value(), 0.51f));
+}
+
+// The level is drawn on a narrow strip of the control, moves by itself, and stops.
+template <class How>
+void DrawsOnlyItsStrip() {
+    Stage s;
+    Layer& layer = s.Add(How::Place(206));
+    auto& slider = layer.template SetRoot<typename How::Control>(0.5f);
+    s.Drawn();
+    slider.SetLevel(0.5f);
+    s.time += 0.005;
+    s.scene.Frame();
+    CHECK(layer.Dirty().Rects().size() == 1);
+    const Rect drawn = layer.Dirty().Rects()[0];
+    CHECK(std::min(drawn.w, drawn.h) <= 10 && std::max(drawn.w, drawn.h) >= 200);
+    s.Run(1);
+    CHECK(s.Still());  // the same peak for a second costs nothing
+    s.Drawn();
+    slider.SetLevel(0);
+    CHECK(s.Run(3) > 20);  // it falls slowly, and then stops
+    CHECK(s.Still());
+    // Muted, it has no level and needs no frames, and can be used as before.
+    slider.SetLevel(0.5f);
+    slider.SetMuted(true);
+    s.Run(0.1);
+    slider.SetLevel(0.8f);
+    CHECK(s.Still());
+    const Rect r = slider.WindowBounds();
+    s.Click(How::At(r, 150));
+    CHECK(slider.Value() > 0.7f && slider.Muted());
+}
+
+}  // namespace
+
+TEST(UiSliderFollowsThePointerExactlyAtEveryScale) { FollowsThePointerExactly<Lying>(); }
+TEST(UiFaderFollowsThePointerExactlyAtEveryScale) { FollowsThePointerExactly<Standing>(); }
+TEST(UiSliderComesToAPressBesideTheCap) { ComesToAPressBesideTheCap<Lying>(); }
+TEST(UiFaderComesToAPressBesideTheCap) { ComesToAPressBesideTheCap<Standing>(); }
+TEST(UiSliderInTheHandIsNotMovedFromElsewhere) { IsNotMovedFromElsewhere<Lying>(); }
+TEST(UiFaderInTheHandIsNotMovedFromElsewhere) { IsNotMovedFromElsewhere<Standing>(); }
+TEST(UiSliderTurnsByOnePercentOnTheWheel) { TurnsByOnePercent<Lying>(); }
+TEST(UiFaderTurnsByOnePercentOnTheWheel) { TurnsByOnePercent<Standing>(); }
+TEST(UiLevelOnlyDrawsItsStrip) { DrawsOnlyItsStrip<Lying>(); }
+TEST(UiFaderLevelOnlyDrawsItsStrip) { DrawsOnlyItsStrip<Standing>(); }
+
+TEST(UiSliderTrackTurnsValuesIntoPlacesAndBack) {
+    for (const float length : {60.0f, 123.4f, 1000.0f}) {
+        const SliderTrack t{7, length, 6};
+        CHECK(Near(t.CapCenter(0), 10) && Near(t.CapCenter(1), 7 + length - 3));
+        for (int i = 0; i <= 100; ++i) CHECK(Near(t.ValueAt(t.CapCenter(i / 100.0f)), i / 100.0f, 0.0001f));
+        CHECK(t.ValueAt(-50) == 0 && t.ValueAt(5000) == 1);
+    }
+    // Shorter than its cap: nothing to choose, and nothing to divide by.
+    const SliderTrack none{0, 4, 6};
+    CHECK(none.ValueAt(2) == 0);
+}
+
+TEST(UiFaderFillsTheHeightItIsGiven) {
+    Stage s;
+    auto& column = s.Add({0, 0, 76, 200}).SetRoot<Column>();
+    column.Add<Label>(L"Spotify").SetHeight(30);
+    auto& fader = column.Add<Fader>(0.5f);
+    fader.SetGrow(1);
+    fader.SetAlign(Align::Center);
+    column.Add<Label>(L"50%").SetHeight(20);
+    s.scene.Layout();
+    CHECK(fader.Bounds() == (Rect{18, 30, 40, 150}));
+    CHECK(Near(fader.CapAt(1).y, 6) && Near(fader.CapAt(0).y, 144));
+    // All of its width takes hold of it, not only the cap.
+    s.scene.PointerDown({20, 30 + 6});
+    CHECK(fader.Value() == 1);
+    s.scene.PointerUp({20, 30 + 6});
+}
+
+TEST(UiStepByPercentLandsOnWholePercents) {
     float rest = 0;
     CHECK(Near(StepByPercent(0.41f, 1, &rest), 0.42f));
-    CHECK(Near(StepByPercent(0.416f, 1, &rest), 0.43f));  // lands on whole percents
+    CHECK(Near(StepByPercent(0.416f, 1, &rest), 0.43f));
     CHECK(Near(StepByPercent(0.416f, -1, &rest), 0.41f));
     CHECK(Near(StepByPercent(0.5f, -3, &rest), 0.47f));
     CHECK(StepByPercent(0.99f, 5, &rest) == 1 && StepByPercent(0.01f, -5, &rest) == 0);
@@ -112,34 +223,9 @@ TEST(UiSliderTurnsByOnePercent) {
     CHECK(v == 0.5f);
     v = StepByPercent(v, -0.2f, &rest);
     CHECK(Near(v, 0.49f));
-
-    Stage s;
-    auto& slider = s.Add({0, 0, 206, 30}).SetRoot<Slider>(0.5f);
-    int changes = 0, commits = 0;
-    slider.onChange = [&](float) { ++changes; };
-    slider.onCommit = [&](float) { ++commits; };
-    s.scene.PointerWheel({20, 15}, 1);
-    CHECK(Near(slider.Value(), 0.51f) && changes == 1 && commits == 1);
-    s.scene.PointerDown({105, 15});
-    s.scene.PointerWheel({105, 15}, 1);  // not while it is in the hand
-    CHECK(Near(slider.Value(), 0.51f));
 }
 
-TEST(UiLevelOnlyDrawsItsStrip) {
-    Stage s;
-    Layer& layer = s.Add({0, 0, 206, 60});
-    auto& slider = layer.SetRoot<LevelSlider>(0.5f);
-    s.Drawn();
-    slider.SetLevel(0.5f);
-    s.time += 0.005;
-    s.scene.Frame();
-    CHECK(layer.Dirty().Rects().size() == 1 && layer.Dirty().Rects()[0].h <= 8);
-    s.Run(1);
-    CHECK(s.Still());  // the same peak for a second costs nothing
-    s.Drawn();
-    slider.SetLevel(0);
-    CHECK(s.Run(3) > 20);  // it falls slowly, and then stops
-    CHECK(s.Still());
+TEST(UiMeterSpreadsWhatPeopleListenTo) {
     CHECK(MeterLength(0) == 0 && MeterLength(1) == 1 && Near(MeterLength(0.25f), 0.5f) && MeterLength(3) == 1);
 }
 
@@ -277,6 +363,37 @@ TEST(UiLabelStopsAfterSoManyLines) {
     Label broken(L"a\r\nb\nc", TextStyle::Title);
     broken.SetWrap(true, 2);
     CHECK(Near(broken.Measure({200, kUnbounded}).h, line));
+}
+
+TEST(UiLabelHasAllOfItsTextForATipWhenItIsCutShort) {
+    const std::wstring words = L"a name that is far too long for the room there is";
+    Stage s;
+    auto& label = s.Add({10, 10, 100, LineHeight(TextStyle::Body)}).SetRoot<Label>(words);
+    const auto point = [&](bool at) {
+        s.scene.PointerMove(at ? Point{20, 20} : Point{300, 200});
+        s.scene.Layout();
+    };
+    point(true);
+    CHECK(label.Trimmed() && label.Tip().empty());  // it has not been asked to
+    label.SetTipWhenTrimmed(true);
+    point(false);
+    point(true);
+    CHECK(label.Tip() == words);
+    label.SetText(L"short");  // under the pointer
+    CHECK(label.Tip().empty());
+    point(false);
+    point(true);
+    CHECK(!label.Trimmed() && label.Tip().empty());
+
+    // In more lines than one, whatever fits is not cut short.
+    label.SetText(words);
+    label.SetWrap(true, 2);
+    label.GetLayer()->SetBounds({10, 10, 400, 2 * LineHeight(TextStyle::Body)});
+    s.scene.Layout();
+    CHECK(!label.Trimmed());
+    label.GetLayer()->SetBounds({10, 10, 60, 2 * LineHeight(TextStyle::Body)});
+    s.scene.Layout();
+    CHECK(label.Trimmed());
 }
 
 // ---- pictures that have to be decoded

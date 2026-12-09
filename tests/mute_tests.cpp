@@ -45,9 +45,10 @@ TEST(MuteTogglesTheProgramInFront) {
     b.Press(kMusicInFront);
     CHECK(b.sessions->Muted(2) && b.sessions->Muted(3) && !b.sessions->Muted(4));
     CHECK(b.LastTone() == ui::Notice::Tone::Off && b.notices.shown.back().title == L"Music");
+    CHECK(b.notices.shown.back().text == L"已静音");
     b.Press(kMusicInFront);
     CHECK(!b.sessions->Muted(2) && !b.sessions->Muted(3));
-    CHECK(b.LastTone() == ui::Notice::Tone::Plain);
+    CHECK(b.LastTone() == ui::Notice::Tone::Plain && b.notices.shown.back().text == L"已取消静音");
 }
 
 TEST(AProgramThatIsPartlyMutedIsMutedFirst) {
@@ -64,8 +65,10 @@ TEST(MuteSaysWhenThereIsNothingToMute) {
     b.sessions->Play(kChat, 4);
     b.Press(kMusicInFront);
     CHECK(b.notices.shown.size() == 1 && b.LastTone() == ui::Notice::Tone::Quiet);
+    CHECK(b.notices.shown.back().title == L"Music" && b.notices.shown.back().text == L"未使用音频");
     b.Press({});
     CHECK(b.notices.shown.size() == 2 && b.LastTone() == ui::Notice::Tone::Quiet);
+    CHECK(b.notices.shown.back().title == L"无前台应用" && b.notices.shown.back().text.empty());
     CHECK(b.sessions->applies == 0);
 }
 

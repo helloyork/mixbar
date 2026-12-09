@@ -93,8 +93,18 @@ bool Draw(const Shot& shot, const std::wstring& folder, int dpi) {
 
 // ---- 应用音量
 
+// Says about Solo what the picture needs.
+struct PaintedSolo : SoloStatus::Control {
+    void Start(const std::wstring&, HWND) override {}
+    void End(HWND) override {}
+    bool Heard(const audio::Session& s) const override { return s.name == name; }
+    bool Silenced(const audio::Session& s) const override { return s.muted && s.name != byHand; }
+    std::wstring name, byHand;
+};
+
 struct World {
     std::shared_ptr<FakeSessions> sessions = std::make_shared<FakeSessions>();
+    std::shared_ptr<PaintedSolo> painted = std::make_shared<PaintedSolo>();
     std::shared_ptr<SoloStatus> solo = std::make_shared<SoloStatus>();
     Microsoft::WRL::ComPtr<FakeVolume> volume = Microsoft::WRL::Make<FakeVolume>();
     audio::VolumeEndpoint device{volume, L"扬声器 (Realtek(R) Audio)", audio::DeviceForm::Speakers};
@@ -114,10 +124,18 @@ struct World {
         s.active = false;
         s.muted = muted;
     }
+    // Everybody but this one is silent, and one of them because the user wanted it.
+    void SoloFor(const std::wstring& name, const std::wstring& byHand, const std::wstring& path) {
+        painted->name = name;
+        painted->byHand = byHand;
+        for (FakeSessions::Session& s : sessions->world) s.muted = s.name != name;
+        solo->SetControl(painted.get());
+        solo->Set(true, {100, path, name});
+    }
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"volume-" + name;
-        shot.large = {560, 760};
+        shot.large = {900, 560};
         shot.make = [w = *this](Surroundings& around) {
             return MakeVolumePanel(around.services, w.sessions, w.solo, [device = w.device] { return device; });
         };
@@ -132,15 +150,21 @@ std::wstring Folder(const wchar_t* variable) {
     return path;
 }
 
-World UsualPrograms() {
+const wchar_t kLongName[] = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+
+// The first `count` of them, and the system sounds.
+World Programs(int count) {
     const std::wstring w = Folder(L"%SystemRoot%"), p = Folder(L"%ProgramFiles(x86)%");
     World world;
-    world.Add(L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f);
-    world.Add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
-    world.Add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
-    world.Add(L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
-    world.Add(L"没有图标的程序", w + L"\\no-such-program.exe", 0.30f, 0.06f);
-    world.AddSystemSounds(0.05f);
+    const auto add = [&](const wchar_t* name, const std::wstring& path, float volume, float peak, bool muted = false) {
+        if (count-- > 0) world.Add(name, path, volume, peak, muted);
+    };
+    add(L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f);
+    add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
+    add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
+    add(kLongName, w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
+    add(L"没有图标的应用", w + L"\\no-such-program.exe", 0.30f, 0.06f);
+    world.AddSystemSounds(0.24f);
     world.sessions->front = {100, p + L"\\Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft Edge"};
     return world;
 }
@@ -150,15 +174,14 @@ World ManyPrograms() {
     const wchar_t* const files[] = {L"notepad.exe", L"mspaint.exe", L"calc.exe", L"cmd.exe", L"taskmgr.exe", L"mmc.exe",
                                     L"osk.exe", L"magnify.exe", L"charmap.exe", L"dxdiag.exe", L"msinfo32.exe", L"control.exe",
                                     L"perfmon.exe", L"resmon.exe", L"wscript.exe", L"mstsc.exe", L"cleanmgr.exe", L"dfrgui.exe",
-                                    L"eudcedit.exe", L"iexpress.exe", L"msconfig.exe", L"narrator.exe", L"odbcad32.exe",
-                                    L"psr.exe", L"quickassist.exe", L"sndvol.exe", L"winver.exe", L"wordpad.exe", L"write.exe", L"xpsrchvw.exe"};
+                                    L"eudcedit.exe", L"iexpress.exe"};
     World world;
-    world.device.name = L"Steam Streaming Speakers (Steam Streaming Speakers)";
-    for (int i = 0; i < 30; ++i) {
-        std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个程序，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
+    world.device.form = audio::DeviceForm::Headphones;
+    for (int i = 0; i < 20; ++i) {
+        std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个应用，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
                             : i % 4 == 2 ? Fmt(L"Program-without-a-single-space-in-its-name-%d", i + 1)
                             : i % 4 == 3 ? Fmt(L"%d", i + 1)
-                                         : Fmt(L"程序 %d", i + 1);
+                                         : Fmt(L"应用 %d", i + 1);
         world.Add(name, s + files[i], static_cast<float>((i * 37) % 101) / 100, i < 12 ? 0.05f + 0.08f * i : 0, i % 7 == 3);
     }
     world.AddSystemSounds(1);
@@ -166,51 +189,56 @@ World ManyPrograms() {
     return world;
 }
 
-// The pointer on the third row's slider.
-void PointAtARow(PanelStage& stage) {
-    const auto* list = FindView<ui::List>(*stage.content);
-    if (!list || list->Content().Children().size() < 2) return;
-    const ui::Rect row = list->Content().Children()[1]->WindowBounds();
-    stage.scene.PointerMove({row.x + row.w * 0.6f, row.y + 38});
+// The strip that is the second from the left.
+ui::View* SecondStrip(PanelStage& stage) {
+    const auto* list = FindView<ui::SideList>(*stage.content);
+    return list && list->Content().Children().size() > 1 ? list->Content().Children()[1].get() : nullptr;
 }
 
 std::vector<Shot> VolumeShots() {
     std::vector<Shot> shots;
-    Shot usual = UsualPrograms().Make(L"usual");
-    usual.pose = PointAtARow;
-    shots.push_back(usual);
+    shots.push_back(Programs(5).Make(L"usual"));
+    shots.push_back(Programs(1).Make(L"one"));
     shots.push_back(ManyPrograms().Make(L"many"));
+    // In the middle of them, with the pointer there: the bar, and a strip that lights up.
+    shots.push_back(ManyPrograms().Make(L"scrolled"));
+    shots.back().pose = [](PanelStage& stage) {
+        auto* list = FindView<ui::SideList>(*stage.content);
+        stage.scene.PointerMove({list->WindowBounds().x + 40, list->WindowBounds().Center().y});
+        list->ScrollTo(78 * 4);
+    };
     World muted = ManyPrograms();
     for (auto& s : muted.sessions->world) s.muted = true;
     muted.volume->muted = true;
     shots.push_back(muted.Make(L"muted"));
     {
-        World solo = UsualPrograms();
-        for (auto& s : solo.sessions->world) s.muted = s.name != L"Microsoft Edge";
-        Shot shot = solo.Make(L"solo");
-        shot.run = [w = solo] {
-            w.solo->Set(true, w.sessions->front);
-            w.sessions->Pump();
-        };
-        shots.push_back(shot);
+        World solo = Programs(5);
+        solo.SoloFor(L"Microsoft Edge", L"资源管理器", solo.sessions->front.path);
+        shots.push_back(solo.Make(L"solo"));
     }
     {
-        // Solo for a program whose name does not fit. One program has exited and another has come while the pointer is
-        // there.
-        const std::wstring alone = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
-        World world = UsualPrograms();
+        // Solo from the wheel for a program that has no sound.
+        World solo = Programs(5);
+        solo.SoloFor(L"记事本", L"资源管理器", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe");
+        solo.sessions->front = {7, solo.solo->Target().path, L"记事本"};
+        shots.push_back(solo.Make(L"solo-soundless"));
+    }
+    {
+        // One fader is in the hand. Meanwhile one program has exited and another has come.
+        World world = Programs(5);
         Shot shot = world.Make(L"held");
-        shot.make = [world, alone](Surroundings& around) {
-            *world.sessions = *UsualPrograms().sessions;
-            for (auto& s : world.sessions->world) s.muted = s.name != alone;
-            world.solo->Set(true, {100, L"", alone});
+        shot.make = [world](Surroundings& around) {
+            *world.sessions = *Programs(5).sessions;
             return MakeVolumePanel(around.services, world.sessions, world.solo, [device = world.device] { return device; });
         };
         shot.pose = [world](PanelStage& stage) {
-            PointAtARow(stage);
+            const ui::Fader& fader = *FindView<ui::Fader>(*SecondStrip(stage));
+            const auto at = [&](float value) { return fader.WindowBounds().Origin() + fader.CapAt(value); };
+            stage.scene.PointerDown(at(fader.Value()));
+            stage.scene.PointerMove(at(0.6f));
             world.sessions->Quit(101);
             World more = world;
-            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f, true);
+            more.Add(L"刚打开的应用", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
             world.sessions->Tell();
         };
         shots.push_back(shot);
@@ -231,7 +259,7 @@ struct Devices {
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"output-" + name;
-        shot.large = {560, 620};
+        shot.large = {620, 420};
         shot.make = [d = *this](Surroundings& around) {
             auto outputs = std::make_shared<Outputs>(around.services, d.system);
             for (const std::wstring& id : d.skipped) outputs->SetSkipped(id, true);
@@ -245,49 +273,67 @@ struct Devices {
 std::vector<Shot> OutputShots() {
     using audio::DeviceForm;
     const audio::OutputList usual = {{L"1", L"扬声器", L"Realtek(R) Audio", DeviceForm::Speakers},
-                                     {L"2", L"头戴式耳机", L"WH-1000XM5", DeviceForm::Headphones},
+                                     {L"2", L"头戴式耳机", L"3- WH-1000XM5", DeviceForm::Headphones},
                                      {L"3", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
-                                     {L"4", L"Steam Streaming Speakers", L"Steam Streaming Speakers", DeviceForm::Speakers}};
-    std::vector<Shot> shots;
-    const auto point = [](PanelStage& stage) {
-        if (auto* list = FindView<ui::List>(*stage.content)) {
-            const ui::Rect row = list->Content().Children()[1]->WindowBounds();
-            stage.scene.PointerMove({row.x + 80, row.Center().y});
-        }
+                                     {L"4", L"数字输出", L"Realtek(R) Audio", DeviceForm::Digital}};
+    const auto tile = [](PanelStage& stage, const wchar_t* id) -> ui::View* {
+        const auto* tiles = FindView<ui::TileList>(*stage.content);
+        return tiles ? tiles->RowFor(id) : nullptr;
     };
+    std::vector<Shot> shots;
     Devices d;
     d.system->Set(usual, L"2");
     d.skipped = {L"4"};
     shots.push_back(d.Make(L"usual"));
-    shots.back().pose = point;
+    // The pointer on one that could be left out, and on the button of the one that is in use.
+    shots.push_back(d.Make(L"hover"));
+    shots.back().pose = [tile](PanelStage& stage) {
+        stage.scene.PointerMove(tile(stage, L"1")->WindowBounds().Center());
+    };
+    shots.push_back(d.Make(L"hover-current"));
+    shots.back().pose = [tile](PanelStage& stage) {
+        const ui::Rect r = tile(stage, L"2")->WindowBounds();
+        stage.scene.PointerMove({r.Right() - 22, r.y + 22});
+    };
 
     Devices calls;
     calls.system->Set(usual, L"1", L"2");
+    calls.skipped = {L"1"};  // in use and left out
     shots.push_back(calls.Make(L"calls"));
 
     Devices slow;
     slow.system->Set(usual, L"1");
     slow.system->wait = true;
     shots.push_back(slow.Make(L"switching"));
-    shots.back().pose = [](PanelStage& stage) {
-        auto* list = FindView<ui::List>(*stage.content);
-        const ui::Rect row = list->Content().Children()[0]->WindowBounds();
-        stage.scene.PointerDown({row.x + 80, row.Center().y});
-        stage.scene.PointerUp({row.x + 80, row.Center().y});
-    };
+    shots.back().pose = [tile](PanelStage& stage) { stage.Click(tile(stage, L"3")->WindowBounds().Center()); };
 
     Devices many;
     audio::OutputList list;
     for (int i = 0; i < 14; ++i) {
         const std::wstring id = std::to_wstring(i);
-        list.push_back({id, i % 3 == 0 ? Fmt(L"%d - 名字很长的输出设备，写满一整行还不够 (S/PDIF)", i + 10) : Fmt(L"%d - Line", i + 10),
+        list.push_back({id, i % 3 == 0 ? Fmt(L"名字很长的输出设备，写满一整行还不够 %d (S/PDIF)", i + 10) : Fmt(L"Line %d", i + 10),
                         i % 3 == 1 ? L"" : L"Focusrite Scarlett 18i20 USB Audio Interface (3rd Generation)",
                         static_cast<DeviceForm>(i % 6)});
-        many.skipped.push_back(id);
+        if (i % 4 == 2) many.skipped.push_back(id);
     }
     many.system->Set(list, L"3", L"0");
     shots.push_back(many.Make(L"many"));
+    shots.back().pose = [](PanelStage& stage) {
+        stage.scene.PointerMove(FindView<ui::TileList>(*stage.content)->WindowBounds().Center());
+    };
 
+    // Two displays of a kind, and one device that Windows has met at two sockets.
+    Devices twins;
+    twins.system->Set({{L"1", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
+                       {L"2", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
+                       {L"3", L"扬声器", L"2- Gaming Headset", DeviceForm::Speakers},
+                       {L"4", L"扬声器", L"3- Gaming Headset", DeviceForm::Headset}},
+                      L"1");
+    shots.push_back(twins.Make(L"twins"));
+
+    Devices one;
+    one.system->Set({usual[0]}, L"1");
+    shots.push_back(one.Make(L"one"));
     Devices none;
     none.system->Set({}, L"");
     shots.push_back(none.Make(L"none"));
@@ -326,6 +372,7 @@ struct Players {
     std::shared_ptr<FakePlayers> system = std::make_shared<FakePlayers>();
     media::State state;
     std::wstring chosen;
+    ui::Size large{420, 560};
 
     static media::Player Music() {
         media::Player p;
@@ -346,7 +393,7 @@ struct Players {
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"media-" + name;
-        shot.large = {460, 620};
+        shot.large = large;
         shot.make = [p = *this](Surroundings& around) {
             p.system->names = {{L"cloudmusic.exe", L"网易云音乐"}};
             if (!p.chosen.empty()) around.settings.Section(L"media").Set(L"player", p.chosen);
@@ -372,6 +419,11 @@ std::vector<Shot> MediaShots() {
         return players;
     };
     shots.push_back(with(Players::Music()).Make(L"usual"));
+    // One player: nothing to choose between. The third one is wide and low.
+    Players single = with(Players::Music());
+    single.state.players.pop_back();
+    single.large = {620, 300};
+    shots.push_back(single.Make(L"single"));
 
     media::Player longer = Players::Music();
     longer.title = L"Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto – Allegro assai – 为四位独唱、合唱与乐队而作的终曲（2024 年重制版）";
@@ -403,7 +455,14 @@ std::vector<Shot> MediaShots() {
     mute.can = {};
     mute.duration = mute.position = 0s;
     mute.asOf = {};
-    shots.push_back(with(mute).Make(L"silent"));
+    shots.push_back(with(mute).Make(L"untold"));
+
+    // It has an end, and cannot be told to go anywhere in it.
+    media::Player fixed = Players::Music();
+    fixed.can.seek = false;
+    fixed.can.next = fixed.can.previous = false;
+    fixed.cover = nullptr;
+    shots.push_back(with(fixed).Make(L"no-cover"));
 
     shots.push_back(Players().Make(L"none"));
     Players closed = with(Players::Music());
@@ -412,7 +471,7 @@ std::vector<Shot> MediaShots() {
 
     shots.push_back(with(Players::Music()).Make(L"choosing"));
     shots.back().pose = [](PanelStage& stage) {
-        const ui::Rect r = FindView<ui::DropDown>(*stage.content)->WindowBounds();
+        const ui::Rect r = stage.bar->WindowBounds();
         stage.scene.PointerDown(r.Center());
         stage.scene.PointerUp(r.Center());
     };

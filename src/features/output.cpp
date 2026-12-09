@@ -38,7 +38,58 @@ const OutputDevice& Move(const OutputList& list, const OutputDevice* from, int s
     return list[((place % count) + count) % count];
 }
 
+// 「3- Gaming Headset」 and 「2 - UHD Monitor」 without the number.
+std::wstring WithoutNumber(const std::wstring& s) {
+    size_t i = 0;
+    while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') ++i;
+    if (i == 0) return s;
+    if (i < s.size() && s[i] == L' ') ++i;
+    return i + 2 < s.size() && s[i] == L'-' && s[i + 1] == L' ' ? s.substr(i + 2) : s;
+}
+
+// The label with more and more in it: 0 is the shortest, kFullest has all there is.
+constexpr int kFullest = 2;
+OutputLabel Label(const OutputDevice& d, int detail) {
+    const bool numbers = detail == kFullest;
+    const std::wstring name = numbers ? d.name : WithoutNumber(d.name);
+    const std::wstring adapter = numbers ? d.adapter : WithoutNumber(d.adapter);
+    if (d.form == audio::DeviceForm::Display && !name.empty())
+        return {name, detail == 0 || adapter.empty() || adapter == name ? L"显示器" : adapter};
+    if (name.empty() || adapter.empty() || name == adapter) return {adapter.empty() ? name : adapter, L""};
+    return {adapter, name};
+}
+
 }  // namespace
+
+OutputLabel LabelOutput(const OutputDevice& device, const OutputList& all) {
+    for (int detail = 0; detail <= kFullest; ++detail) {
+        const OutputLabel label = Label(device, detail);
+        if (std::none_of(all.begin(), all.end(), [&](const OutputDevice& o) {
+                return o.id != device.id && Label(o, detail) == label;
+            }))
+            return label;
+    }
+    // Windows itself calls them the same. What has not helped to tell them apart is left out again.
+    OutputLabel label = Label(device, kFullest);
+    const auto before = std::count_if(all.begin(), all.end(), [&](const OutputDevice& o) {
+        return o.id < device.id && Label(o, kFullest) == label;
+    });
+    if (device.form == audio::DeviceForm::Display) label.kind = L"显示器";
+    if (before) label.name += Fmt(L" (%d)", static_cast<int>(before) + 1);
+    return label;
+}
+
+std::wstring OutputName(const OutputDevice& device, const OutputList& all) {
+    const OutputLabel label = LabelOutput(device, all);
+    bool name = true, kind = !label.kind.empty();
+    for (const OutputDevice& o : all) {
+        if (o.id == device.id) continue;
+        const OutputLabel other = LabelOutput(o, all);
+        name &= other.name != label.name;
+        kind &= other.kind != label.kind && other.name != label.kind;
+    }
+    return name ? label.name : kind ? label.kind : label.kind + L" (" + label.name + L")";
+}
 
 bool OutputChoice::Skipped(const std::wstring& id) const {
     return std::find(skip_.begin(), skip_.end(), id) != skip_.end();
@@ -86,7 +137,7 @@ bool OutputChoice::Center(wheel::Center* center) const {
     if (!known_) return true;
     const OutputList list = Rotation();
     if (!pick_) {
-        *center = {L"—", devices_.empty() ? L"没有输出设备" : L"没有其他设备"};
+        *center = {L"—", devices_.empty() ? L"无输出设备" : L"无其他设备"};
         return true;
     }
     const OutputDevice* d = Find(devices_, pick_->id);
@@ -116,33 +167,31 @@ OutputChoice::Decision OutputChoice::Release() const {
     return {Kind::Switch, Move(list, current, 1)};
 }
 
-ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::SwitchResult& result) {
+ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::SwitchResult& result, const OutputList& all) {
     using Kind = OutputChoice::Decision::Kind;
     ui::Notice n;
-    n.title = audio::FullName(decision.device);
+    n.title = OutputName(decision.device, all);
     n.glyph = audio::Glyph(decision.device.form);
     n.tone = ui::Notice::Tone::Quiet;
     switch (decision.kind) {
     case Kind::Switch:
         if (result.Ok()) {
-            n.text = L"已设为输出设备";
-            n.tone = ui::Notice::Tone::Plain;
+            n.tone = ui::Notice::Tone::Plain;  // the device it is now is all there is to say
         } else if ((result.roles & (audio::kConsole | audio::kMultimedia)) == (audio::kConsole | audio::kMultimedia)) {
-            n.text = L"已设为输出设备，但通话声音仍用原来的设备";
+            n.text = L"通话设备未切换";
             n.tone = ui::Notice::Tone::Plain;
         } else {
-            n.text = L"未能设为输出设备";
+            n.text = L"切换失败";
         }
         break;
     case Kind::NoDevices:
-        n.title = L"输出设备";
+        n.title = L"无输出设备";
         n.glyph = kSpeakers;
-        n.text = L"没有可用的设备";
         break;
-    case Kind::OnlyOne: n.text = L"没有其他输出设备可以切换"; break;
-    case Kind::AllSkipped: n.text = L"其他输出设备都已设为跳过"; break;
-    case Kind::Already: n.text = L"已经是当前输出设备"; break;
-    case Kind::Gone: n.text = L"设备已断开，没有切换"; break;
+    case Kind::OnlyOne: n.text = L"无其他设备"; break;
+    case Kind::AllSkipped: n.text = L"其他设备已排除"; break;
+    case Kind::Already: n.text = L"当前设备"; break;
+    case Kind::Gone: n.text = L"已断开"; break;
     }
     return n;
 }
@@ -167,23 +216,25 @@ std::shared_ptr<OutputSystem> WindowsOutputs() {
     return std::make_shared<WindowsSystem>();
 }
 
-void Outputs::Switch(OutputChoice choice, HWND window, std::function<void()> done) {
+void Outputs::Switch(OutputChoice choice, HWND window, std::function<void(unsigned roles)> done) {
     system_->Run([choice = std::move(choice), window, done = std::move(done), system = system_, turn = turn_,
                   notices = &services_.notices]() mutable {
         std::lock_guard<std::mutex> hold(*turn);
-        choice.SetDevices(system->List());
+        const OutputList all = system->List();
+        choice.SetDevices(all);
         const OutputChoice::Decision decision = choice.Release();
         audio::SwitchResult result;
+        if (decision.kind == OutputChoice::Decision::Kind::Already) result.roles = decision.device.roles;
         if (decision.kind == OutputChoice::Decision::Kind::Switch) {
             result = system->MakeDefault(decision.device.id);
             Log(L"output: switching to %ls %ls: default for roles %u, 0x%08X", audio::FullName(decision.device).c_str(),
                 decision.device.id.c_str(), result.roles, static_cast<unsigned>(result.error));
         }
-        ui::Notice notice = OutputNotice(decision, result);
+        ui::Notice notice = OutputNotice(decision, result, all);
         notice.window = window;
-        ui_thread::Post([notices, notice = std::move(notice), done = std::move(done)] {
+        ui_thread::Post([notices, notice = std::move(notice), done = std::move(done), roles = result.roles] {
             notices->Show(notice);
-            if (done) done();
+            if (done) done(roles);
         });
     });
 }

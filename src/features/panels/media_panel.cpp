@@ -23,135 +23,127 @@ constexpr wchar_t kPrevious = 0xE892, kNext = 0xE893, kPlay = 0xE768, kPause = 0
 
 // ---- views
 
-// The one button of the panel that is always meant.
-class PlayButton : public Pressable {
+// The cover. Whose piece it is a cover of is its tip.
+class Cover : public View {
 public:
-    PlayButton() { SetSize(40, 40); }
-    void SetGlyph(wchar_t glyph) {
-        if (glyph == glyph_) return;
-        glyph_ = glyph;
-        Invalidate();
-    }
+    Cover() { art_ = &Add<Artwork>(kNote, theme::kRadiusControl); }
+    void Set(std::shared_ptr<const media::Cover> source) { art_->SetSource(std::move(source)); }
 
 protected:
-    void Paint(Canvas& canvas) override {
-        const theme::AccentColors& accent = theme::Accent();
-        const Rect r = LocalBounds();
-        canvas.Fill(r, r.w / 2, Down() ? Mix(accent.fill, Black(1), 0.14f) : Lighten(accent.fill, 0.05f * Light()));
-        canvas.GlyphInTheMiddle(glyph_, r, theme::kIcon, accent.onFill);
-    }
+    bool TakesPointer() const override { return true; }
 
 private:
-    wchar_t glyph_ = kPlay;
+    Artwork* art_;
 };
 
-// Where things go. The choice of player keeps its place at the bottom, whatever is playing or not. Above it, the
-// cover is beside the words; with height to spare it is as large as it can be, and the words are under it.
+// Where things go. The seek bar is along the bottom. Over it are the cover and, beside it, what is playing with the
+// buttons under that; with height to spare, the cover is above them, as large as it can be. In a narrow panel the cover
+// is smaller, and then there is none: the buttons always have their size.
 class MediaView : public View {
 public:
     MediaView() {
-        cover = &Add<Artwork>(kNote, theme::kRadiusControl);
+        cover = &Add<Cover>();
         title = &Add<Label>(L"", TextStyle::Title);
         title->SetWrap(true, 2);
         artist = &Add<Label>(L"", TextStyle::Body);
-        artist->SetColor(White(0.72f));
-        player = &Add<Label>(L"", TextStyle::Caption);
+        artist->SetColor(theme::kTextDim);
+        for (Label* l : {title, artist}) l->SetTipWhenTrimmed(true);
 
-        line = &Add<Row>(10.0f);
+        buttons = &Add<Row>(kGap);
+        previous = &buttons->Add<IconButton>(kPrevious, 20.0f);
+        play = &buttons->Add<IconButton>(kPlay, 24.0f);
+        next = &buttons->Add<IconButton>(kNext, 20.0f);
+        for (IconButton* b : {previous, play, next}) b->SetRound(true);
+        for (IconButton* b : {previous, next}) b->SetSize(kButton, kButton);
+        play->SetSize(kPlayButton, kPlayButton);
+        play->SetFilled(true);
+        previous->SetTip(L"上一首");
+        next->SetTip(L"下一首");
+
+        line = &Add<Row>(12.0f);
         position = &line->Add<Label>(L"", TextStyle::Caption);
         seek = &line->Add<Slider>();
         seek->SetGrow(1);
-        seek->SetHeight(24);
+        seek->SetHeight(kLine);
         duration = &line->Add<Label>(L"", TextStyle::Caption);
         duration->SetTextAlign(TextAlign::Far);
 
-        buttons = &Add<Row>(14.0f);
-        previous = &buttons->Add<IconButton>(kPrevious);
-        play = &buttons->Add<PlayButton>();
-        next = &buttons->Add<IconButton>(kNext);
-        for (IconButton* b : {previous, next}) b->SetSize(36, 36);
-
-        nothing = &Add<Placeholder>();
-        choice = &Add<Row>(12.0f);
-        choice->Add<Label>(L"播放器", TextStyle::Caption);
-        players = &choice->Add<DropDown>();
-        players->SetGrow(1);
+        nothing = &Add<Placeholder>(L"无媒体播放");
     }
 
-    // Everything about a piece, and the sentence that is there without one. Neither, until something is known.
-    void Show(bool piece, bool sentence) {
-        for (View* v : std::initializer_list<View*>{cover, title, artist, player, line, buttons}) v->SetVisible(piece);
-        nothing->SetVisible(sentence);
+    // Everything about a piece, or that there is none. Neither, until something is known.
+    void Show(bool piece, bool none) {
+        for (View* v : std::initializer_list<View*>{cover, title, artist, line, buttons}) v->SetVisible(piece);
+        nothing->SetVisible(none);
     }
 
     std::function<void()> onAttached;
 
-    Artwork* cover;
+    Cover* cover;
     Label* title;
     Label* artist;
-    Label* player;
+    Row* buttons;
+    IconButton* previous;
+    IconButton* play;
+    IconButton* next;
     Row* line;
     Label* position;
     Slider* seek;
     Label* duration;
-    Row* buttons;
-    IconButton* previous;
-    PlayButton* play;
-    IconButton* next;
     Placeholder* nothing;
-    Row* choice;
-    DropDown* players;
+
+    static constexpr float kGap = 8, kButton = 44, kPlayButton = 56, kButtons = 2 * kButton + kPlayButton + 2 * kGap;
+    static constexpr float kPad = theme::kPadding;
+    static constexpr float kCover = 116, kBeside = 16;  // the cover at the usual size, and from there to the words
+    static constexpr float kLine = 24, kOverLine = 8;
+    static constexpr float kBottom = kPad - 4;  // the line is higher than what is drawn in it
 
 protected:
     void OnAttached() override { Call(onAttached); }
 
     void OnLayout() override {
-        constexpr float kPad = theme::kPadding, kLine = 24, kButtons = 40, kChoice = theme::kControlHeight;
-        constexpr float kBeside = 84;        // the cover next to the words
-        constexpr float kLargeFrom = 120;    // and the least that is worth putting it over them
+        constexpr float kOverButtons = 14;
+        constexpr float kLeastCover = 64;    // a smaller one is none
+        constexpr float kLeastWords = 176;   // beside a cover that is larger than usual
+        constexpr float kLargeFrom = 160;    // the least cover that is worth being above the words
         const Size size = GetSize();
         const float w = std::max(0.0f, size.w - 2 * kPad);
-        const float bottom = size.h - kPad - kChoice;
-        choice->Arrange({kPad, bottom, w, kChoice});
-        nothing->Arrange({0, 0, size.w, std::max(0.0f, bottom)});
+        nothing->Arrange(LocalBounds());
+        line->Arrange({kPad, size.h - kBottom - kLine, w, kLine});
+        const float room = std::max(0.0f, size.h - kBottom - kLine - kOverLine);
 
-        // What is left for the cover and the words.
-        const float room = bottom - 10 - kButtons - 4 - kLine - 8 - kPad;
-        const bool hasArtist = !artist->Text().empty();
-        const auto words = [&](float width) {
-            return title->Measure({width, kUnbounded}).h + (hasArtist ? 2 + LineHeight(TextStyle::Body) : 0) + 3 +
-                   LineHeight(TextStyle::Caption);
+        const float titleLine = LineHeight(TextStyle::Title), artistLine = LineHeight(TextStyle::Body);
+        // What is playing, and the buttons, in the middle of a box.
+        const auto place = [&](const Rect& box, TextAlign align) {
+            const float below = (artist->Text().empty() ? 0 : artistLine) + kOverButtons + kPlayButton;
+            const float most = std::max(titleLine, std::floor((box.h - below) / titleLine) * titleLine);
+            const float h = std::min(most, title->Measure({box.w, kUnbounded}).h);
+            float y = box.y + std::max(0.0f, std::floor((box.h - h - below) / 2));
+            for (Label* l : {title, artist}) l->SetTextAlign(align);
+            title->Arrange({box.x, y, box.w, h});
+            artist->Arrange({box.x, y + h, box.w, artistLine});
+            y += h + below - kPlayButton;
+            // The first of the buttons has its glyph, not its edge, where the words begin.
+            const float x = align == TextAlign::Center ? box.x + std::floor((box.w - kButtons) / 2) : box.x - (kButton - 20) / 2;
+            buttons->Arrange({x, y, kButtons, kPlayButton});
         };
-        const auto place = [&](float x, float y, float width, TextAlign align) {
-            for (Label* l : {title, artist, player}) l->SetTextAlign(align);
-            const float h = title->Measure({width, kUnbounded}).h;
-            title->Arrange({x, y, width, h});
-            y += h;
-            artist->Arrange(hasArtist ? Rect{x, y + 2, width, LineHeight(TextStyle::Body)} : Rect{});
-            if (hasArtist) y += 2 + LineHeight(TextStyle::Body);
-            player->Arrange({x, y + 3, width, LineHeight(TextStyle::Caption)});
-        };
-        // Two lines whether the title needs them or not: the cover must not change its size with each piece.
-        const float most = 2 * LineHeight(TextStyle::Title) + 2 + LineHeight(TextStyle::Body) + 3 + LineHeight(TextStyle::Caption);
-        const float large = std::floor(std::min(w, room - 12 - most));
-        float y = kPad;
-        if (large >= kLargeFrom) {
-            y += std::floor((room - large - 12 - most) / 2);
-            cover->Arrange({std::floor((size.w - large) / 2), y, large, large});
-            y += large + 12;
-            place(kPad, y, w, TextAlign::Center);
-            y += most;
+
+        // Two lines for the title whether it needs them or not: the cover must not change its size with each piece.
+        const float words = 2 * titleLine + artistLine + kOverButtons + kPlayButton;
+        const float above = std::floor(std::min(w, room - kBeside - words));
+        const float beside = std::floor(std::min(room, std::max(std::min(kCover, w - kBeside - kButtons), w - kBeside - kLeastWords)));
+        if (above >= kLargeFrom && above > beside) {
+            const float y = std::floor((room - above - kBeside - words) / 2);
+            cover->Arrange({kPad + std::floor((w - above) / 2), y, above, above});
+            place({kPad, y + above + kBeside, w, words}, TextAlign::Center);
+        } else if (beside >= kLeastCover) {
+            cover->Arrange({kPad, std::floor((room - beside) / 2), beside, beside});
+            const float x = beside + kBeside;
+            place({kPad + x, 0, w - x, room}, TextAlign::Near);
         } else {
-            const float side = std::clamp(room, 40.0f, kBeside);
-            y += std::max(0.0f, std::floor((room - side) / 2));
-            cover->Arrange({kPad, y, side, side});
-            const float x = kPad + side + 14, width = std::max(0.0f, size.w - kPad - x);
-            place(x, y + std::max(0.0f, std::floor((side - words(width)) / 2)), width, TextAlign::Near);
-            y += side;
+            cover->Arrange({});
+            place({kPad, 0, w, room}, TextAlign::Center);
         }
-        line->Arrange({kPad, y + 8, w, kLine});
-        const float across = buttons->Measure({w, kButtons}).w;
-        buttons->Arrange({std::floor((size.w - across) / 2), y + 8 + kLine + 4, across, kButtons});
     }
 };
 
@@ -174,8 +166,8 @@ public:
                            .title = L"媒体",
                            .glyph = kNote,
                            .intent = Intent::Control,
-                           .size = {360, 290},
-                           .least = {260, 290},
+                           .size = {380, 199},
+                           .least = {216, 199},
                            .openAtFirst = true}),
           players_(std::move(players)),
           clock_(std::move(clock)) {}
@@ -190,15 +182,24 @@ public:
         view_->play->onClick = [this] { players_->PlayPause(services_.shell.Foreground()); };
         view_->seek->onChange = [this](float) { ShowPosition(); };
         view_->seek->onCommit = [this](float value) { Seek(value); };
-        view_->players->onSelect = [this](int index) {
-            if (index < 0 || index >= static_cast<int>(ids_.size())) return;
-            players_->Choose(ids_[index]);
-            Refresh();
-        };
         alive_ = std::make_shared<int>(0);
         // The covers are read from the players, so they are only asked for while there is something to show them.
         subscription_ = players_->Subscribe(media::Detail::Covers, [this](const media::State&) { Refresh(); });
         return view;
+    }
+
+    std::unique_ptr<View> CreateBar() override {
+        auto choice = std::make_unique<DropDown>();
+        choice_ = choice.get();
+        choice_->SetCompact(true);
+        choice_->SetMaxWidth(180);
+        choice_->SetVisible(false);
+        choice_->onSelect = [this](int index) {
+            if (index < 0 || index >= static_cast<int>(ids_.size())) return;
+            players_->Choose(ids_[index]);
+            Refresh();
+        };
+        return choice;
     }
 
     void DestroyView() override {
@@ -209,6 +210,7 @@ public:
         piece_.reset();
         sought_.reset();
         view_ = nullptr;
+        choice_ = nullptr;
     }
 
     void Refresh() override {
@@ -234,23 +236,28 @@ private:
         // It has said something since: from now on it is right again, wherever it went.
         if (sought_ && (p.asOf != sought_->asOf || p.position != sought_->position)) sought_.reset();
 
-        const bool named = !p.title.empty() || !p.artist.empty();
-        view_->title->SetText(!p.title.empty() ? p.title : named ? p.artist : L"没有曲目信息");
-        view_->title->SetColor(named ? theme::kText : theme::kTextDim);
+        view_->title->SetText(!p.title.empty() ? p.title : !p.artist.empty() ? p.artist : p.name);
         view_->artist->SetText(!p.title.empty() ? p.artist : L"");
-        view_->player->SetText(p.name);
-        view_->cover->SetSource(p.cover);
+        view_->cover->Set(p.cover);
+        view_->cover->SetTip(p.name);
 
         const media::PlayPause will = media::PlayPauseFor(&p);
         view_->play->SetGlyph(will == media::PlayPause::Pause ? kPause : kPlay);
+        view_->play->SetTip(will == media::PlayPause::Pause ? L"暂停" : L"播放");
         view_->play->SetEnabled(will != media::PlayPause::Nothing);
         view_->previous->SetEnabled(media::Accepts(p, Command::Previous));
         view_->next->SetEnabled(media::Accepts(p, Command::Next));
-        view_->seek->SetEnabled(p.can.seek && p.duration.count() > 0);
-        const float width = p.duration >= std::chrono::hours(1) ? 46.0f : 32.0f;
-        view_->position->SetWidth(width);
+        // Without an end there is no bar. Its room stays: many players know the end a moment later than the title.
+        const bool timed = p.duration.count() > 0;
+        view_->seek->SetVisible(timed);
+        view_->duration->SetVisible(timed);
+        view_->seek->SetEnabled(timed && p.can.seek);
+        view_->duration->SetText(timed ? media::FormatTime(p.duration) : L"");
+        // As wide as the end is: the bar must not move with the digits of the position.
+        TextBlock end(view_->duration->Text(), TextStyle::Caption);
+        const float width = std::max(p.duration >= std::chrono::hours(1) ? 42.0f : 28.0f, std::ceil(end.Measure(kUnbounded).w));
         view_->duration->SetWidth(width);
-        view_->duration->SetText(p.duration.count() > 0 ? media::FormatTime(p.duration) : L"--:--");
+        view_->position->SetWidth(timed ? width : 100.0f);
         ShowPosition();
         Wait();
     }
@@ -271,7 +278,7 @@ private:
             view_->seek->SetValue(timed ? static_cast<float>(static_cast<double>(Position(*p).count()) / p->duration.count()) : 0);
         const bool said = timed || p->position.count() > 0 || p->asOf != media::Clock::time_point{};
         // Held, the slider says where letting go of it would lead.
-        view_->position->SetText(!said ? L"--:--"
+        view_->position->SetText(!said ? L""
                                        : media::FormatTime(view_->seek->Pressed() ? At(view_->seek->Value(), *p) : Position(*p)));
     }
 
@@ -322,16 +329,14 @@ private:
         piece_.reset();
         sought_.reset();
         Wait();
-        if (const std::wstring& chosen = players_->Chosen(); chosen.empty())
-            view_->nothing->Set(L"无媒体播放");
-        else
-            view_->nothing->Set(NameOf(chosen) + L" 无媒体播放");
     }
 
     // ---- which player
 
-    // 「自动」, then every program that plays something; and the chosen one, also when it does not run.
+    // 「自动」, then every program that plays something; and the chosen one, also when it does not run. Not there at all
+    // when it would make no difference.
     void ShowChoices() {
+        if (!choice_) return;
         std::vector<std::pair<std::wstring, std::wstring>> programs;  // name, id
         const std::wstring& chosen = players_->Chosen();
         bool running = chosen.empty();
@@ -351,8 +356,9 @@ private:
             ids_.push_back(id);
             choices.push_back({name});
         }
-        view_->players->SetChoices(std::move(choices));
-        view_->players->SetSelected(selected);
+        choice_->SetVisible(programs.size() > 1 || !chosen.empty());
+        choice_->SetChoices(std::move(choices));
+        choice_->SetSelected(selected);
     }
 
     // The id without ".exe" until the real name has been found.
@@ -374,6 +380,7 @@ private:
 
     // Only with a view.
     MediaView* view_ = nullptr;
+    DropDown* choice_ = nullptr;  // on the title bar
     std::shared_ptr<int> alive_;
     std::shared_ptr<void> subscription_;
     std::vector<std::wstring> ids_;  // what the choices stand for; the first is 「自动」
