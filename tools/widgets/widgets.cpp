@@ -6,7 +6,8 @@
 //        what the program with this process id plays during the next seconds (tone.exe, say)
 //   widgets screens <folder>
 //        whole screens, with made-up music: two waveforms on the overlay with the settings of one, one of them being
-//        dragged, and both after the overlay has gone (card-96.png, drag-96.png, alone-96.png, and at 144 and 192)
+//        dragged, and both after the overlay has gone (card-1920-96.png, drag-, alone-, and on three other screens); the
+//        panel in all its states (panels-96.png, -144, -192), and the settings card (cards-96.png, ...)
 //   widgets cost [--width 360] [--height 96] [--dpi 144]
 //        how long one picture of the waveform takes to work out, in every style
 //   widgets live <file> --pid N [--count 1] [--drive]
@@ -211,7 +212,10 @@ int Draw(const std::wstring& folder) {
 
 int Screens(const std::wstring& folder) {
     const Sound sound = MadeUp();
-    if (DrawScreens(folder, sound.ring, sound.end)) return 0;
+    bool good = DrawScreens(folder, sound.ring, sound.end);
+    good &= DrawPanels(folder, sound.ring, sound.end);
+    good &= DrawCards(folder);
+    if (good) return 0;
     std::printf("a picture could not be made: is the folder there?\n");
     return 1;
 }

@@ -305,6 +305,29 @@ TEST(WavePictureOfSilenceIsTheSameInEveryFrame) {
     }
 }
 
+// Heights that are given and not heard, in a picture that does not move: all of them, and nothing fades at the edges.
+TEST(WavePictureOfAHeldWaveIsAsClearAtBothEdges) {
+    Wave wave(4);
+    wave.Hold(std::vector<float>(static_cast<size_t>(200 / kDipsPerSecond * kCellsPerSecond) + 1, 0.5f), 200 / kDipsPerSecond * kCellsPerSecond);
+    CHECK(std::fabs(wave.At(wave.Edge() - 30) - 0.5f) < 0.01f && std::fabs(wave.At(wave.Edge() - 200) - 0.5f) < 0.01f);
+    WavePicture picture;
+    for (const WaveStyle style : {WaveStyle::Filled, WaveStyle::Bars}) {
+        WaveLook look{.style = style, .seam = 0, .moves = false};
+        const int pitch = style == WaveStyle::Bars ? static_cast<int>(WavePicture::PitchOfBars(look, 1)) : 1, width = 198 / pitch * pitch;
+        ui::Pixels still = Canvas(width, 40), moving = Canvas(width, 40);
+        picture.Paint(wave, look, 1, still);
+        look.moves = true;
+        picture.Paint(wave, look, 1, moving);
+        uint32_t left = 0, leftMoving = 0, middle = 0;
+        for (int x = 0; x < 12; ++x) {
+            left = std::max(left, AlphaAt(still, x, 20));
+            leftMoving = std::max(leftMoving, AlphaAt(moving, x, 20));
+            middle = std::max(middle, AlphaAt(still, width / 2 + x, 20));
+        }
+        CHECK(middle > 60 && left >= middle - 2 && leftMoving < middle / 2);
+    }
+}
+
 TEST(WavePictureOfNoSizeIsNothing) {
     Wave wave(1);
     WavePicture picture;

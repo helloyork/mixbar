@@ -106,7 +106,7 @@ void Host::StartItem(Item& item) {
     item.widget = item.type->Start(item.type->Complete(kept.settings), kept.look.background);
     item.widget->onChanged = [this, &item] {
         if (item.body) Fade(item, theme::Seconds(item.widget->WantsToFade() ? kFadeAway : kAppear));
-        if (card_ && selected_ == item.id) card_->SetStatus(item.widget->Status());
+        if (card_ && selected_ == item.id) card_->SetStatus(item.widget->GetStatus());
     };
     item.window = outside_.open();
     item.window->onMonitorsChanged = [this] { Update(); };
@@ -345,14 +345,14 @@ void Host::OpenCard() {
     cardLayer_ = &scene_->AddLayer();
     card_ = &cardLayer_->SetRoot<SettingsCard>(*item.type, kept.look, item.type->Complete(kept.settings));
     cardLayer_->SetOutset(card_->GetShadow().Extent());
-    card_->SetStatus(item.widget->Status());
+    card_->SetStatus(item.widget->GetStatus());
     card_->onChange = [this, &item](const WidgetLook& look, const json::Value& settings, bool done) {
         const bool minded = LookOf(item).hideOverFullScreen;
         kept_.Update(item.id, look, settings, done);
         item.widget->Apply(settings, look.background);
         ShowLook(item);
         if (look.hideOverFullScreen != minded) Update();
-        else if (done) Tell();
+        else Tell();
     };
     card_->onRemove = [this, id = item.id] { Remove(id); };
     card_->onClose = [this] { Select(0); };
@@ -387,9 +387,12 @@ void Host::SetShown(bool shown) {
 
 std::vector<Host::Entry> Host::Entries() const {
     std::vector<Entry> entries;
-    for (const auto& item : items_)
-        entries.push_back({item->id, item->type, item->type->Summary(kept_.Find(item->id)->settings),
-                           here_ && item->place.monitor == *here_, item->id == selected_});
+    for (const auto& item : items_) {
+        json::Value settings = item->type->Complete(kept_.Find(item->id)->settings);
+        std::wstring summary = item->type->Summary(settings);
+        entries.push_back({item->id, item->type, std::move(summary), std::move(settings), here_ && item->place.monitor == *here_,
+                           item->id == selected_});
+    }
     return entries;
 }
 

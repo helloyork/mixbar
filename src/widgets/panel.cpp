@@ -1,8 +1,12 @@
 #include "widgets/panel.h"
 
+#include <d2d1_1.h>
+#include <wrl/client.h>
+
 #include <string>
 #include <vector>
 
+#include "ui/canvas.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
 #include "ui/scroll.h"
@@ -13,39 +17,85 @@ namespace {
 
 using namespace ui;
 
-constexpr wchar_t kPin = 0xE718, kAdd = 0xE710, kRemove = 0xE74D;
+constexpr wchar_t kPin = 0xE718, kAdd = 0xE710, kMonitor = 0xE7F4;
+constexpr float kTileWidth = 150, kTileHeight = 84;
 
-class WidgetRow : public ListRow {
+// One widget: what it looks like, and whose sound it shows.
+class WidgetTile : public Tile {
 public:
-    WidgetRow() : ListRow(12) {
-        SetPadding({12, 0, 8, 0});
-        SetHeight(48);
-        glyph_ = &Add<Icon>(L'\0', theme::kIcon, theme::kText);
-        auto& words = Add<Column>();
-        words.SetGrow(1);
-        name_ = &words.Add<Label>(L"", TextStyle::Body);
-        about_ = &words.Add<Label>(L"", TextStyle::Caption);
-        bring_ = &Add<Button>(L"移到这里");
+    WidgetTile() {
+        look_ = &Add<WidgetBody>();
+        about_ = &Add<Label>(L"", TextStyle::Caption);
+        bring_ = &Add<IconButton>(kMonitor);
+        bring_->SetQuiet(true);
+        bring_->SetTip(L"移到此显示器");
         bring_->onClick = [this] { Call(onBring); };
-        Add<IconButton>(kRemove).onClick = [this] { Call(onRemove); };
     }
-    std::function<void()> onBring, onRemove;
+    std::function<void()> onBring;
 
     void Bind(const Host::Entry& entry, bool shown) {
-        glyph_->SetGlyph(entry.type->Info().glyph);
-        name_->SetText(entry.type->Info().name);
+        if (!miniature_) {
+            auto miniature = entry.type->CreateMiniature();
+            miniature_ = miniature.get();
+            look_->SetContent(std::move(miniature));
+        }
+        miniature_->Show(entry.settings);
+        about_->SetText(entry.summary);
+        SetMark(entry.selected ? Mark::Selected : Mark::None);
+        // On another monitor: faint, with a monitor on it that brings it here.
         const bool elsewhere = shown && !entry.here;
-        about_->SetText(elsewhere ? L"在另一个显示器上" : entry.summary);
-        about_->SetVisible(!about_->Text().empty());
+        SetFaint(elsewhere);
+        look_->SetOpacity(elsewhere ? 0.45f : 1);
         bring_->SetVisible(elsewhere);
-        SetCurrent(entry.selected);
+        // While they are hidden there is nothing on the screen that could be set up.
+        SetEnabled(shown);
+    }
+
+protected:
+    void OnLayout() override {
+        constexpr float kSide = 10, kTop = 10, kLook = 46, kButton = 28;
+        const Size size = GetSize();
+        const float line = LineHeight(TextStyle::Caption), end = bring_->Visible() ? size.w - 4 - kButton : size.w - kSide;
+        look_->Arrange({kSide, kTop, size.w - 2 * kSide, kLook});
+        about_->Arrange({kSide, size.h - 7 - line, end - kSide, line});
+        bring_->Arrange({end, size.h - 1 - kButton, kButton, kButton});
+        SetTip(about_->Measure({kUnbounded, line}).w > end - kSide ? about_->Text() : L"");
+    }
+    void OnLook() override { about_->SetColor(InkDim()); }
+    // One that cannot be clicked does not look as if it could.
+    void OnHoverChanged() override {
+        if (onClick || !Hovered()) Tile::OnHoverChanged();
+    }
+    void OnPress(const PointerEvent& e) override {
+        if (onClick) Tile::OnPress(e);
     }
 
 private:
-    Icon* glyph_;
-    Label* name_;
+    WidgetBody* look_;
+    Miniature* miniature_ = nullptr;
     Label* about_;
-    Button* bring_;
+    IconButton* bring_;
+};
+
+// The place among the tiles where the next one will be.
+class AddTile : public Pressable {
+protected:
+    void Paint(Canvas& canvas) override {
+        const Rect r = LocalBounds();
+        canvas.Fill(r, theme::kRadiusControl, Surface(White(0), theme::kRowHover, theme::kPress));
+        const float line = canvas.Hairline(), radius = theme::kRadiusControl - line / 2, dashes[] = {4 / line, 4 / line};
+        const Rect path = r.Inset(line / 2);
+        Microsoft::WRL::ComPtr<ID2D1Factory> factory;
+        Microsoft::WRL::ComPtr<ID2D1StrokeStyle> dashed;
+        canvas.D2D()->GetFactory(&factory);
+        auto style = D2D1::StrokeStyleProperties();
+        style.dashStyle = D2D1_DASH_STYLE_CUSTOM;
+        factory->CreateStrokeStyle(style, dashes, 2, &dashed);
+        if (ID2D1SolidColorBrush* brush = canvas.Brush(Mix(White(0.28f), White(0.5f), Light())))
+            canvas.D2D()->DrawRoundedRectangle({{path.x, path.y, path.Right(), path.Bottom()}, radius, radius}, brush, line, dashed.Get());
+        const Color ink = Mix(theme::kTextDim, theme::kText, Light());
+        canvas.Glyph(kAdd, r, 24, Down() ? ink.Alpha(ink.a * 0.7f) : ink);
+    }
 };
 
 class WidgetsPanel : public Panel {
@@ -55,44 +105,35 @@ public:
                            .title = L"挂件",
                            .glyph = kPin,
                            .intent = Intent::Watch,
-                           .size = {320, 340},
-                           .least = {280, 240}}),
+                           .size = {340, 231},
+                           .least = {180, 139}}),
           host_(host) {}
 
     std::unique_ptr<View> CreateView() override {
-        auto content = std::make_unique<Column>();
-        head_ = &content->Add<Row>(12.0f);
-        head_->SetPadding({20, 12, 20, 6});
-        head_->Add<Label>(L"显示挂件").SetGrow(1);
-        shown_ = &head_->Add<Toggle>(host_.Shown());
-        shown_->onChange = [this](bool on) { host_.SetShown(on); };
-
-        list_ = &content->Add<List>();
-        list_->SetGrow(1);
-        list_->Content().SetPadding({8, 2, 8, 8});
-        list_->Content().SetGap(2);
-        nothing_ = &content->Add<Placeholder>(L"无挂件");
-        nothing_->SetGrow(1);
-
-        content->Add<Divider>();
-        auto& foot = content->Add<Column>(8.0f);
-        foot.SetPadding({theme::kPadding, 10, theme::kPadding, 12});
-        note_ = &foot.Add<Label>(L"", TextStyle::Caption);
-        note_->SetWrap(true);
-        for (const auto& type : host_.Types().All())
-            foot.Add<Button>(L"添加" + type->Info().name, Button::Kind::Main, kAdd).onClick = [this, &type = *type] { host_.Add(type); };
-
+        auto tiles = std::make_unique<TileList>(kTileWidth, kTileHeight);
+        tiles_ = tiles.get();
+        tiles_->Content().SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding});
+        // There is one type. With more of them this will have to ask which.
+        const WidgetType& type = *host_.Types().All().front();
+        auto& add = tiles_->Tiles().Add<AddTile>();
+        add.SetTip(L"添加" + type.Info().name);
+        add.onClick = [this, &type] { host_.Add(type); };
         host_.onChanged = [this] { Refresh(); };
-        return content;
+        return tiles;
+    }
+
+    std::unique_ptr<View> CreateBar() override {
+        auto shown = std::make_unique<Toggle>(host_.Shown());
+        shown_ = shown.get();
+        shown_->SetTip(L"显示挂件");
+        shown_->onChange = [this](bool on) { host_.SetShown(on); };
+        return shown;
     }
 
     void DestroyView() override {
         host_.onChanged = nullptr;
-        head_ = nullptr;
+        tiles_ = nullptr;
         shown_ = nullptr;
-        list_ = nullptr;
-        nothing_ = nullptr;
-        note_ = nullptr;
     }
 
     void Refresh() override {
@@ -100,29 +141,21 @@ public:
         if (!host_.OnOverlay()) return;
         const bool shown = host_.Shown();
         const std::vector<Host::Entry> entries = host_.Entries();
-        head_->SetVisible(!entries.empty());
-        list_->SetVisible(!entries.empty());
-        nothing_->SetVisible(entries.empty());
-        note_->SetVisible(!entries.empty());
-        note_->SetText(shown ? L"拖动可以移动，拖边缘改变大小，点击打开设置。" : L"隐藏时挂件不运行，显示后才能移动和设置。");
+        shown_->SetVisible(!entries.empty());
         shown_->SetOn(shown);
-        list_->Sync<WidgetRow>(entries, [](const Host::Entry& e) { return std::to_wstring(e.id); },
-                               [&](WidgetRow& row, const Host::Entry& e) {
-                                   row.Bind(e, shown);
-                                   row.onClick = nullptr;
-                                   if (shown && e.here) row.onClick = [this, id = e.id, selected = e.selected] { host_.Select(selected ? 0 : id); };
-                                   row.onBring = [this, id = e.id] { host_.BringHere(id); };
-                                   row.onRemove = [this, id = e.id] { host_.Remove(id); };
-                               });
+        tiles_->Sync<WidgetTile>(entries, [](const Host::Entry& e) { return std::to_wstring(e.id); },
+                                 [&](WidgetTile& tile, const Host::Entry& e) {
+                                     tile.Bind(e, shown);
+                                     tile.onClick = nullptr;
+                                     if (shown && e.here) tile.onClick = [this, id = e.id, selected = e.selected] { host_.Select(selected ? 0 : id); };
+                                     tile.onBring = [this, id = e.id] { host_.BringHere(id); };
+                                 });
     }
 
 private:
     Host& host_;
-    Row* head_ = nullptr;
+    TileList* tiles_ = nullptr;
     Toggle* shown_ = nullptr;
-    List* list_ = nullptr;
-    Placeholder* nothing_ = nullptr;
-    Label* note_ = nullptr;
 };
 
 }  // namespace

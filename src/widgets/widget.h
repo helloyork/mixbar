@@ -28,6 +28,7 @@
 
 #include "core/json.h"
 #include "ui/geometry.h"
+#include "ui/layout.h"
 #include "ui/view.h"
 
 namespace mixbar::widgets {
@@ -56,9 +57,21 @@ public:
 
     // Whether there is nothing to see at the moment and the user wants it to fade away then.
     virtual bool WantsToFade() const { return false; }
-    // For the settings card: what it is doing at the moment, or why it cannot. One or two sentences.
-    virtual std::wstring Status() const { return {}; }
+    // For the title bar of its settings card: in a few words, why it cannot show anything. Empty while all is well.
+    struct Status {
+        std::wstring text;
+        std::wstring detail;  // the tip: an error code, for whoever is asked about it
+        bool operator==(const Status&) const = default;
+    };
+    virtual Status GetStatus() const { return {}; }
     std::function<void()> onChanged;  // for the widget to call when one of these two answers is another
+};
+
+// What a widget looks like, small and still: on the tile that stands for it on the panel. It runs nothing and shows no
+// sound of anybody's, so it is there also while the widgets are hidden. It fills whatever room it gets.
+class Miniature : public ui::View {
+public:
+    virtual void Show(const json::Value& settings) = 0;  // complete ones
 };
 
 // How long it takes to fade away, in seconds.
@@ -79,13 +92,20 @@ public:
 
     // In a few words, what tells a widget with these settings from others of its type; or nothing.
     virtual std::wstring Summary(const json::Value& settings) const = 0;
+    virtual std::unique_ptr<Miniature> CreateMiniature() const = 0;
 
     virtual std::unique_ptr<Widget> Start(const json::Value& settings, bool onBackground) = 0;
 
-    // The type's part of the settings card, which shows these settings. `changed` takes all of them with each
-    // change; `done` is false while a slider is still being dragged, and only what is done is written down.
+    // The type's own controls on the settings card, which show these settings (setting_lines.h has the lines to use).
+    // They come before those that every widget has in the same part. `changed` takes all settings with each change;
+    // `done` is false while a slider is still being dragged, and only what is done is written down.
+    struct CardParts {
+        ui::Column& look;      // choices and sliders
+        ui::Column& features;  // switches for what it has
+        ui::Column& hiding;    // switches for when it is out of sight
+    };
     using Changed = std::function<void(const json::Value& settings, bool done)>;
-    virtual std::unique_ptr<ui::View> CreateControls(const json::Value& settings, Changed changed) = 0;
+    virtual void AddControls(const CardParts& to, const json::Value& settings, Changed changed) = 0;
 
 private:
     const WidgetInfo info_;

@@ -30,6 +30,7 @@ struct WaveLook {
     bool mirrored = true;    // the same upwards and downwards from the middle; otherwise it stands on the bottom edge
     // A dark seam round the shape, 0 to 1, without which it cannot be seen on a white window. Not needed on a background.
     float seam = 0.4f;
+    bool moves = true;       // the past goes out of the picture gently; a still picture is as clear at both edges
 };
 
 class WavePicture {
@@ -38,6 +39,8 @@ public:
     // Allocates nothing once it has painted at this size.
     void Paint(const Wave& wave, const WaveLook& look, float scale, ui::Pixels& out);
 
+    // From one bar to the next, in pixels: a whole number.
+    static float PitchOfBars(const WaveLook& look, float scale);
     // The seconds that a picture of this width shows.
     static double SecondsIn(float dips) { return dips / kDipsPerSecond; }
 

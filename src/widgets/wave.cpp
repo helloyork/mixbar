@@ -46,6 +46,16 @@ void Wave::Restart() {
     std::fill(smoothed_.begin(), smoothed_.end(), 0.0f);
 }
 
+void Wave::Hold(const std::vector<float>& heights, double edge) {
+    Restart();
+    started_ = true;
+    next_ = static_cast<int64_t>(heights.size());
+    for (int64_t cell = std::max<int64_t>(0, next_ - kept_); cell < next_; ++cell) Slot(heights_, cell) = heights[static_cast<size_t>(cell)];
+    heard_ = static_cast<double>(next_);
+    edge_ = edge + kBehind;
+    Smooth(next_ - kept_, next_ + kMostReach);
+}
+
 void Wave::SetSmoothing(float smoothing) {
     const double sigma = kLeastSigma * std::pow(kMostSigma / kLeastSigma, std::clamp(smoothing, 0.0f, 1.0f));
     const int reach = std::min(static_cast<int>(std::ceil(sigma * 3)), kMostReach);

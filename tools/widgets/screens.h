@@ -1,4 +1,5 @@
-// Whole screens with widgets on them, painted by the code that paints the windows, without any.
+// The widgets on the overlay and off it, as pictures: the real overlay and the real widgets, without a window. Each of
+// these returns false when a picture could not be made.
 #pragma once
 
 #include <memory>
@@ -6,6 +7,8 @@
 
 #include "audio/ring.h"
 
-// Two waveforms that hear this sound at this moment: on the overlay with the settings of one beside it (card-<dpi>.png),
-// one of them in the hand, held by guides (drag-), and after the overlay has gone (alone-). At 100, 150 and 200 %.
+// Whole screens: the panel, two waveforms that show this sound, which is complete, as it is `now`, and the settings of one.
 bool DrawScreens(const std::wstring& folder, const std::shared_ptr<const mixbar::audio::Ring>& sound, mixbar::audio::Ticks now);
+// The panel in all its states on one sheet, and the settings card on another.
+bool DrawPanels(const std::wstring& folder, const std::shared_ptr<const mixbar::audio::Ring>& sound, mixbar::audio::Ticks now);
+bool DrawCards(const std::wstring& folder);

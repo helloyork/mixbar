@@ -1,6 +1,6 @@
 // The widgets on a screen that is made up: windows without Windows, a pointer, a clock, and a type of widget that writes
 // down what is done with it. A restart is another Host on a store that has been through the text of the file. The panel
-// that lists them is on a scene of its own here.
+// that lists them is on a scene of its own here, and so is the settings card where it is looked at by itself.
 #include <windows.h>
 
 #include <algorithm>
@@ -13,9 +13,13 @@
 #include "core/json.h"
 #include "core/store.h"
 #include "panel_bench.h"
+#include "ui/panel_frame.h"
+#include "ui/scroll.h"
 #include "ui_stage.h"
 #include "widgets/host.h"
 #include "widgets/panel.h"
+#include "widgets/wave_settings.h"
+#include "widgets/waveform.h"
 
 using namespace mixbar;
 using namespace mixbar::widgets;
@@ -50,7 +54,7 @@ struct DotType : WidgetType {
         }
         void Apply(const json::Value& now, bool background) override { settings = now, onBackground = background, type.log += 'A'; }
         bool WantsToFade() const override { return quiet; }
-        std::wstring Status() const override { return quiet ? L"安静" : L"有声音"; }
+        Status GetStatus() const override { return quiet ? Status{L"安静", L"很久了"} : Status{}; }
         void Become(bool q) {
             quiet = q;
             ui::Call(onChanged);
@@ -58,6 +62,11 @@ struct DotType : WidgetType {
         DotType& type;
         json::Value settings;
         bool viewed = false, quiet = false, onBackground = false;
+    };
+
+    struct Small : Miniature {
+        void Show(const json::Value& settings) override { colour = settings[L"colour"].AsString(); }
+        std::wstring colour;
     };
 
     DotType() : WidgetType({.id = L"dot", .name = L"点", .glyph = 0xE9D9, .size = {360, 96}, .least = {80, 32}}) {}
@@ -68,7 +77,8 @@ struct DotType : WidgetType {
     }
     std::wstring Summary(const json::Value& settings) const override { return Complete(settings)[L"colour"].AsString(); }
     std::unique_ptr<Widget> Start(const json::Value& settings, bool) override { return std::make_unique<Dot>(*this, settings); }
-    std::unique_ptr<ui::View> CreateControls(const json::Value&, Changed) override { return std::make_unique<ui::View>(); }
+    std::unique_ptr<Miniature> CreateMiniature() const override { return std::make_unique<Small>(); }
+    void AddControls(const CardParts&, const json::Value&, Changed) override {}
 
     std::vector<Dot*> running;
     std::string log;
@@ -204,6 +214,56 @@ struct Desktop {
         Press(at);
         stage.scene.PointerUp(at);
         Run();
+    }
+};
+
+// The panel as the overlay shows it, with what it has on the title bar.
+struct PanelOnItsOwn {
+    PanelWorld world;
+    const std::unique_ptr<Panel> panel;
+    ui::Stage stage;
+    ui::Layer* layer = nullptr;
+
+    explicit PanelOnItsOwn(Host& host) : panel(MakeWidgetsPanel(world.services, host)), stage(1, {600, 600}) {
+        layer = &stage.scene.AddLayer();
+        auto& frame = layer->SetRoot<ui::PanelFrame>(panel->Info().title);
+        frame.SetContent(panel->CreateView());
+        frame.SetBar(panel->CreateBar());
+        panel->Refresh();
+        layer->SetBounds({0, 0, panel->Info().size.w, panel->Info().size.h});
+        stage.scene.Layout();
+    }
+    ~PanelOnItsOwn() { Away(); }
+    void Away() {
+        if (!layer) return;
+        panel->DestroyView();
+        stage.scene.RemoveLayer(*layer);
+        layer = nullptr;
+    }
+
+    // All that can be seen of a kind; with a tip, those that have it.
+    template <class T>
+    static void Collect(ui::View& in, const wchar_t* tip, std::vector<T*>* all) {
+        if (!in.Visible()) return;
+        if (T* t = dynamic_cast<T*>(&in); t && (!tip || in.Tip() == tip)) all->push_back(t);
+        for (const auto& c : in.Children()) Collect(*c, tip, all);
+    }
+    template <class T>
+    std::vector<T*> All(const wchar_t* tip = nullptr) const {
+        std::vector<T*> all;
+        Collect(layer->Root(), tip, &all);
+        return all;
+    }
+    std::vector<ui::Tile*> Tiles() const { return All<ui::Tile>(); }
+    ui::View& Plus() const { return *All<ui::Pressable>(L"添加点").at(0); }
+    bool Says(const wchar_t* text) const {
+        return std::ranges::any_of(All<ui::Label>(), [&](const ui::Label* l) { return l->Text() == text; });
+    }
+    void Click(const ui::View& v, Point off = {0, 0}) {
+        stage.Run(1);
+        const Point middle = v.WindowBounds().Center();
+        stage.Click({middle.x + off.x, middle.y + off.y});
+        stage.scene.Layout();
     }
 };
 
@@ -588,57 +648,143 @@ TEST(WidgetAFullScreenProgramFillsTheMonitor) {
     CHECK(IsFullScreen(monitor, monitor, WS_POPUP | WS_MAXIMIZE, true));
 }
 
-TEST(WidgetsPanelAddsShowsAndRemoves) {
+TEST(WidgetsPanelAddsSelectsAndHides) {
     Desktop d;
-    PanelWorld world;
-    const auto panel = MakeWidgetsPanel(world.services, *d.host);
-    PanelBench bench(*panel);
     d.Come();
-    bench.Open();
-    bench.Look();
-    CHECK(bench.Says(L"无挂件") && !bench.Get<ui::Toggle>());
-    bench.Click(*bench.Get<ui::Button>());
-    CHECK(d.host->Entries().size() == 1 && bench.RowNames() == L"点" && bench.Says(L"red") && !bench.Says(L"无挂件"));
-    CHECK(bench.Get<ui::ListRow>()->Current() && d.Card());
+    PanelOnItsOwn p(*d.host);
+    // With none there is the place for the first one, and nothing else.
+    CHECK(p.Tiles().empty() && p.All<ui::Toggle>().empty() && p.All<ui::Label>().size() == 1);
+    p.Click(p.Plus());
+    CHECK(d.host->Entries().size() == 1 && p.Tiles().size() == 1 && p.Says(L"red") && p.All<DotType::Small>()[0]->colour == L"red");
+    CHECK(p.Tiles()[0]->GetMark() == ui::Tile::Mark::Selected && d.Card() && p.All<ui::Toggle>()[0]->On());
+    CHECK(p.Plus().WindowBounds().x > p.Tiles()[0]->WindowBounds().Right());  // it stays the last
 
-    // The row selects it, or takes that back.
-    bench.Run(1);
-    bench.Click(*bench.Get<ui::Label>(1));
-    CHECK(!bench.Get<ui::ListRow>()->Current() && !d.Card());
-    bench.Run(1);
-    bench.Click(*bench.Get<ui::Label>(1));
-    CHECK(bench.Get<ui::ListRow>()->Current() && d.Card());
+    // A click selects it, or takes that back.
+    p.Click(*p.Tiles()[0]);
+    CHECK(p.Tiles()[0]->GetMark() == ui::Tile::Mark::None && !d.Card());
+    p.Click(*p.Tiles()[0]);
+    CHECK(p.Tiles()[0]->GetMark() == ui::Tile::Mark::Selected && d.Card());
 
-    bench.Run(1);
-    bench.Click(*bench.Get<ui::Toggle>());
-    CHECK(!d.host->Shown() && bench.Says(L"隐藏时挂件不运行") && !bench.Get<ui::ListRow>()->onClick);
+    // It looks like what it stands for, also while a slider of the card is being dragged.
+    json::Value blue = d.dots.Complete(json::Value::Object());
+    blue.Set(L"colour", L"blue");
+    d.Card()->onChange({}, blue, false);
+    CHECK(p.Says(L"blue") && p.All<DotType::Small>()[0]->colour == L"blue");
+
+    p.Click(*p.All<ui::Toggle>(L"显示挂件")[0]);
+    CHECK(!d.host->Shown() && !p.Tiles()[0]->onClick && !p.Tiles()[0]->Enabled() && !p.All<ui::Toggle>()[0]->On());
     // From the wheel, while the panel is looked at.
     d.host->SetShown(true);
-    CHECK(bench.Get<ui::Toggle>()->On() && bench.Get<ui::ListRow>()->onClick);
+    CHECK(p.All<ui::Toggle>()[0]->On() && p.Tiles()[0]->onClick && p.Tiles()[0]->Enabled());
+    // A new one shows them all.
+    p.Click(*p.All<ui::Toggle>()[0]);
+    p.Click(p.Plus());
+    CHECK(d.host->Shown() && p.Tiles().size() == 2 && p.Tiles()[1]->GetMark() == ui::Tile::Mark::Selected);
 
-    bench.Run(1);
-    bench.Click(*bench.Get<ui::IconButton>());
-    CHECK(d.host->Empty() && bench.Says(L"无挂件"));
-    bench.Away();
+    // Both go by way of their cards.
+    d.Card()->onRemove();
+    CHECK(p.Tiles().size() == 1 && !d.Card());
+    p.Click(*p.Tiles()[0]);
+    d.Card()->onRemove();
+    CHECK(d.host->Empty() && p.Tiles().empty() && p.All<ui::Toggle>().empty());
+    p.Away();
     d.Go();
     d.host->Add(d.dots);  // nobody is told
 }
 
 TEST(WidgetsPanelBringsOneFromAnotherMonitor) {
     Desktop d;
-    PanelWorld world;
-    const auto panel = MakeWidgetsPanel(world.services, *d.host);
-    PanelBench bench(*panel);
     d.Come(kSide);
     d.host->Add(d.dots);
     d.Go();
     d.Come(kMain);
-    bench.Open();
-    bench.Look();
-    CHECK(bench.Says(L"在另一个显示器上") && !bench.Get<ui::ListRow>()->onClick);
-    bench.Click(*bench.Get<ui::Button>());
-    CHECK(d.host->Entries()[0].here && d.Card() && !bench.Says(L"在另一个显示器上"));
+    PanelOnItsOwn p(*d.host);
+    const auto bring = [&] { return p.All<ui::IconButton>(L"移到此显示器"); };
+    CHECK(bring().size() == 1 && !p.Tiles()[0]->onClick);
+    p.Click(*p.Tiles()[0], {0, -20});  // there is nothing here that could be set up
+    CHECK(!d.Card() && !d.host->Entries()[0].here);
+    // Hidden, it cannot be brought.
+    d.host->SetShown(false);
+    CHECK(bring().empty());
+    d.host->SetShown(true);
+    p.Click(*bring().at(0));
+    CHECK(d.host->Entries()[0].here && d.Card() && bring().empty() && p.Tiles()[0]->onClick);
     // The overlay is put away. The panel fades as it was.
     d.Go();
-    CHECK(!bench.Says(L"在另一个显示器上"));
+    CHECK(bring().empty());
+}
+
+// The smallest screen has 768 lines, 48 of them under the taskbar, and the card keeps 12 from everything.
+TEST(WidgetCardFitsASmallScreen) {
+    const auto type = MakeWaveform(std::make_shared<FakeSessions>(), {});
+    for (const float scale : {1.0f, 1.5f, 2.0f}) {
+        ui::Stage s(scale, {600, 800});
+        ui::Layer& layer = s.scene.AddLayer();
+        layer.SetRoot<SettingsCard>(*type, WidgetLook{}, SaveWave({}));
+        const ui::Size size = layer.Measure({SettingsCard::kWidth, ui::kUnbounded});
+        CHECK(size.w == 320 && size.h <= 768 - 48 - 2 * 12);
+        // With less it scrolls.
+        layer.SetBounds({0, 0, SettingsCard::kWidth, 300});
+        s.scene.Layout();
+        std::vector<ui::ScrollView*> scrolls;
+        PanelOnItsOwn::Collect<ui::ScrollView>(layer.Root(), nullptr, &scrolls);
+        CHECK(scrolls.size() == 1 && scrolls[0]->Bounds().Bottom() <= 300 && scrolls[0]->Content().GetSize().h > scrolls[0]->GetSize().h);
+    }
+}
+
+// What every widget has on its card, whatever its type.
+TEST(WidgetCardChangesTheLook) {
+    DotType type;
+    ui::Stage s(1, {600, 800});
+    ui::Layer& layer = s.scene.AddLayer();
+    auto& card = layer.SetRoot<SettingsCard>(type, WidgetLook{}, json::Value::Object());
+    layer.SetBounds({0, 0, SettingsCard::kWidth, 700});
+    s.scene.Layout();
+    WidgetLook look;
+    bool done = false;
+    int removed = 0, closed = 0;
+    card.onChange = [&](const WidgetLook& now, const json::Value&, bool complete) { look = now, done = complete; };
+    card.onRemove = [&] { ++removed; };
+    card.onClose = [&] { ++closed; };
+
+    std::vector<ui::Slider*> sliders;
+    std::vector<ui::Toggle*> switches;
+    std::vector<ui::IconButton*> buttons;
+    std::vector<ui::Label*> labels;
+    PanelOnItsOwn::Collect<ui::Slider>(layer.Root(), nullptr, &sliders);
+    PanelOnItsOwn::Collect<ui::Toggle>(layer.Root(), nullptr, &switches);
+    PanelOnItsOwn::Collect<ui::IconButton>(layer.Root(), L"关闭", &buttons);
+    PanelOnItsOwn::Collect<ui::Label>(layer.Root(), nullptr, &labels);
+    CHECK(sliders.size() == 1 && switches.size() == 3 && buttons.size() == 1 && labels.at(0)->Text() == L"点");
+    CHECK(sliders[0]->Tip() == L"100%");
+    ui::Call(sliders[0]->onChange, 0.0f);
+    CHECK(ui::Near(look.opacity, 0.1f) && !done && sliders[0]->Tip() == L"10%");  // never out of sight altogether
+    ui::Call(sliders[0]->onCommit, 0.5f);
+    CHECK(ui::Near(look.opacity, 0.55f) && done && sliders[0]->Tip() == L"55%");
+    const auto flip = [&](size_t i) {
+        s.Run(1);
+        s.Click(switches[i]->WindowBounds().Center());
+    };
+    flip(0);
+    CHECK(look.background && !look.hideOverFullScreen && !look.hideFromCapture);
+    flip(1);
+    CHECK(look.background && look.hideOverFullScreen && !look.hideFromCapture);
+    flip(2);
+    flip(0);
+    CHECK(!look.background && look.hideOverFullScreen && look.hideFromCapture && ui::Near(look.opacity, 0.55f));
+    CHECK(switches[2]->Parent()->Tip() == L"叠层打开时不生效");
+
+    card.SetStatus({L"安静", L"很久了"});
+    CHECK(labels[1]->Text() == L"安静" && labels[1]->Tip() == L"很久了");
+    card.SetStatus({});
+    CHECK(labels[1]->Text().empty() && labels[1]->Tip().empty());
+    s.Run(1);
+    s.Click(buttons[0]->WindowBounds().Center());
+    CHECK(closed == 1 && removed == 0);
+    // The last thing on it, as wide as everything above.
+    const ui::View& remove = *switches[2]->Parent()->Parent()->Parent()->Children().back();
+    CHECK(remove.GetSize().w == SettingsCard::kWidth - 32);
+    s.Run(1);
+    s.Click(remove.WindowBounds().Center());
+    CHECK(removed == 1);
 }

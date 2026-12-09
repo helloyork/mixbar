@@ -44,6 +44,9 @@ public:
     void Follow(const audio::Ring& ring, audio::Ticks now);
     // The next Follow is of another ring: everything up to now is forgotten.
     void Restart();
+    // Instead of following a ring: these heights, one for each cell, and this moment at the right edge. For a picture that
+    // shows how a waveform looks, and no sound.
+    void Hold(const std::vector<float>& heights, double edge);
 
     // 0 to 1: over how long each height is averaged, from 15 to 120 ms.
     void SetSmoothing(float smoothing);

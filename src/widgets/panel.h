@@ -1,5 +1,5 @@
-// 挂件: the panel where widgets are added, found again and removed. What one of them looks like is set on the card that
-// comes up beside it (card.h).
+// 挂件: the panel where widgets are added and found again, each as a tile that looks like it. A click on one puts its
+// settings beside it (card.h), where it can be deleted as well.
 #pragma once
 
 #include <memory>

@@ -1,9 +1,8 @@
-// The settings card beside the widget that is selected: what its type has to set, what every widget has, and a way to
-// remove it. Changes apply as they are made; there is nothing to confirm.
+// The settings card beside the widget that is selected: how it looks, when it is out of sight, and a way to delete it.
+// Changes apply as they are made; there is nothing to confirm.
 #pragma once
 
 #include <functional>
-#include <string>
 
 #include "ui/controls.h"
 #include "ui/layout.h"
@@ -14,12 +13,12 @@ namespace mixbar::widgets {
 
 class SettingsCard : public ui::Card {
 public:
-    static constexpr float kWidth = 324;
+    static constexpr float kWidth = 320;
 
     // `settings` are complete.
     SettingsCard(WidgetType& type, const WidgetLook& look, json::Value settings);
 
-    void SetStatus(const std::wstring& status);
+    void SetStatus(const Widget::Status& status);
 
     // `done` is false for as long as a slider is being dragged.
     std::function<void(const WidgetLook& look, const json::Value& settings, bool done)> onChange;

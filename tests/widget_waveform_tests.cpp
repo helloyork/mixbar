@@ -12,6 +12,8 @@
 #include "ui/controls.h"
 #include "ui/scroll.h"
 #include "ui_stage.h"
+#include "widgets/setting_lines.h"
+#include "widgets/wave_miniature.h"
 #include "widgets/wave_settings.h"
 #include "widgets/wave_view.h"
 #include "widgets/waveform.h"
@@ -124,7 +126,7 @@ TEST(WaveformFollowsAProgramFromProcessToProcess) {
     int told = 0;
     widget->onChanged = [&] { ++told; };
     CHECK(room.ears.empty() && room.sessions->Subscribers() == 1);
-    CHECK(widget->Status().find(L"「player」没有在运行") == 0);
+    CHECK(widget->GetStatus().text == L"等待播放");
     room.sessions->Play(L"other", 5);
     room.sessions->Tell();
     CHECK(room.ears.empty());
@@ -133,14 +135,14 @@ TEST(WaveformFollowsAProgramFromProcessToProcess) {
     room.sessions->Tell();
     CHECK(room.ears.size() == 1 && room.ears[0]->source == (CaptureSource{CaptureSource::Kind::Program, {}, 7}));
     CHECK(room.sessions->Subscribers() == 0);  // there is nothing more to learn
-    CHECK(told > 0 && widget->Status().find(L"声音来自「player」") == 0);
+    CHECK(told > 0 && widget->GetStatus().text.empty());
 
     // It exits. What it started is still heard, until there is another process.
     CaptureState ended = room.ears[0]->state;
     ended.ended = true;
     room.Change(*room.ears[0], ended);
     CHECK(room.ears.size() == 1 && room.sessions->Subscribers() == 1);
-    CHECK(widget->Status().find(L"「player」没有在运行") == 0);
+    CHECK(widget->GetStatus().text == L"等待播放");
     room.sessions->Tell();  // its session is still listed for a moment
     CHECK(room.opened == 1);
     room.sessions->Quit(7);
@@ -216,18 +218,21 @@ TEST(WaveformHearsWithoutFrames) {
 TEST(WaveformSaysWhyThereIsNothing) {
     Room room;
     auto widget = room.type->Start(room.Settings(), false);
-    CHECK(widget->Status() == L"声音来自默认输出设备正在放的全部内容，只用来画波形，不保存。");
+    CHECK(widget->GetStatus().text.empty());  // as long as all is well
     int told = 0;
     widget->onChanged = [&] { ++told; };
-    const auto says = [&](CaptureState state, const wchar_t* what) {
+    const auto says = [&](CaptureState state, const std::wstring& what, const std::wstring& detail = {}) {
         room.Change(*room.ears[0], std::move(state));
-        return widget->Status().find(what) != std::wstring::npos;
+        const Widget::Status now = widget->GetStatus();
+        return now.text == what && now.detail == detail;
     };
-    CHECK(says({.kind = CaptureState::Kind::NoDevice}, L"没有输出设备"));
-    CHECK(says({.kind = CaptureState::Kind::InUse}, L"独占"));
-    CHECK(says({.kind = CaptureState::Kind::Failed, .error = E_FAIL}, L"0x80004005"));
-    CHECK(says({.kind = CaptureState::Kind::Recording, .silenced = true}, L"调低或静音"));
-    CHECK(told == 4);
+    CHECK(says({.kind = CaptureState::Kind::NoDevice}, L"无输出设备"));
+    CHECK(says({.kind = CaptureState::Kind::InUse}, L"输出设备被独占"));
+    CHECK(says({.kind = CaptureState::Kind::Unsupported}, L"此版本 Windows 不支持单个应用"));
+    CHECK(says({.kind = CaptureState::Kind::Failed, .error = E_FAIL}, L"无法获取音频", L"错误 0x80004005"));
+    CHECK(says({.kind = CaptureState::Kind::Recording, .silenced = true}, L"音频采集被其他应用静音"));
+    CHECK(says({.kind = CaptureState::Kind::Recording}, L""));
+    CHECK(told == 6);
 }
 
 TEST(WaveformIsSetUpOnItsCard) {
@@ -241,34 +246,62 @@ TEST(WaveformIsSetUpOnItsCard) {
     bool done = false;
     int told = 0;
     ui::Layer& layer = room.stage.Add({0, 0, 320, 600});
-    layer.Root().Insert(0, room.type->CreateControls(settings, [&](const json::Value& now, bool complete) {
+    auto& card = layer.SetRoot<ui::Column>();
+    ui::Column &look = card.Add<ui::Column>(), &features = card.Add<ui::Column>(), &hiding = card.Add<ui::Column>();
+    room.type->AddControls({look, features, hiding}, settings, [&](const json::Value& now, bool complete) {
         last = now;
         done = complete;
         ++told;
-    }));
+    });
     room.sessions->Tell();
     room.stage.Run(0.1);
     CHECK(told == 0);
+    const auto click = [&](const ui::View& v) {
+        room.stage.Run(1);
+        room.stage.Click(v.WindowBounds().Center());
+    };
 
-    auto choices = All<ui::Segmented>(layer.Root());
-    auto switches = All<ui::Toggle>(layer.Root());
-    auto sliders = All<ui::Slider>(layer.Root());
-    CHECK(choices.size() == 2 && switches.size() == 2 && sliders.size() == 2);
-    ui::Call(choices[0]->onSelect, 0);
-    CHECK(LoadWave(last).style == WaveStyle::Line && done && last[L"later"].AsInt() == 5);
-    ui::Call(choices[1]->onSelect, 1);
-    ui::Call(switches[0]->onChange, false);
-    ui::Call(switches[1]->onChange, false);
+    // The three styles as they would look, in the colour and the way up that are chosen.
+    const auto styles = All<ui::Tile>(look);
+    const auto pictures = All<WaveMiniature>(look);
+    CHECK(styles.size() == 3 && pictures.size() == 3);
+    const auto marked = [&] {
+        std::string marks;
+        for (const ui::Tile* t : styles) marks += t->GetMark() == ui::Tile::Mark::Selected ? 'x' : '.';
+        return marks;
+    };
+    CHECK(styles[0]->Tip() == L"线条" && pictures[0]->Shown().style == WaveStyle::Line);
+    CHECK(styles[1]->Tip() == L"填充" && pictures[1]->Shown().style == WaveStyle::Filled);
+    CHECK(styles[2]->Tip() == L"柱状" && pictures[2]->Shown().style == WaveStyle::Bars && marked() == "..x");
+    click(*styles[0]);
+    CHECK(LoadWave(last).style == WaveStyle::Line && done && marked() == "x.." && last[L"later"].AsInt() == 5);
+
+    const auto inks = All<InkSpot>(look);
+    CHECK(inks.size() == 2 && inks[0]->Chosen() && inks[0]->Tip() == L"强调色" && inks[1]->Tip() == L"白色");
+    click(*inks[1]);
+    CHECK(!LoadWave(last).accent && inks[1]->Chosen() && !inks[0]->Chosen() && !pictures[1]->Shown().accent);
+
+    const auto mirrored = All<ui::Toggle>(features), fade = All<ui::Toggle>(hiding);
+    CHECK(mirrored.size() == 1 && fade.size() == 1);
+    click(*mirrored[0]);
+    CHECK(!LoadWave(last).mirrored && LoadWave(last).fade && !pictures[1]->Shown().mirrored);
+    click(*fade[0]);
+    CHECK(!LoadWave(last).fade);
+
+    const auto sliders = All<ui::Slider>(look);
+    CHECK(sliders.size() == 2);
+    ui::Call(sliders[1]->onCommit, 0.9f);
+    CHECK(ui::Near(LoadWave(last).smoothing, 0.9f) && sliders[1]->Tip() == L"90%");
     ui::Call(sliders[0]->onChange, 0.5f);
     CHECK(!done && LoadWave(last).lineWidth == 4.5f);
     ui::Call(sliders[0]->onCommit, 1.0f);
     CHECK(done);
     // Each change has all the earlier ones in it.
     const WaveSettings now = LoadWave(last);
-    CHECK(now.style == WaveStyle::Line && !now.accent && !now.mirrored && !now.fade && now.lineWidth == 8);
+    CHECK(now.style == WaveStyle::Line && !now.accent && !now.mirrored && !now.fade && now.lineWidth == 8 && ui::Near(now.smoothing, 0.9f));
 
     // Everything, a and b: the system sounds are no program that could be listened to.
-    auto sources = All<ui::DropDown>(layer.Root());
+    auto sources = All<ui::DropDown>(look);
     CHECK(sources.size() == 1 && sources[0]->Selected() == 0);
     ui::Call(sources[0]->onSelect, 2);
     CHECK(LoadWave(last).program == L"b" && LoadWave(last).programName == L"b" && room.type->Summary(last) == L"b");
@@ -277,7 +310,7 @@ TEST(WaveformIsSetUpOnItsCard) {
     room.sessions->Tell();
     CHECK(sources[0]->Selected() == 2);  // still chosen: it waits
     ui::Call(sources[0]->onSelect, 0);
-    CHECK(LoadWave(last).program.empty() && room.type->Summary(last) == L"整台电脑");
+    CHECK(LoadWave(last).program.empty() && room.type->Summary(last) == L"系统音频");
     layer.Root().RemoveAll();
     CHECK(room.sessions->Subscribers() == 0);
 }

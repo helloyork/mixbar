@@ -40,9 +40,19 @@ void Cover(std::vector<float>& pixels, float from, float to, float weight) {
     pixels[last] += (to - last) * weight;
 }
 
+// Whole pixels, so that all bars lie on the pixels in the same way and look the same.
+float BarWidth(const WaveLook& look, float scale) { return std::max(1.0f, std::round(look.lineWidth * scale)); }
+float GapWidth(const WaveLook& look, float scale) {
+    return std::max(1.0f, std::round(std::max(kLeastGap, kGapOverBar * look.lineWidth) * scale));
+}
+
 uint32_t Byte(float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255 + 0.5f); }
 
 }  // namespace
+
+float WavePicture::PitchOfBars(const WaveLook& look, float scale) {
+    return BarWidth(look, scale) + GapWidth(look, scale);
+}
 
 // What a round pen of this radius covers when it is drawn along the line.
 void WavePicture::Widen(const std::vector<float>& line, float radius, std::vector<Stretch>* out) {
@@ -88,9 +98,7 @@ void WavePicture::TraceCurve(const Wave& wave, const WaveLook& look, float scale
 
 void WavePicture::TraceBars(const Wave& wave, const WaveLook& look, float scale, int width, int height) {
     const double cellsPerPixel = kCellsPerSecond / (kDipsPerSecond * scale);
-    // Whole pixels, so that all bars lie on the pixels in the same way and look the same.
-    const float bar = std::max(1.0f, std::round(look.lineWidth * scale));
-    const float gap = std::max(1.0f, std::round(std::max(kLeastGap, kGapOverBar * look.lineWidth) * scale));
+    const float bar = BarWidth(look, scale), gap = GapWidth(look, scale);
     const double pitch = bar + gap;
     const float radius = bar / 2, seam = look.seam > 0 ? std::min(kSeamWidth * scale, gap / 2) : 0;
     const float middle = height / 2.0f, base = look.mirrored ? middle : height - seam - radius;
@@ -148,7 +156,7 @@ void WavePicture::Paint(const Wave& wave, const WaveLook& look, float scale, ui:
             if (filled) cover(paleIn_, pale_[i]);
             if (seamed) cover(seamIn_, seam_[i]);
         }
-        const float shown = SmoothStep((x + 0.5f) / fadeOut) * SmoothStep((width - x - 0.5f) / fadeIn);
+        const float shown = look.moves ? SmoothStep((x + 0.5f) / fadeOut) * SmoothStep((width - x - 0.5f) / fadeIn) : 1;
         uint32_t* pixel = out.data.data() + x;
         for (int y = 0; y < height; ++y, pixel += width) {
             const float solid = std::min(solidIn_[y], 1.0f);

@@ -4,50 +4,56 @@
 #include <cmath>
 #include <utility>
 
+#include "ui/canvas.h"
+
 namespace mixbar::widgets {
 
 namespace {
 
-constexpr float kName = 64;   // as wide as the longest of them, so that the controls are in line
-constexpr float kValue = 40;  // behind a slider
+using namespace ui;
+
+constexpr float kName = 60;  // as wide as the longest of them beside a slider, so that the controls are in line
+
+// Takes the pointer, so that its tip comes up on the name as well.
+class Line : public Row {
+public:
+    Line() : Row(12) { SetHeight(theme::kControlHeight); }
+
+protected:
+    bool TakesPointer() const override { return true; }
+};
+
+Label& AddName(Row& line, std::wstring name) {
+    auto& label = line.Add<Label>(std::move(name));
+    label.SetColor(theme::kTextDim);
+    return label;
+}
 
 }  // namespace
 
-ui::Row& AddLine(ui::Column& to, std::wstring name) {
-    auto& line = to.Add<ui::Row>(12.0f);
-    line.SetHeight(ui::theme::kControlHeight);
-    line.Add<ui::Label>(std::move(name)).SetWidth(kName);
+Row& AddLine(Column& to, std::wstring name) {
+    auto& line = to.Add<Line>();
+    AddName(line, std::move(name)).SetWidth(kName);
     return line;
 }
 
-ui::Toggle& AddSwitch(ui::Column& to, std::wstring name, bool on, std::function<void(bool)> changed) {
-    auto& line = to.Add<ui::Row>(12.0f);
-    line.SetHeight(ui::theme::kControlHeight);
-    line.Add<ui::Label>(std::move(name)).SetGrow(1);
-    auto& toggle = line.Add<ui::Toggle>(on);
+Toggle& AddSwitch(Column& to, std::wstring name, bool on, std::function<void(bool)> changed, std::wstring tip) {
+    auto& line = to.Add<Line>();
+    line.SetTip(std::move(tip));
+    AddName(line, std::move(name)).SetGrow(1);
+    auto& toggle = line.Add<Toggle>(on);
     toggle.onChange = std::move(changed);
     return toggle;
 }
 
-ui::Segmented& AddChoice(ui::Column& to, std::wstring name, std::vector<ui::Choice> choices, int selected,
-                         std::function<void(int)> changed) {
-    auto& choice = AddLine(to, std::move(name)).Add<ui::Segmented>(std::move(choices), selected);
-    choice.SetGrow(1);
-    choice.onSelect = std::move(changed);
-    return choice;
-}
-
-ui::Slider& AddSlider(ui::Column& to, std::wstring name, Scale scale, float value, std::function<void(float, bool)> changed) {
-    auto& line = AddLine(to, std::move(name));
-    auto& slider = line.Add<ui::Slider>((value - scale.least) / (scale.most - scale.least));
+Slider& AddSlider(Column& to, std::wstring name, Scale scale, float value, std::function<void(float, bool)> changed) {
+    auto& slider = AddLine(to, std::move(name)).Add<Slider>((value - scale.least) / (scale.most - scale.least));
     slider.SetGrow(1);
-    auto& words = line.Add<ui::Label>(scale.words(value), ui::TextStyle::Caption);
-    words.SetWidth(kValue);
-    words.SetTextAlign(ui::TextAlign::Far);
-    const auto report = [&words, scale = std::move(scale), changed = std::move(changed)](float at, bool done) {
+    slider.SetTip(scale.words(value));
+    const auto report = [&slider, scale = std::move(scale), changed = std::move(changed)](float at, bool done) {
         const float raw = scale.least + at * (scale.most - scale.least);
         const float stepped = std::clamp(std::round(raw / scale.step) * scale.step, scale.least, scale.most);
-        words.SetText(scale.words(stepped));
+        slider.SetTip(scale.words(stepped));
         changed(stepped, done);
     };
     slider.onChange = [report](float at) { report(at, false); };
@@ -55,11 +61,33 @@ ui::Slider& AddSlider(ui::Column& to, std::wstring name, Scale scale, float valu
     return slider;
 }
 
-ui::Label& AddNote(ui::Column& to, std::wstring text) {
-    auto& note = to.Add<ui::Label>(std::move(text), ui::TextStyle::Caption);
-    note.SetWrap(true);
-    note.SetMargin({0, 0, 0, 6});
-    return note;
+void InkSpot::SetChosen(bool chosen) {
+    if (chosen == chosen_) return;
+    chosen_ = chosen;
+    Invalidate();
+}
+
+void InkSpot::Paint(Canvas& canvas) {
+    constexpr float kSpot = 10.5f, kRing = 15, kRingLine = 2;
+    const Point middle = LocalBounds().Center();
+    const float ring = chosen_ ? 1.0f : 0.35f * Light();
+    if (ring > 0) {
+        canvas.Circle(middle, kRing, White(ring));
+        canvas.Circle(middle, kRing - kRingLine, theme::kBody);
+    }
+    canvas.Circle(middle, Down() ? kSpot - 1 : kSpot, color_.value_or(theme::Accent().bright));
+}
+
+void AddInks(Column& to, std::wstring name, const std::vector<Ink>& inks, size_t chosen, std::function<void(size_t)> changed) {
+    auto& spots = AddLine(to, std::move(name)).Add<Row>(4.0f);
+    for (size_t i = 0; i < inks.size(); ++i) {
+        auto& spot = spots.Add<InkSpot>(inks[i]);
+        spot.SetChosen(i == chosen);
+        spot.onClick = [&spots, i, changed] {
+            for (size_t k = 0; k < spots.Children().size(); ++k) static_cast<InkSpot&>(*spots.Children()[k]).SetChosen(k == i);
+            changed(i);
+        };
+    }
 }
 
 }  // namespace mixbar::widgets
