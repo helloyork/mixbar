@@ -142,6 +142,10 @@ public:
     void ClosePopup();
     Layer* Popup() const { return popup_; }
 
+    // The tip of what the pointer rests on (View::SetTip) comes up by itself, and goes when the pointer does, or the
+    // button or the mouse wheel is used. This is for whoever moves things about under a resting pointer.
+    void HideTip();
+
     // A view that was pressed gives the pointer up while the button is still down: moves go to whatever
     // is under it, and the release comes there as OnDrop.
     void ReleasePointer(View& view);
@@ -192,6 +196,9 @@ private:
     Layer* LayerAt(Point at) const;
     View* ViewAt(Point at) const;
     void Hover(View* view);
+    void AimTip();
+    void ShowTip();
+    void TipChanged(View& view);
     void RefreshHover();
     PointerEvent EventFor(const View& view, Point at) const;
 
@@ -215,6 +222,10 @@ private:
     View* wheel_ = nullptr;
     double wheelTime_ = 0;
     Point wheelAt_;
+
+    View* tipped_ = nullptr;  // the view under the pointer that has a tip, shown or not
+    Timer tipTimer_ = 0;      // until it is shown
+    uint64_t tip_ = 0;        // the layer with the tip, or 0
 
     Layer* popup_ = nullptr;
     std::function<void()> popupClosed_;

@@ -2,6 +2,9 @@
 
 #include <windows.h>
 
+#include "ui/controls.h"
+#include "ui/layout.h"
+
 namespace mixbar::ui {
 
 namespace {
@@ -11,6 +14,8 @@ constexpr float kPopupMargin = 8;   // between a popup and the window's edge
 constexpr float kSlack = 4;         // a hand that clicks moves this much without meaning it
 constexpr double kDoubleClick = 0.5;
 constexpr double kWheelHold = 0.4;
+constexpr double kTipWait = 0.5, kTipNext = 0.06;  // until a tip comes up, and when another one was there already
+constexpr float kTipWidth = 320;
 
 double SystemClock() {
     static const double frequency = [] {
@@ -230,6 +235,7 @@ void Scene::Resize(Size size, float scale) {
     if (size == size_ && scale == scale_) return;
     KeepRemoved keep;
     ClosePopup();
+    HideTip();
     size_ = size;
     if (scale != scale_) {
         scale_ = scale;
@@ -283,12 +289,70 @@ void Scene::Hover(View* view) {
     }
     for (View* v : changed)
         if (v->layer_) v->OnHoverChanged();  // an earlier one may have removed it
+    AimTip();
 }
+
+// ---- tips
+
+void Scene::AimTip() {
+    View* over = nullptr;
+    for (View* v : hover_) {
+        if (v->tip_.empty()) continue;
+        over = v;
+        break;
+    }
+    if (over == tipped_ && (over || !tip_)) return;
+    // From one thing to the next with a tip on show, the next one is wanted too.
+    const double wait = tip_ ? kTipNext : kTipWait;
+    HideTip();
+    tipped_ = over;
+    if (over) tipTimer_ = After(wait, [this] { ShowTip(); });
+}
+
+void Scene::ShowTip() {
+    tipTimer_ = 0;
+    if (!tipped_ || captured_ || popup_) return;
+    const Rect at = tipped_->WindowBounds();
+    Layer& layer = AddLayer();
+    tip_ = layer.Id();
+    layer.SetTakesPointer(false);
+    layer.SetOutset(theme::kPopupShadow.Extent());
+    auto& card = layer.SetRoot<Card>(theme::kBodyRaised, theme::kRadiusSmall, theme::kPopupShadow);
+    card.SetPadding({9, 5, 9, 6});
+    card.Add<Label>(tipped_->tip_, TextStyle::Caption).SetColor(theme::kText);
+    const Size size = layer.Measure({std::min(kTipWidth, size_.w - 2 * kPopupMargin), kUnbounded});
+    const float below = at.Bottom() + kPopupGap;
+    const float y = below + size.h <= size_.h - kPopupMargin ? below : at.y - kPopupGap - size.h;
+    const float x = std::clamp(at.Center().x - size.w / 2, kPopupMargin, std::max(kPopupMargin, size_.w - kPopupMargin - size.w));
+    layer.SetBounds({x, y, std::ceil(size.w), size.h});
+    layer.FadeTo(0, 0);
+    layer.FadeTo(1, theme::Seconds(theme::kClose));
+}
+
+void Scene::HideTip() {
+    Cancel(std::exchange(tipTimer_, 0));
+    const uint64_t id = std::exchange(tip_, 0);
+    if (!id) return;
+    for (const auto& layer : layers_)
+        if (layer->Id() == id) return RemoveLayer(*layer);
+}
+
+void Scene::TipChanged(View& view) {
+    if (&view == tipped_ && tip_ && !view.tip_.empty()) {
+        KeepRemoved keep;
+        HideTip();
+        ShowTip();
+    }
+    AimTip();
+}
+
+// ---- input, again
 
 void Scene::RefreshHover() {
     hoverStale_ = false;
     if (captured_) return;  // what is being dragged stays lit, and nothing it passes over does
     Hover(pointerIn_ ? ViewAt(pointer_) : nullptr);
+    AimTip();
 }
 
 void Scene::PointerMove(Point at) {
@@ -312,6 +376,7 @@ void Scene::PointerMove(Point at) {
 void Scene::PointerDown(Point at) {
     KeepRemoved keep;
     PointerMove(at);
+    HideTip();
     const double now = Now();
     clicks_ = pressedTime_ >= 0 && now - pressedTime_ <= kDoubleClick && Near(at, pressedAt_) ? clicks_ + 1 : 1;
     pressedTime_ = now;
@@ -353,6 +418,7 @@ void Scene::PointerUp(Point at) {
 void Scene::PointerWheel(Point at, float notches) {
     KeepRemoved keep;
     PointerMove(at);
+    HideTip();
     if (captured_ || notches == 0) return;
     const double now = Now();
     View* first = ViewAt(at);
@@ -407,6 +473,12 @@ void Scene::LetGo(View& view) {
 
 void Scene::Forget(View& view) {
     LetGo(view);
+    if (tipped_ == &view) {
+        // The tip itself goes with the next layout: somebody may be going through the layers.
+        tipped_ = nullptr;
+        Cancel(std::exchange(tipTimer_, 0));
+        hoverStale_ = true;
+    }
     std::erase(hover_, &view);
     std::erase(frames_, &view);
     std::replace(framesRunning_.begin(), framesRunning_.end(), &view, static_cast<View*>(nullptr));

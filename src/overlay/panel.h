@@ -17,7 +17,7 @@
 //   class NoisePanel : public Panel {
 //   public:
 //       NoisePanel(Services& services, std::shared_ptr<Meter> meter)
-//           : Panel(services, {.id = L"noise", .title = L"持续噪音源", .glyph = 0xE995, .intent = Intent::Diagnose,
+//           : Panel(services, {.id = L"noise", .title = L"实时声源", .glyph = 0xE995, .intent = Intent::Diagnose,
 //                              .size = {360, 320}, .least = {260, 160}, .refresh = 0.1f}),
 //             meter_(std::move(meter)) {}
 //       void Start() override { running_ = meter_->Run(); }
@@ -52,18 +52,18 @@ namespace mixbar {
 
 // What the user is after. The rail at the edge of the overlay groups the panels by it, in this order.
 enum class Intent {
-    Control,   // 控制: to change something about the sound
-    Diagnose,  // 诊断: to find out who it is, or why
-    Capture,   // 捕获: to keep a piece of sound
-    Watch,     // 挂件: to have something in sight all the time
+    Control,   // to change something about the sound
+    Diagnose,  // to find out who it is, or why
+    Capture,   // to keep a piece of sound
+    Watch,     // to have something in sight all the time
 };
 
 struct PanelInfo {
     std::wstring id;     // names it in state.json and for Shell::ShowPanel; never changes once released
     std::wstring title;  // on the title bar and the rail
-    wchar_t glyph = 0;   // a code point of Segoe Fluent Icons that Segoe MDL2 Assets (Windows 10) has as well
+    wchar_t glyph = 0;   // on the rail: a code point of Segoe Fluent Icons that Segoe MDL2 Assets (Windows 10) has as well
     Intent intent = Intent::Control;
-    // In DIPs, of the whole panel. The title bar takes 48 of the height.
+    // In DIPs, of the whole panel. The title bar takes 40 of the height.
     ui::Size size{360, 400};   // when it is opened for the first time
     ui::Size least{240, 140};  // the user cannot make it smaller; a screen that has less room can
     float refresh = 0;         // seconds between calls of Refresh while there is a view; 0 for none
@@ -85,10 +85,15 @@ public:
     virtual void Stop() {}
 
     // What is under the title bar. It gets all the room there, up to the panel's edges, so it brings its own
-    // padding (ui::theme::kPadding; 8 round a list), and it must look right at any size from `least` up.
+    // padding at the sides and below (ui::theme::kPadding; 8 round a list; nothing above, where the title bar is),
+    // and it must look right at any size from `least` up. No line of explanation in it: what it is for has to be plain
+    // from what it shows, and what is worth saying besides is a tip (View::SetTip).
     // The overlay owns the view; the panel keeps pointers to what it changes in it.
     virtual std::unique_ptr<ui::View> CreateView() = 0;
-    // The view is about to go: forget those pointers. Nothing in it calls back any more.
+    // What the panel has on its title bar, if anything: a DropDown::SetCompact or two for what the whole panel is about
+    // (which player, which source), or a switch. Called right after CreateView; what was said there holds for it too.
+    virtual std::unique_ptr<ui::View> CreateBar() { return nullptr; }
+    // Both are about to go: forget those pointers. Nothing in it calls back any more.
     virtual void DestroyView() = 0;
 
     // Brings the view up to date. Called right after CreateView, before anything is drawn, and then every
@@ -110,7 +115,7 @@ protected:
     void SaveSettings() { services_.state.SaveSoon(); }
 
     // For the rest: notices, other panels (shell.ShowPanel), and shell.Foreground(), the window that
-    // 「当前程序」 means.
+    // 「静音应用」 means.
     Services& services_;
 
 private:

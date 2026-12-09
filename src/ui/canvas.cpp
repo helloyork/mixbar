@@ -144,9 +144,7 @@ void Canvas::Shadow(const Rect& r, float radius, const ui::Shadow& shadow) {
 void Canvas::Body(const Rect& r, float radius, Color fill, const ui::Shadow& shadow) {
     Shadow(r, radius, shadow);
     Fill(r, radius, fill);
-    const Rect upper{r.x, r.y, r.w, std::min(r.h, std::max(2 * radius, r.h / 2))};
-    FillVertical(upper, radius, White(theme::kSheen), White(0));
-    Border(r, radius, theme::kEdgeTop, theme::kEdgeBottom);
+    Border(r, radius, theme::kEdge);
 }
 
 void Canvas::Text(TextBlock& text, Point at, float width, Color c) {

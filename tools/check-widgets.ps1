@@ -443,7 +443,7 @@ function Measure-Widgets {
 $perMs = [Win]::CyclesPerMs()
 try {
     Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["widgets", "none", "none", "none", "none", "none", "none", "none"] } }'
-    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": [], "screens": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
+    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": [], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "widgets", "x": 76, "y": 12, "w": 320, "h": 340, "collapsed": false } ] } ] } }')
     if ($Cost) { Measure-Widgets } else { Test-Widgets }
 } catch {

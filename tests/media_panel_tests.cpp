@@ -233,7 +233,7 @@ TEST(MediaPanelChoiceOfPlayerIsTheSectorsToo) {
 
     // It is closed. The choice stands, and the panel says so instead of showing another.
     b.Set({b.Music()});
-    CHECK(Says(b.Content(), L"Browser 没有可播放的内容") && !Says(b.Content(), L"海边的日落"));
+    CHECK(Says(b.Content(), L"Browser 无媒体播放") && !Says(b.Content(), L"海边的日落"));
     CHECK(FindView<ui::DropDown>(b.Content())->Selected() == 1);
     b.Choose(0);
     CHECK(!b.around.settings.Root()[L"media"].Find(L"player") && Says(b.Content(), L"海边的日落"));
@@ -245,9 +245,9 @@ TEST(MediaPanelFindsTheNameOfAPlayerThatDoesNotRun) {
     b.system->names = {{L"cloudmusic.exe", L"网易云音乐"}};
     b.Open();
     b.Set({});
-    CHECK(Says(b.Content(), L"cloudmusic 没有可播放的内容"));
+    CHECK(Says(b.Content(), L"cloudmusic 无媒体播放"));
     b.system->AnswerNames();
-    CHECK(Says(b.Content(), L"网易云音乐 没有可播放的内容"));
+    CHECK(Says(b.Content(), L"网易云音乐 无媒体播放"));
     b.Open();
     CHECK(b.system->asked.empty());  // it is asked once
 }
@@ -257,7 +257,7 @@ TEST(MediaPanelWithoutAPlayerSaysSo) {
     b.Open();
     CHECK(!Says(b.Content(), L"没有"));  // not before it is known
     b.Set({});
-    CHECK(Says(b.Content(), L"没有正在播放的内容") && !FindView<ui::Slider>(b.Content()));
+    CHECK(Says(b.Content(), L"无媒体播放") && !FindView<ui::Slider>(b.Content()));
     b.Set({b.Music()});
     CHECK(Says(b.Content(), L"海边的日落") && !Says(b.Content(), L"没有"));
 
@@ -268,13 +268,13 @@ TEST(MediaPanelWithoutAPlayerSaysSo) {
     b.stage->scene.PointerMove({100, 100});
     b.stage->scene.PointerUp({100, 100});
     b.stage->Run(1.5);
-    CHECK(b.system->sent.empty() && Says(b.Content(), L"没有正在播放的内容") && b.stage->scene.NextTimer() < 0);
+    CHECK(b.system->sent.empty() && Says(b.Content(), L"无媒体播放") && b.stage->scene.NextTimer() < 0);
     b.Set({b.Music()});
     b.stage->Click(b.Cap(0.75f));
     b.Set({});
     CHECK(b.system->sent.size() == 1);
     b.system->sent.back().done({media::Outcome::Kind::NoPlayer, L"Music"});
-    CHECK(Says(b.Content(), L"没有正在播放的内容"));
+    CHECK(Says(b.Content(), L"无媒体播放"));
 }
 
 TEST(MediaPanelShowsWhatLittleAPlayerSays) {

@@ -201,7 +201,7 @@ public:
         });
         if (rows.empty()) {
             const NoteWords nothing = NothingSounds(anyOutput_);
-            view_.empty->Set(anyOutput_ ? kQuiet : kSpeakers, nothing.title, nothing.text);
+            view_.empty->Set(nothing.title);
         }
         const NoteWords words = NoiseRecords(clock(true)(heard.recordingSince), listening_->Shared(), anyOutput_);
         view_.note->Set(words.title, words.text, anyOutput_);

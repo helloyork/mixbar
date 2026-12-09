@@ -48,7 +48,7 @@ void WidgetBody::Paint(Canvas& canvas) {
     if (!background_) return;
     const float radius = std::min(kRadius, LocalBounds().h / 3);
     canvas.Fill(LocalBounds(), radius, theme::kBody);
-    canvas.Border(LocalBounds(), radius, theme::kEdgeTop, theme::kEdgeBottom);
+    canvas.Border(LocalBounds(), radius, theme::kEdge);
 }
 
 void WidgetBody::PaintOver(Canvas& canvas) {

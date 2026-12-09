@@ -103,29 +103,15 @@ void Divider::Paint(Canvas& canvas) {
     canvas.Fill(LocalBounds(), 0, theme::kDivider);
 }
 
-namespace {
-
-constexpr float kPlaceholderGlyph = 28, kPlaceholderSide = 20;
-
-}  // namespace
-
-Placeholder::Placeholder(wchar_t glyph, std::wstring text, std::wstring detail) {
-    icon_ = &Add<Icon>(glyph, kPlaceholderGlyph, White(0.26f));
+Placeholder::Placeholder(std::wstring text) {
     text_ = &Add<Label>(std::move(text), TextStyle::Body);
-    text_->SetColor(White(0.78f));
-    detail_ = &Add<Label>(std::move(detail), TextStyle::Caption);
-    detail_->SetColor(White(0.50f));
-    for (Label* l : {text_, detail_}) {
-        l->SetWrap(true);
-        l->SetTextAlign(TextAlign::Center);
-    }
+    text_->SetColor(theme::kTextDim);
+    text_->SetWrap(true);
+    text_->SetTextAlign(TextAlign::Center);
 }
 
-void Placeholder::Set(wchar_t glyph, std::wstring text, std::wstring detail) {
-    icon_->SetGlyph(glyph);
+void Placeholder::Set(std::wstring text) {
     text_->SetText(std::move(text));
-    detail_->SetText(std::move(detail));
-    InvalidateLayout();
 }
 
 const std::wstring& Placeholder::Text() const {
@@ -133,25 +119,38 @@ const std::wstring& Placeholder::Text() const {
 }
 
 Size Placeholder::OnMeasure(Size available) {
-    const Size room{std::max(0.0f, available.w - 2 * kPlaceholderSide), kUnbounded};
-    return {available.w, text_->Measure(room).h + (detail_->Text().empty() ? 0 : 4 + detail_->Measure(room).h)};
+    return {available.w, text_->Measure({std::max(0.0f, available.w - 2 * theme::kPadding), kUnbounded}).h};
 }
 
 void Placeholder::OnLayout() {
     const Size size = GetSize();
-    const float w = std::max(0.0f, size.w - 2 * kPlaceholderSide);
-    const float text = text_->Measure({w, kUnbounded}).h;
-    float detail = detail_->Text().empty() ? 0 : 4 + detail_->Measure({w, kUnbounded}).h;
-    float glyph = kPlaceholderGlyph + 12;
-    if (glyph + text + detail > size.h - 16) glyph = 0;
-    if (glyph + text + detail > size.h) detail = 0;
-    // What has no room has no size either, so that nothing of it is drawn.
-    float y = std::max(0.0f, std::floor((size.h - glyph - text - detail) / 2));
-    icon_->Arrange(glyph > 0 ? Rect{(size.w - kPlaceholderGlyph) / 2, y, kPlaceholderGlyph, kPlaceholderGlyph} : Rect{});
-    y += glyph;
-    text_->Arrange({kPlaceholderSide, y, w, text});
-    y += text + 4;
-    detail_->Arrange(detail > 0 ? Rect{kPlaceholderSide, y, w, detail - 4} : Rect{});
+    const float w = std::max(0.0f, size.w - 2 * theme::kPadding), h = text_->Measure({w, kUnbounded}).h;
+    text_->Arrange({theme::kPadding, std::max(0.0f, std::floor((size.h - h) / 2)), w, h});
+}
+
+int Grid::Columns(float width) const {
+    return std::max(1, static_cast<int>((width + gap_) / (least_ + gap_)));
+}
+
+Size Grid::OnMeasure(Size available) {
+    int shown = 0;
+    for (auto& c : Children()) shown += c->Visible();
+    const int columns = Columns(available.w), lines = (shown + columns - 1) / columns;
+    return {available.w, lines ? lines * (height_ + gap_) - gap_ : 0};
+}
+
+void Grid::OnLayout() {
+    const int columns = Columns(Bounds().w);
+    const float pitch = (Bounds().w + gap_) / columns;
+    int i = 0;
+    for (auto& c : Children()) {
+        if (!c->Visible()) continue;
+        // From edge to edge, each on a whole pixel: they share what rounding leaves.
+        const float left = SnapToPixel(i % columns * pitch, Scale());
+        const float right = SnapToPixel((i % columns + 1) * pitch - gap_, Scale());
+        c->Arrange({left, i / columns * (height_ + gap_), right - left, height_});
+        ++i;
+    }
 }
 
 void Card::Paint(Canvas& canvas) {

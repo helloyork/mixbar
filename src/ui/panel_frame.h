@@ -5,7 +5,7 @@
 // where it goes, sets its bounds while it is dragged, and calls GlideTo for what follows by itself.
 //
 //   Layer& layer = scene.AddLayer();
-//   auto& frame = layer.SetRoot<PanelFrame>(L"应用音量", 0xE9E9);  // which also gives the layer the room it needs
+//   auto& frame = layer.SetRoot<PanelFrame>(L"应用音量");  // which also gives the layer the room it needs
 //   frame.SetContent(std::make_unique<List>());
 //   layer.SetBounds({40, 40, 380, 420});
 #pragma once
@@ -21,14 +21,17 @@ namespace mixbar::ui {
 
 class PanelFrame : public Card {
 public:
-    static constexpr float kTitleHeight = 48;  // all of a panel that is folded up
+    static constexpr float kTitleHeight = 40;  // all of a panel that is folded up
 
-    PanelFrame(std::wstring title, wchar_t glyph);
+    explicit PanelFrame(std::wstring title);
 
     // What is under the title bar, in all the room there is.
     void SetContent(std::unique_ptr<View> content);
+    // What is on the title bar between the title and the buttons, at the right: a choice the whole panel follows, and
+    // which would otherwise take a line of its own. It gets no more than the room there is. May be null.
+    void SetBar(std::unique_ptr<View> bar);
     // The content is of no use any more. It stays to be seen while the panel folds up or fades, but nothing
-    // reaches it.
+    // reaches it. The same for what is on the title bar.
     void RetireContent();
 
     // Folded up: the chevron points the other way, and only the width can be changed. The height is the owner's.
@@ -63,11 +66,13 @@ protected:
     void OnFrame(double now) override;
 
 private:
+    class Holder;
     class Body;
+    class Bar;
 
     void Arrived();
 
-    Divider* divider_;
+    Bar* bar_;
     Body* body_;
     IconButton* chevron_;
     bool collapsed_ = false;

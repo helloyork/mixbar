@@ -88,7 +88,7 @@ public:
         list_->SetGrow(1);
         list_->Content().SetPadding({8, 6, 8, 8});
         list_->Content().SetGap(2);
-        nothing_ = &content->Add<Placeholder>(kSpeakers, L"没有输出设备", L"接上耳机或音箱后会出现在这里。");
+        nothing_ = &content->Add<Placeholder>(L"无输出设备");
         nothing_->SetGrow(1);
         foot_ = &content->Add<Column>();
         foot_->Add<Divider>();

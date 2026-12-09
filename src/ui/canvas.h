@@ -44,7 +44,7 @@ public:
     void Border(const Rect& r, float radius, Color top, Color bottom);
     void Circle(Point center, float radius, Color c);
     void Shadow(const Rect& r, float radius, const ui::Shadow& shadow);
-    // The body of a panel, a popup or a card: shadow, fill, a little light at the top, a hairline.
+    // The body of a panel, a popup or a card: shadow, fill, a hairline.
     void Body(const Rect& r, float radius, Color fill, const ui::Shadow& shadow);
 
     // Text in a box of this width, from its top left.

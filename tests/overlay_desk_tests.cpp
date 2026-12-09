@@ -146,12 +146,11 @@ struct DeskStage {
     // The buttons of the rail, from the top.
     Point RailButton(int index) const {
         const Rect rail = stage->scene.Layers()[1]->Bounds();
-        // Each has a caption above it here, one panel to a group.
-        const float caption = ui::LineHeight(ui::TextStyle::Caption);
-        return {rail.Center().x, rail.y + 8 + (2 + caption + 2) + 22 + index * (44 + 10 + caption + 2)};
+        // One panel to a group here, so there is a line between any two.
+        return {rail.Center().x, rail.y + 6 + 29 + index * (58 + 2 + 9 + 2)};
     }
-    Point Chevron(const Recorder& p) const { return {Bounds(p).Right() - 8 - 32 - 10 - 16, Bounds(p).y + 24}; }
-    Point CloseButton(const Recorder& p) const { return {Bounds(p).Right() - 24, Bounds(p).y + 24}; }
+    Point Chevron(const Recorder& p) const { return {Bounds(p).Right() - 6 - 28 - 2 - 14, Bounds(p).y + 20}; }
+    Point CloseButton(const Recorder& p) const { return {Bounds(p).Right() - 6 - 14, Bounds(p).y + 20}; }
     std::vector<Placed> Places(const Screen& screen = kFullHd) { return LoadPlaces(state.Section(L"overlay"), screen); }
     Placed PlaceOf(const wchar_t* id, const Screen& screen = kFullHd) {
         for (const Placed& p : Places(screen))
@@ -170,10 +169,10 @@ TEST(DeskTheRailOpensAndClosesPanels) {
     CHECK(s.Open() == Ids{L"never"});
     s.Show();
     s.Click(s.RailButton(0));
-    CHECK(s.a->Since(true) == "SVr" && s.Bounds(*s.a) == (Rect{76, 12, 360, 400}));
+    CHECK(s.a->Since(true) == "SVr" && s.Bounds(*s.a) == (Rect{100, 12, 360, 400}));
     CHECK(s.Open() == Ids{L"a"});
     s.Click(s.RailButton(1));
-    CHECK(s.Bounds(*s.b) == (Rect{448, 12, 400, 300}));
+    CHECK(s.Bounds(*s.b) == (Rect{472, 12, 400, 300}));
     CHECK((s.Open() == Ids{L"a", L"b"}));
     s.Click(s.RailButton(0));
     CHECK(s.a->Since(true) == "vs" && s.b->Since() == "SV");
@@ -181,7 +180,7 @@ TEST(DeskTheRailOpensAndClosesPanels) {
     CHECK(s.away == 0);
     // It opens where it was.
     s.Click(s.RailButton(0));
-    CHECK(s.Bounds(*s.a) == (Rect{76, 12, 360, 400}));
+    CHECK(s.Bounds(*s.a) == (Rect{100, 12, 360, 400}));
 }
 
 TEST(DeskTheRailBringsACoveredPanelForward) {
@@ -190,7 +189,7 @@ TEST(DeskTheRailBringsACoveredPanelForward) {
     s.desk->Open(*s.a);
     s.desk->Open(*s.b);
     s.Settle();
-    s.Drag({500, 30}, {200, 130});  // b over a
+    s.Drag({524, 30}, {224, 130});  // b over a
     s.a->Since(), s.b->Since();
     s.Click(s.RailButton(0));
     CHECK(s.a->Since().empty());
@@ -204,21 +203,21 @@ TEST(DeskPanelsThatWereOpenedAloneStepAsideForEachOther) {
     DeskStage s;
     s.Show();
     for (int i : {0, 0, 1}) s.Click(s.RailButton(i));
-    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 400, 300}));
-    s.Drag({475, 100}, {535, 100});  // wider
+    CHECK(s.Bounds(*s.b) == (Rect{100, 12, 400, 300}));
+    s.Drag({499, 100}, {559, 100});  // wider
     s.Click(s.RailButton(0));        // its place is taken
-    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{548, 12, 360, 400}));
+    CHECK(s.Bounds(*s.b) == (Rect{100, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{572, 12, 360, 400}));
     s.Click(s.RailButton(1));
     s.Click(s.RailButton(0));
     s.Click(s.RailButton(0));
     s.Click(s.RailButton(1));
-    CHECK(s.Bounds(*s.b) == (Rect{76, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{548, 12, 360, 400}));
-    s.Drag({600, 30}, {600, 60});  // a little lower, so that both title bars are seen: that is the user's choice
+    CHECK(s.Bounds(*s.b) == (Rect{100, 12, 460, 300}) && s.Bounds(*s.a) == (Rect{572, 12, 360, 400}));
+    s.Drag({624, 30}, {624, 60});  // a little lower, so that both title bars are seen: that is the user's choice
     s.Click(s.RailButton(1));
-    s.Drag({600, 60}, {158, 100});
+    s.Drag({624, 60}, {182, 100});
     const Rect chosen = s.Bounds(*s.a);
     s.Click(s.RailButton(1));
-    CHECK(s.Bounds(*s.a) == chosen && s.Bounds(*s.b) == (Rect{76, 12, 460, 300}));
+    CHECK(s.Bounds(*s.a) == chosen && s.Bounds(*s.b) == (Rect{100, 12, 460, 300}));
 }
 
 TEST(DeskPanelsRunFromTheStartToTheEndWhetherSeenOrNot) {
@@ -247,16 +246,16 @@ TEST(DeskDraggingIsFollowedAndRememberedWhenItEnds) {
     s.Settle();
     const std::string before = json::Dump(s.state.Root());
     s.stage->Drawn();
-    s.Press({200, 30});
-    s.DragTo({200, 30}, {700, 330});
-    CHECK(s.Bounds(*s.a) == (Rect{576, 312, 360, 400}));
+    s.Press({224, 30});
+    s.DragTo({224, 30}, {724, 330});
+    CHECK(s.Bounds(*s.a) == (Rect{600, 312, 360, 400}));
     for (const auto& layer : s.stage->scene.Layers()) CHECK(layer->Dirty().Empty());  // moved, not drawn
     CHECK(json::Dump(s.state.Root()) == before);
-    s.stage->scene.PointerUp({700, 330});
-    CHECK(s.PlaceOf(L"a").bounds == (Rect{576, 312, 360, 400}));
+    s.stage->scene.PointerUp({724, 330});
+    CHECK(s.PlaceOf(L"a").bounds == (Rect{600, 312, 360, 400}));
     s.Restart();
     s.Show();
-    CHECK(s.Bounds(*s.a) == (Rect{576, 312, 360, 400}));
+    CHECK(s.Bounds(*s.a) == (Rect{600, 312, 360, 400}));
 }
 
 TEST(DeskGuidesAreThereOnlyWhileAPanelIsHeld) {
@@ -265,16 +264,16 @@ TEST(DeskGuidesAreThereOnlyWhileAPanelIsHeld) {
     s.desk->Open(*s.a);
     s.desk->Open(*s.b);
     s.Settle();
-    s.Drag({500, 30}, {900, 600});  // b somewhere else
+    s.Drag({524, 30}, {924, 600});  // b somewhere else
     const size_t layers = s.stage->scene.Layers().size();
-    s.Press({900, 600});
-    s.DragTo({900, 600}, {504, 600});  // its left at 452, four from a gap beside a... which it is below
-    s.DragTo({504, 600}, {132, 600});  // its left at 80: the room's edge, and in line with a
+    s.Press({924, 600});
+    s.DragTo({924, 600}, {528, 600});  // its left at 476, four from a gap beside a... which it is below
+    s.DragTo({528, 600}, {156, 600});  // its left at 104: the room's edge, and in line with a
     s.stage->Run(0.1);  // it came there fast, and has stopped
-    CHECK(s.Bounds(*s.b).x == 76);
+    CHECK(s.Bounds(*s.b).x == 100);
     CHECK(s.stage->scene.Layers().size() == layers + 2);
     CHECK(s.stage->scene.Layers().back()->Fill().has_value());
-    s.stage->scene.PointerUp({132, 600});
+    s.stage->scene.PointerUp({156, 600});
     CHECK(s.stage->scene.Layers().size() == layers);
 }
 
@@ -284,8 +283,8 @@ TEST(DeskADroppedPanelComesBackInside) {
     s.Show();
     s.desk->Open(*s.a);
     s.Settle();
-    s.Press({200, 30});
-    s.DragTo({200, 30}, {1900, 1070});
+    s.Press({224, 30});
+    s.DragTo({224, 30}, {1900, 1070});
     CHECK(s.Bounds(*s.a).x == 1776);
     s.stage->scene.PointerUp({1900, 1070});
     CHECK(s.PlaceOf(L"a").bounds == (Rect{1548, 668, 360, 400}));
@@ -305,11 +304,11 @@ TEST(DeskResizingIsRememberedAndStopsAtTheLeast) {
     s.Show();
     s.desk->Open(*s.a);
     s.Settle();
-    s.Drag({438, 414}, {700, 600});
-    CHECK(s.Bounds(*s.a) == (Rect{76, 12, 622, 586}));
-    s.Drag({700, 600}, {100, 20});
-    CHECK(s.Bounds(*s.a) == (Rect{76, 12, 240, 140}));
-    CHECK(s.PlaceOf(L"a").bounds == (Rect{76, 12, 240, 140}));
+    s.Drag({462, 414}, {724, 600});
+    CHECK(s.Bounds(*s.a) == (Rect{100, 12, 622, 586}));
+    s.Drag({724, 600}, {124, 20});
+    CHECK(s.Bounds(*s.a) == (Rect{100, 12, 240, 140}));
+    CHECK(s.PlaceOf(L"a").bounds == (Rect{100, 12, 240, 140}));
     CHECK(s.a->Since() == "SV");  // the same view all along
 }
 
@@ -326,7 +325,7 @@ TEST(DeskAFoldedPanelHasNoViewAndKeepsItsHeight) {
     CHECK(s.PlaceOf(L"b").collapsed && s.PlaceOf(L"b").bounds.h == 300);
     CHECK(s.stage->Still());  // nothing to refresh
     // Moved as a bar, and made wider.
-    s.Drag({200, 30}, {600, 1010});
+    s.Drag({224, 30}, {624, 1010});
     s.Drag({layer->Bounds().Right() + 2, layer->Bounds().y + 24}, {layer->Bounds().Right() + 52, layer->Bounds().y + 24});
     CHECK(layer->Bounds().w == 450 && s.PlaceOf(L"b").bounds.h == 300);
     const Rect bar = layer->Bounds();
@@ -373,10 +372,10 @@ TEST(DeskFoldingInAHurryEndsWhereItShould) {
         s.stage->Run(0.03 + 0.01 * i);
     }
     s.Settle();
-    CHECK(!s.a->viewed && layer->Bounds() == (Rect{76, 12, 360, PanelFrame::kTitleHeight}));
+    CHECK(!s.a->viewed && layer->Bounds() == (Rect{100, 12, 360, PanelFrame::kTitleHeight}));
     s.stage->Click(chevron);
     s.Settle();
-    CHECK(s.a->viewed && layer->Bounds() == (Rect{76, 12, 360, 400}));
+    CHECK(s.a->viewed && layer->Bounds() == (Rect{100, 12, 360, 400}));
 }
 
 TEST(DeskTheLastTouchedPanelIsInFront) {
@@ -402,14 +401,14 @@ TEST(DeskEscPutsADraggedPanelBack) {
     s.desk->Open(*s.a);
     s.Settle();
     CHECK(!s.desk->Escape());
-    s.Press({200, 30});
-    s.DragTo({200, 30}, {700, 330});
+    s.Press({224, 30});
+    s.DragTo({224, 30}, {724, 330});
     CHECK(s.desk->Escape());
     // The button is still down. The pointer goes on, the panel does not.
-    s.DragTo({700, 330}, {900, 500});
-    s.stage->scene.PointerUp({900, 500});
+    s.DragTo({724, 330}, {924, 500});
+    s.stage->scene.PointerUp({924, 500});
     s.Settle();
-    CHECK(s.Bounds(*s.a) == (Rect{76, 12, 360, 400}) && s.PlaceOf(L"a").bounds == (Rect{76, 12, 360, 400}));
+    CHECK(s.Bounds(*s.a) == (Rect{100, 12, 360, 400}) && s.PlaceOf(L"a").bounds == (Rect{100, 12, 360, 400}));
     CHECK(!s.desk->Escape());
 }
 
@@ -474,7 +473,7 @@ TEST(DeskAClickOnNothingAsksToLeave) {
     s.Click({1000, 900});
     CHECK(s.away == 1);
     s.Click({300, 300});
-    s.Click({70, 300});  // between the rail and the panel, which can be grabbed from there
+    s.Click({94, 300});  // between the rail and the panel, which can be grabbed from there
     CHECK(s.away == 1);
 }
 
@@ -496,12 +495,12 @@ TEST(DeskLeavingInTheMiddleOfADrag) {
     CHECK(s.a->Since() == "v");
 
     s.Show();
-    s.Press({200, 30});
-    s.DragTo({200, 30}, {700, 330});
+    s.Press({224, 30});
+    s.DragTo({224, 30}, {724, 330});
     s.desk->Leave(0.09f);
     s.Show();  // again, before it has gone
-    s.stage->scene.PointerUp({700, 330});
-    CHECK(s.Bounds(*s.a) == (Rect{76, 12, 360, 400}));
+    s.stage->scene.PointerUp({724, 330});
+    CHECK(s.Bounds(*s.a) == (Rect{100, 12, 360, 400}));
     CHECK(s.a->Since() == "VvV");
 }
 
@@ -510,11 +509,11 @@ TEST(DeskAPanelCanCloseWhileItIsHeld) {
     s.Show();
     s.desk->Open(*s.a);
     s.Settle();
-    s.Press({200, 30});
-    s.DragTo({200, 30}, {400, 200});
+    s.Press({224, 30});
+    s.DragTo({224, 30}, {424, 200});
     s.desk->Close(*s.a);
-    s.DragTo({400, 200}, {600, 200});
-    s.stage->scene.PointerUp({600, 200});
+    s.DragTo({424, 200}, {624, 200});
+    s.stage->scene.PointerUp({624, 200});
     s.Settle();
     CHECK(s.a->Since() == "SVvs" && s.stage->Still());
 }
@@ -526,7 +525,7 @@ TEST(DeskAnotherScreenAndBack) {
     s.Show();
     for (Recorder* p : {s.a, s.b, s.c}) s.desk->Open(*p);
     s.Settle();
-    s.Drag({200, 30}, {1700, 800});
+    s.Drag({224, 30}, {1724, 800});
     s.Click(s.Chevron(*s.c));
     const std::vector<Placed> before = s.Places();
     const Rect a = s.Bounds(*s.a), b = s.Bounds(*s.b);
@@ -564,7 +563,7 @@ TEST(DeskPanelsOfAnotherVersionStayOpenInTheFile) {
     CHECK((s.Open() == Ids{L"later", L"b"}));
 }
 
-TEST(DeskWithoutPanelsStillShowsSomething) {
+TEST(DeskWithoutPanelsOnlyDimsTheScreen) {
     Store state;
     Panels none;
     Stage stage(1, {1920, 1080});
@@ -572,7 +571,7 @@ TEST(DeskWithoutPanelsStillShowsSomething) {
     desk.StartPanels();
     desk.Show(kFullHd);
     stage.Run(0.3);
-    CHECK(stage.scene.Layers().size() == 2);
+    CHECK(stage.scene.Layers().size() == 1);
     desk.Leave(0);
     desk.Clear();
     CHECK(stage.scene.Layers().empty() && stage.Still());
@@ -593,7 +592,7 @@ TEST(DeskTheSamplePanelsKeepTheirSettings) {
     for (const auto& p : panels.All()) desk.Open(*p);
     stage.Run(1);
     CHECK(desk.IsOpen(*panels.Find(L"sample.recorder")));
-    stage.Click({76 + 14 + 150, 12 + 48 + 1 + 14 + 16});  // the middle one of three
+    stage.Click({100 + 14 + 150, 12 + 40 + 16});  // the middle one of three
     CHECK(state.Root()[L"panels"][L"sample.settings"][L"style"].AsInt(-1) == 1);
     desk.StopPanels();
 }

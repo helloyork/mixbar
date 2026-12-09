@@ -14,7 +14,7 @@ using ui::Point;
 using ui::Rect;
 using ui::Size;
 
-inline constexpr float kRailWidth = 52;
+inline constexpr float kRailWidth = 76;
 inline constexpr float kMargin = 12;  // between the screen's edge and what is nearest to it
 inline constexpr float kGap = 12;     // between two panels side by side, and between the rail and a panel
 

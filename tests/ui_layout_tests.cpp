@@ -5,6 +5,7 @@
 #include "check.h"
 #include "ui/controls.h"
 #include "ui/notice_card.h"
+#include "ui/scroll.h"
 #include "ui_stage.h"
 
 using namespace mixbar::ui;
@@ -172,27 +173,63 @@ TEST(UiNoticeCardFitsWhatItSays) {
                         fits(scale, most, {title, text, icon, 0xE74F, Notice::Tone::Off});
 }
 
-TEST(UiPlaceholderIsInTheMiddleAndGivesUpWhatHasNoRoom) {
+TEST(UiPlaceholderIsInTheMiddle) {
     Stage s(1, {400, 400});
     Layer& layer = s.Add({0, 0, 300, 300});
-    auto& view = layer.SetRoot<Placeholder>(wchar_t(0xE7F5), L"没有输出设备", L"接上耳机或音箱后会出现在这里。");
+    auto& view = layer.SetRoot<Placeholder>(L"无输出设备");
     s.scene.Layout();
-    const View &icon = *view.Children()[0], &text = *view.Children()[1], &detail = *view.Children()[2];
-    CHECK(icon.Bounds().h > 0 && text.Bounds().y > icon.Bounds().Bottom() && detail.Bounds().y > text.Bounds().Bottom());
-    CHECK(Near(icon.Bounds().y, 300 - detail.Bounds().Bottom(), 1));
+    const View& text = *view.Children()[0];
+    CHECK(Near(text.Bounds().y, 300 - text.Bounds().Bottom(), 1) && text.Bounds().x == 300 - text.Bounds().Right());
+    // Where it has no room in one line it takes more, and stays in the middle.
+    const float line = text.Bounds().h;
+    view.Set(kNames[2]);
+    layer.SetBounds({0, 0, 120, 300});
+    s.scene.Layout();
+    CHECK(view.Text() == kNames[2] && text.Bounds().h > line && Near(text.Bounds().y, 300 - text.Bounds().Bottom(), 1));
+}
 
-    // Less and less height: the picture goes first, then the detail. The sentence stays, and nothing overlaps.
-    const float words = view.Measure({300, 1000}).h;
-    layer.SetBounds({0, 0, 300, words + 20});
+TEST(UiAGridSharesItsWidthAndLeavesNoHoles) {
+    Stage s(1.5f, {600, 400});
+    Layer& layer = s.Add({0, 0, 400, 300});
+    auto& grid = layer.SetRoot<Grid>(120.0f, 60.0f, 8.0f);
+    std::vector<View*> cells;
+    for (int i = 0; i < 7; ++i) cells.push_back(&grid.Add<Probe>());
     s.scene.Layout();
-    CHECK(icon.Bounds().h == 0 && detail.Bounds().h > 0 && detail.Bounds().Bottom() <= words + 20);
-    layer.SetBounds({0, 0, 300, words - 4});
+    CHECK(grid.Columns(400) == 3 && grid.Columns(375) == 2 && grid.Columns(376) == 3 && grid.Columns(50) == 1);
+    for (int i = 0; i < 7; ++i) {
+        const Rect r = cells[i]->Bounds();
+        CHECK(r.h == 60 && r.y == i / 3 * 68.0f && r.w >= 120 && OnPixel(r.x, 1.5f) && OnPixel(r.Right(), 1.5f));
+        if (i % 3 == 0) CHECK(r.x == 0);
+        else CHECK(Near(r.x - cells[i - 1]->Bounds().Right(), 8, 0.7f));
+        if (i % 3 == 2) CHECK(Near(r.Right(), 400, 0.7f));
+    }
+    CHECK(grid.Measure({400, kUnbounded}).h == 3 * 68 - 8);
+    cells[1]->SetVisible(false);
     s.scene.Layout();
-    CHECK(icon.Bounds().h == 0 && detail.Bounds().h == 0 && text.Bounds().Bottom() <= words - 4);
-    view.Set(0xE7F5, L"没有");
-    layer.SetBounds({0, 0, 300, 300});
-    s.scene.Layout();
-    CHECK(view.Text() == L"没有" && icon.Bounds().h > 0 && detail.Bounds().h == 0);
+    CHECK(Near(cells[2]->Bounds().x, 136, 1) && cells[2]->Bounds().y == 0);
+    CHECK(cells[3]->Bounds().y == 0 && cells[4]->Bounds().x == 0 && cells[4]->Bounds().y == 68);
+    CHECK(grid.Measure({400, kUnbounded}).h == 2 * 68 - 8);
+    for (View* c : cells) c->SetVisible(false);
+    CHECK(grid.Measure({400, kUnbounded}).h == 0);
+}
+
+// What is in it besides the items stays behind them, whatever comes and goes.
+TEST(UiATileListKeepsWhatIsBehindItsTiles) {
+    Stage s(1, {400, 400});
+    auto& list = s.Add({0, 0, 400, 300}).SetRoot<TileList>(120.0f, 60.0f);
+    View& last = list.Tiles().Add<Probe>();
+    const auto sync = [&](std::vector<std::wstring> keys) {
+        list.Sync<Probe>(keys, [](const std::wstring& k) { return k; }, [](Probe&, const std::wstring&) {});
+        s.scene.Layout();
+    };
+    sync({L"a", L"b"});
+    View* b = list.RowFor(L"b");
+    CHECK(list.Count() == 2 && list.Tiles().Children().back().get() == &last && last.Bounds().x > b->Bounds().x);
+    sync({L"b", L"c", L"d", L"e"});
+    CHECK(list.RowFor(L"b") == b && b->Bounds().x == 0 && list.Tiles().Children().back().get() == &last);
+    CHECK(last.Bounds().y == 68);
+    sync({});
+    CHECK(list.Count() == 0 && list.Tiles().Children().size() == 1 && last.Bounds().x == 0 && last.Bounds().y == 0);
 }
 
 TEST(UiNoticeStaysAsLongAsItTakesToRead) {

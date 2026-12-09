@@ -14,7 +14,7 @@ using mixbar::ui::kTop;
 namespace {
 
 constexpr Size kScreen{1920, 1080};
-const Rect kRoom = RoomOn(kScreen);  // 76, 12 to 1908, 1068
+constexpr Rect kRoom{76, 12, 1832, 1056};  // beside something at the left, with a margin of 12 all round
 
 bool Same(const Rect& a, const Rect& b) {
     return std::fabs(a.x - b.x) < 0.01f && std::fabs(a.y - b.y) < 0.01f && std::fabs(a.w - b.w) < 0.01f && std::fabs(a.h - b.h) < 0.01f;

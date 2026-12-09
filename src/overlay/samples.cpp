@@ -34,7 +34,7 @@ public:
 
     std::unique_ptr<View> CreateView() override {
         auto content = std::make_unique<Column>(14.0f);
-        content->SetPadding(theme::kPadding);
+        content->SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding});
 
         auto& style = content->Add<Segmented>(std::vector<Choice>{{L"波形"}, {L"频谱"}, {L"电平"}}, Settings()[L"style"].AsInt(0));
         style.onSelect = [this](int selected) {
@@ -112,7 +112,7 @@ public:
 
     std::unique_ptr<View> CreateView() override {
         auto list = std::make_unique<List>();
-        list->Content().SetPadding(8);
+        list->Content().SetPadding({8, 0, 8, 8});
         list->Content().SetGap(2);
         list_ = list.get();
         return list;
@@ -200,9 +200,8 @@ public:
 
     std::unique_ptr<View> CreateView() override {
         auto content = std::make_unique<Column>(4.0f);
-        content->SetPadding(theme::kPadding);
+        content->SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding});
         value_ = &content->Add<Label>(L"", TextStyle::Value);
-        content->Add<Label>(L"面板打开以来的时间，收起叠层时也在计时。", TextStyle::Caption).SetWrap(true);
         return content;
     }
     void DestroyView() override { value_ = nullptr; }

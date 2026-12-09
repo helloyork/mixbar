@@ -321,7 +321,7 @@ struct Bench {
         stage = std::make_unique<PanelStage>(*panel, size.w > 0 ? size : panel->Info().size, 1.0f);
         Settle();
         // The device is found on another thread.
-        HandleUntil([&] { return Says(*stage->content, device.volume ? device.name : L"没有输出设备"); });
+        HandleUntil([&] { return Says(*stage->content, device.volume ? device.name : L"无输出设备"); });
         stage->scene.Layout();
     }
     // Everything that was asked for is answered.
@@ -543,7 +543,7 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
     Bench b;
     b.sessions->world.clear();
     b.Open();
-    CHECK(Says(*b.stage->content, L"没有正在使用声音的程序") && Says(*b.stage->content, b.device.name));
+    CHECK(Says(*b.stage->content, L"无应用使用音频") && Says(*b.stage->content, b.device.name));
     b.Play(kChat, 1);
     b.sessions->Tell();
     b.stage->Step();
@@ -553,7 +553,7 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
     b.panel = nullptr;
     b.device = {};
     b.Open();
-    CHECK(Says(*b.stage->content, L"没有输出设备") && !FindView<ui::List>(*b.stage->content));
+    CHECK(Says(*b.stage->content, L"无输出设备") && !FindView<ui::List>(*b.stage->content));
     CHECK(!FindView<ui::Slider>(*b.stage->content));
 }
 

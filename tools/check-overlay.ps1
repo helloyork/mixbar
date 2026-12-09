@@ -262,7 +262,7 @@ function Click-Mute([int]$row) { $at = RowPoint $row 'mute'; Click $at[0] $at[1]
 try {
     # The wheel has the overlay and Solo; other sectors would reach what the user is listening to.
     Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["overlay", "none", "solo", "none", "none", "none", "none", "none"] }, "media": { "player": "Mixbar.Test.Overlay" } }'
-    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["volume"], "screens": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
+    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["volume"], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "volume", "x": 76, "y": 12, "w": 380, "h": 460, "collapsed": false } ] } ] } }')
     Start-Tone game '--window --hz 300'
     Start-Tone chat '--hz 500'
@@ -375,7 +375,7 @@ try {
     Expect 'and gives everything back' @{ game = '1.000'; late = '0.590'; music = '0.300' }
 
     Say '-- the player'
-    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["media"], "screens": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
+    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["media"], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "media", "x": 76, "y": 12, "w": 360, "h": 290, "collapsed": false } ] } ] } }')
     Start-Mixbar
     Hook 5 (GameWindow)

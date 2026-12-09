@@ -1,6 +1,6 @@
-// How Mixbar looks: one dark set of colours, sizes and timings, the same as the wheel's. Near-black
-// translucent bodies with a hairline of light round them, the system accent for what is on or being
-// touched, and nothing else in colour except a warning for what has been silenced.
+// How Mixbar looks: one dark set of colours, sizes and timings. Flat near-black bodies with a hairline
+// round them. Colour is a message and never decoration: the system accent for sound itself, for what is
+// on, and for the one thing a panel is for; a warning for what has been silenced; grey for the rest.
 //
 // Controls and panels take everything from here. A number that only one control needs stays in it.
 #pragma once
@@ -43,11 +43,9 @@ struct Shadow {
 namespace theme {
 
 // Bodies.
-inline constexpr Color kBody{0.075f, 0.078f, 0.094f, 0.94f};        // panels, the notice card: the wheel's ring
-inline constexpr Color kBodyRaised{0.118f, 0.122f, 0.145f, 0.98f};  // a list that opens over a panel
-inline constexpr float kSheen = 0.035f;                             // light at the top of a body, gone half way down
-inline constexpr Color kEdgeTop = White(0.17f);                     // the hairline, lit from above
-inline constexpr Color kEdgeBottom = White(0.07f);
+inline constexpr Color kBody = Rgb(0x16171B);        // panels, the rail, the notice card
+inline constexpr Color kBodyRaised = Rgb(0x23252B);  // what opens over a panel: a list, a tip
+inline constexpr Color kEdge = White(0.11f);         // the hairline round them
 inline constexpr Color kDivider = White(0.07f);
 inline constexpr Shadow kPanelShadow{14, 8, 0.50f};
 inline constexpr Shadow kPopupShadow{10, 5, 0.50f};
@@ -59,18 +57,19 @@ inline constexpr Color kTextDim = White(0.62f);
 inline constexpr Color kTextFaint = White(0.40f);
 
 // What sits on a body. Hover lightens, press goes back down: the surface gives under the finger.
-inline constexpr Color kControl = White(0.075f);
+inline constexpr Color kControl = White(0.07f);
 inline constexpr Color kControlHover = White(0.125f);
 inline constexpr Color kControlPress = White(0.05f);
 inline constexpr Color kHover = White(0.08f);  // for what has no fill at rest: icon buttons, rows
 inline constexpr Color kPress = White(0.04f);
 inline constexpr Color kRowHover = White(0.045f);
+inline constexpr Color kCurrent = White(0.075f);  // the one among several that is meant: the program in front
 inline constexpr Color kTrack = White(0.12f);
 inline constexpr Color kOff = Rgb(0xFF8A94);  // silenced; also the only other colour than the accent
 inline constexpr float kDisabled = 0.38f;     // opacity of anything that cannot be used now
 
 // Corners.
-inline constexpr float kRadiusPanel = 14;
+inline constexpr float kRadiusPanel = 10;
 inline constexpr float kRadiusControl = 8;
 inline constexpr float kRadiusSmall = 5;
 
@@ -78,6 +77,7 @@ inline constexpr float kRadiusSmall = 5;
 inline constexpr float kGap = 8;        // between things that belong together
 inline constexpr float kPadding = 14;   // a panel's content to its edge
 inline constexpr float kControlHeight = 32;
+inline constexpr float kMainHeight = 48;  // the button a panel is for
 inline constexpr float kIcon = 16;      // glyphs in controls
 
 // Timings, in seconds. Whatever answers the user is there in the first frame; only what follows

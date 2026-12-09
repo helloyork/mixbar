@@ -136,7 +136,7 @@ TEST(OverlayKeepsThePlacesOfPanelsItDoesNotShow) {
 TEST(OverlayForgetsTheScreensNotUsedForLongest) {
     json::Value state = json::Value::Object();
     for (int i = 0; i < 40; ++i) SavePlaces(state, {1000 + i, 1000, 96}, {{L"volume", {100.0f + i, 100, 300, 300}, false}});
-    CHECK(state[L"screens"].Items().size() == 12);
+    CHECK(state[L"places"].Items().size() == 12);
     CHECK(LoadPlaces(state, {1039, 1000, 96})[0].bounds.x == 139);
     CHECK(LoadPlaces(state, {1028, 1000, 96})[0].bounds.x == 128);
 }
@@ -145,7 +145,7 @@ TEST(OverlayForgetsTheScreensNotUsedForLongest) {
 TEST(OverlayPassesOverWhatMakesNoSense) {
     const auto state = json::Parse(R"({
         "open": ["volume", 7, "", null, "who"],
-        "screens": [
+        "places": [
             "nonsense", {"width": 0, "height": -5, "dpi": 0, "panels": [{"id": "volume", "x": 1, "y": 1, "w": 9, "h": 9}]},
             {"width": 2560, "height": 1440, "dpi": 120, "panels": [
                 7, {"x": 1}, {"id": "who", "x": "a", "y": 10, "w": 400, "h": 300},
@@ -159,6 +159,6 @@ TEST(OverlayPassesOverWhatMakesNoSense) {
     CHECK(LoadPlaces(*state, kLaptop).size() == 2);  // the first two entries are no screens to start from
     json::Value changed = *state;
     SavePlaces(changed, kLaptop, places);
-    CHECK(changed[L"screens"].Items().size() == 2);
+    CHECK(changed[L"places"].Items().size() == 2);
     CHECK(LoadPlaces(json::Value(), kDesk).empty());
 }

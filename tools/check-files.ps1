@@ -197,7 +197,7 @@ $good = @'
 {
   "overlay": {
     "open": ["volume", "who", "replay", "widgets"],
-    "screens": [
+    "places": [
       {"width": 1920, "height": 1080, "dpi": 96, "panels": [
         {"id": "volume", "x": 76, "y": 12, "w": 380, "h": 460, "collapsed": false},
         {"id": "who", "x": 480, "y": 12, "w": 420, "h": 380, "collapsed": false},

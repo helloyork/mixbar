@@ -153,7 +153,7 @@ TEST(OutputPanelWithoutDevicesSaysSoAndFollowsThem) {
     b.Open();
     b.system->Set({}, L"");
     b.stage->scene.Layout();
-    CHECK(Says(*b.stage->content, L"没有输出设备") && !Says(*b.stage->content, L"参与轮换"));
+    CHECK(Says(*b.stage->content, L"无输出设备") && !Says(*b.stage->content, L"参与轮换"));
     b.system->Set({kSpeakers}, L"s");
     b.stage->scene.Layout();
     CHECK(!Says(*b.stage->content, L"没有可用") && b.Row(L"s").Current());

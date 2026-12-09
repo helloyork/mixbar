@@ -29,8 +29,12 @@ std::vector<Placed> PlacesOf(const json::Value& entry) {
     return places;
 }
 
+// Sizes and places belong to the shapes the panels have. When those become others, so does this name: what was kept for
+// the old ones is of no use, and every panel gets its first place again.
+constexpr wchar_t kScreens[] = L"places";
+
 const json::Value* EntryFor(const json::Value& overlay, const Screen& screen) {
-    for (const json::Value& entry : overlay[L"screens"].Items())
+    for (const json::Value& entry : overlay[kScreens].Items())
         if (ScreenOf(entry) == screen) return &entry;
     return nullptr;
 }
@@ -54,7 +58,7 @@ void SaveOpen(json::Value& overlay, const std::vector<std::wstring>& open) {
 
 std::vector<Placed> LoadPlaces(const json::Value& overlay, const Screen& screen) {
     if (const json::Value* entry = EntryFor(overlay, screen)) return PlacesOf(*entry);
-    for (const json::Value& entry : overlay[L"screens"].Items()) {
+    for (const json::Value& entry : overlay[kScreens].Items()) {
         const Screen from = ScreenOf(entry);
         if (!Sensible(from)) continue;
         const Rect room = RoomOn(from.InDips()), next = RoomOn(screen.InDips());
@@ -109,9 +113,9 @@ void SavePlaces(json::Value& overlay, const Screen& screen, const std::vector<Pl
     // The one changed last comes first.
     json::Value screens = json::Value::Array();
     screens.Append(std::move(entry));
-    for (const json::Value& other : overlay[L"screens"].Items())
+    for (const json::Value& other : overlay[kScreens].Items())
         if (Sensible(ScreenOf(other)) && !(ScreenOf(other) == screen) && screens.Items().size() < kMostScreens) screens.Append(other);
-    overlay.Set(L"screens", std::move(screens));
+    overlay.Set(kScreens, std::move(screens));
 }
 
 }  // namespace mixbar::overlay

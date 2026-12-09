@@ -71,7 +71,7 @@ public:
         list_->SetGrow(1);
         list_->Content().SetPadding({8, 2, 8, 8});
         list_->Content().SetGap(2);
-        nothing_ = &content->Add<Placeholder>(kPin, L"还没有挂件", L"挂件一直显示在其他窗口上面，不影响鼠标操作。");
+        nothing_ = &content->Add<Placeholder>(L"无挂件");
         nothing_->SetGrow(1);
 
         content->Add<Divider>();
@@ -80,7 +80,7 @@ public:
         note_ = &foot.Add<Label>(L"", TextStyle::Caption);
         note_->SetWrap(true);
         for (const auto& type : host_.Types().All())
-            foot.Add<Button>(L"添加" + type->Info().name, Button::Kind::Primary, kAdd).onClick = [this, &type = *type] { host_.Add(type); };
+            foot.Add<Button>(L"添加" + type->Info().name, Button::Kind::Main, kAdd).onClick = [this, &type = *type] { host_.Add(type); };
 
         host_.onChanged = [this] { Refresh(); };
         return content;

@@ -104,6 +104,12 @@ void View::Reset() {
     layer_->GetScene().LetGo(*this);
 }
 
+void View::SetTip(std::wstring tip) {
+    if (tip == tip_) return;
+    tip_ = std::move(tip);
+    if (Scene* scene = GetScene()) scene->TipChanged(*this);
+}
+
 Scene* View::GetScene() const {
     return layer_ ? &layer_->GetScene() : nullptr;
 }

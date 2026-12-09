@@ -412,6 +412,91 @@ TEST(UiPopupHasThePointerToItself) {
 
 // ---- removal, from everywhere (run these with /fsanitize=address after touching view.cpp or scene.cpp)
 
+TEST(UiATipComesWhenThePointerRestsAndGoesWithIt) {
+    Stage s;
+    Layer& layer = s.Add({0, 0, 400, 300});
+    auto& root = layer.SetRoot<Column>();
+    auto& first = root.Add<Probe>(100.0f, 40.0f);
+    auto& second = root.Add<Probe>(100.0f, 40.0f);
+    auto& plain = root.Add<Probe>(100.0f, 40.0f);
+    first.SetTip(L"静音");
+    second.SetTip(L"独奏");
+    s.scene.Layout();
+    const auto tips = [&] { return s.scene.Layers().size() - 1; };
+
+    s.scene.PointerMove({50, 20});
+    s.Run(0.3);
+    s.scene.PointerMove({52, 22});  // still on it
+    CHECK(tips() == 0);
+    s.Run(0.3);
+    CHECK(tips() == 1 && s.Still());
+    // It is below what it belongs to, and the pointer does not meet it.
+    const Rect tip = s.scene.Layers().back()->Bounds();
+    CHECK(tip.y >= 40 && tip.x >= 0 && s.scene.HoveredView() == &first);
+    // The next one comes at once: somebody is reading them.
+    s.scene.PointerMove({50, 60});
+    CHECK(tips() == 0);
+    s.Run(0.1);
+    CHECK(tips() == 1);
+    s.scene.PointerMove({50, 100});
+    s.Run(1);
+    CHECK(tips() == 0 && s.Still() && s.scene.HoveredView() == &plain);
+
+    // Whoever presses knows what it is.
+    s.scene.PointerMove({50, 20});
+    s.Run(1);
+    CHECK(tips() == 1);
+    s.Click({50, 20});
+    s.Run(1);
+    CHECK(tips() == 0);
+    s.scene.PointerMove({50, 60});
+    s.Run(0.2);
+    s.Click({50, 60});
+    s.Run(1);
+    CHECK(tips() == 0 && s.Still());
+    s.scene.PointerMove({50, 100});
+    s.scene.PointerMove({50, 60});
+    s.Run(1);
+    CHECK(tips() == 1);
+
+    // Other words while it is shown, none, and the view itself going.
+    second.SetTip(L"取消独奏，恢复其他应用的声音");
+    CHECK(tips() == 1 && s.scene.Layers().back()->Bounds().w > tip.w);
+    second.SetTip(L"");
+    CHECK(tips() == 0);
+    second.SetTip(L"独奏");
+    s.Run(1);
+    CHECK(tips() == 1);
+    root.Remove(second);
+    s.Run(1);
+    CHECK(tips() == 0 && s.Still());
+    // At the bottom of the window it is above.
+    layer.SetBounds({0, 260, 400, 40});
+    s.scene.PointerMove({50, 280});
+    s.Run(1);
+    CHECK(tips() == 1 && s.scene.Layers().back()->Bounds().Bottom() <= 260);
+    s.scene.HideTip();
+    CHECK(tips() == 0);
+}
+
+// A name in a row has no view of its own for the pointer: the row has the tip, and the button on it another.
+TEST(UiTheInnermostTipIsMeant) {
+    Stage s;
+    auto& row = s.Add({0, 0, 300, 40}).SetRoot<ListRow>();
+    row.SetTip(L"名称");
+    row.Add<Label>(L"名").SetGrow(1);
+    auto& button = row.Add<IconButton>(wchar_t(0xE767));
+    button.SetTip(L"静音");
+    s.scene.Layout();
+    s.scene.PointerMove({20, 20});
+    s.Run(1);
+    CHECK(s.scene.Layers().size() == 2);
+    const float first = s.scene.Layers().back()->Bounds().Center().x;
+    s.scene.PointerMove(button.WindowBounds().Center());
+    s.Run(1);
+    CHECK(s.scene.Layers().size() == 2 && s.scene.Layers().back()->Bounds().Center().x > first);
+}
+
 TEST(UiButtonMayRemoveItself) {
     Stage s;
     auto& row = s.Add({0, 0, 200, 40}).SetRoot<Row>();

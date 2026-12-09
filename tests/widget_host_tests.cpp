@@ -596,9 +596,9 @@ TEST(WidgetsPanelAddsShowsAndRemoves) {
     d.Come();
     bench.Open();
     bench.Look();
-    CHECK(bench.Says(L"还没有挂件") && !bench.Get<ui::Toggle>());
+    CHECK(bench.Says(L"无挂件") && !bench.Get<ui::Toggle>());
     bench.Click(*bench.Get<ui::Button>());
-    CHECK(d.host->Entries().size() == 1 && bench.RowNames() == L"点" && bench.Says(L"red") && !bench.Says(L"还没有挂件"));
+    CHECK(d.host->Entries().size() == 1 && bench.RowNames() == L"点" && bench.Says(L"red") && !bench.Says(L"无挂件"));
     CHECK(bench.Get<ui::ListRow>()->Current() && d.Card());
 
     // The row selects it, or takes that back.
@@ -618,7 +618,7 @@ TEST(WidgetsPanelAddsShowsAndRemoves) {
 
     bench.Run(1);
     bench.Click(*bench.Get<ui::IconButton>());
-    CHECK(d.host->Empty() && bench.Says(L"还没有挂件"));
+    CHECK(d.host->Empty() && bench.Says(L"无挂件"));
     bench.Away();
     d.Go();
     d.host->Add(d.dots);  // nobody is told

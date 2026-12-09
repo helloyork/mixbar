@@ -1,7 +1,7 @@
 // What the overlay remembers, in state.json under "overlay":
 //
 //   "open": ["volume", "noise"],
-//   "screens": [
+//   "places": [
 //     { "width": 2560, "height": 1440, "dpi": 120,
 //       "panels": [ { "id": "volume", "x": 95, "y": 15, "w": 450, "h": 500, "collapsed": false }, ... ] },
 //     ...

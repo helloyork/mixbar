@@ -77,13 +77,28 @@ std::vector<Choice> Outputs() {
             {L"Focusrite USB Audio", 0xE7F5}};
 }
 
+class SampleTile : public Tile {
+public:
+    SampleTile(Mark mark, bool faint) {
+        SetHeight(76);
+        SetMark(mark);
+        SetFaint(faint);
+    }
+
+protected:
+    void Paint(Canvas& canvas) override {
+        Tile::Paint(canvas);
+        canvas.Glyph(0xE7F6, LocalBounds(), 24, Ink());
+    }
+};
+
 bool RenderControls(const std::wstring& folder, int dpi) {
     const float scale = dpi / 96.0f;
-    Offscreen out({880, 668}, scale);
+    Offscreen out({880, 812}, scale);
     if (!out.Ok()) return false;
     out.Backdrop();
     Canvas& canvas = out.GetCanvas();
-    canvas.Body({24, 24, 832, 616}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
+    canvas.Body({24, 24, 832, 760}, theme::kRadiusPanel, theme::kBody, theme::kPanelShadow);
 
     constexpr float kColumns[] = {150, 320, 490, 660};
     constexpr State kStates[] = {State::Rest, State::Hover, State::Press, State::Disabled};
@@ -97,10 +112,10 @@ bool RenderControls(const std::wstring& folder, int dpi) {
         y += height;
     };
     row(L"按钮", 42, [&](Point at, State s) {
-        Show<Button>(out, at, s, 0, [] { return std::make_unique<Button>(L"存下回放"); });
+        Show<Button>(out, at, s, 0, [] { return std::make_unique<Button>(L"打开文件夹"); });
     });
-    row(L"主按钮", 42, [&](Point at, State s) {
-        Show<Button>(out, at, s, 0, [] { return std::make_unique<Button>(L"保存为文件", Button::Kind::Primary, wchar_t(0xE74E)); });
+    row(L"主按钮", 58, [&](Point at, State s) {
+        Show<Button>(out, at, s, 152, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main, wchar_t(0xE74E)); });
     });
     row(L"图标按钮", 42, [&](Point at, State s) {
         Show<IconButton>(out, at, s, 0, [] { return std::make_unique<IconButton>(wchar_t(0xE767)); });
@@ -114,6 +129,18 @@ bool RenderControls(const std::wstring& folder, int dpi) {
             b->SetTint(theme::Accent().bright);
             return b;
         });
+        Show<IconButton>(out, {at.x + 120, at.y}, s, 0, [] {
+            auto b = std::make_unique<IconButton>(wchar_t(0xE711), 10.0f);
+            b->SetQuiet(true);
+            return b;
+        });
+    });
+    row(L"磁贴", 88, [&](Point at, State s) {
+        // The last column has the one that is left out: a tile is never disabled.
+        const bool faint = s == State::Disabled;
+        Show<SampleTile>(out, at, faint ? State::Rest : s, 72, [&] { return std::make_unique<SampleTile>(Tile::Mark::None, faint); });
+        Show<SampleTile>(out, {at.x + 80, at.y}, faint ? State::Rest : s, 72,
+                         [&] { return std::make_unique<SampleTile>(faint ? Tile::Mark::Selected : Tile::Mark::Chosen, false); });
     });
     row(L"开关", 40, [&](Point at, State s) {
         Show<Toggle>(out, {at.x, at.y + 5}, s, 0, [] { return std::make_unique<Toggle>(false); });
@@ -143,7 +170,14 @@ bool RenderControls(const std::wstring& folder, int dpi) {
     row(L"下拉", 46, [&](Point at, State s) {
         Show<DropDown>(out, at, s == State::Press ? State::Rest : s, 152, [s] {
             auto d = std::make_unique<DropDown>(Outputs(), s == State::Press ? -1 : 1);
-            d->SetPlaceholder(L"选择输出设备");
+            d->SetPlaceholder(L"输出设备");
+            return d;
+        });
+    });
+    row(L"标题栏下拉", 36, [&](Point at, State s) {
+        Show<DropDown>(out, at, s == State::Press ? State::Rest : s, 0, [] {
+            auto d = std::make_unique<DropDown>(std::vector<Choice>{{L"最近 30 秒"}}, 0);
+            d->SetCompact(true);
             return d;
         });
     });
@@ -261,7 +295,7 @@ bool RenderPanel(const std::wstring& folder, int dpi) {
     s.scene.AddLayer().SetFill(Black(0.35f));  // the overlay's dimmed screen
     s.scene.Layers().front()->SetBounds({0, 0, window.w, window.h});
     Layer& layer = s.scene.AddLayer();
-    auto& frame = layer.SetRoot<PanelFrame>(L"应用音量", wchar_t(0xE9E9));  // Equalizer
+    auto& frame = layer.SetRoot<PanelFrame>(L"应用音量");
     auto content = std::make_unique<List>();
     List& list = *content;
     frame.SetContent(std::move(content));
@@ -296,8 +330,8 @@ bool RenderAccents(const std::wstring& folder, int dpi) {
     float y = 36;
     for (uint32_t accent : accents) {
         if (accent != accents[0] || y > 36) theme::SetAccent(Rgb(accent));
-        Show<Button>(out, {40, y}, State::Rest, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Primary); });
-        Show<Button>(out, {108, y}, State::Hover, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Primary); });
+        Show<Button>(out, {40, y}, State::Rest, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
+        Show<Button>(out, {108, y}, State::Hover, 0, [] { return std::make_unique<Button>(L"保存", Button::Kind::Main); });
         Show<Toggle>(out, {182, y + 5}, State::Rest, 0, [] { return std::make_unique<Toggle>(true); });
         Show<Slider>(out, {242, y + 2}, State::Rest, 150, [] { return std::make_unique<Slider>(0.8f); });
         Show<LevelSlider>(out, {412, y + 2}, State::Rest, 150, [] { return std::make_unique<LevelSlider>(0.8f); },

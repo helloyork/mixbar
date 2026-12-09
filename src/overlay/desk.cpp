@@ -207,11 +207,13 @@ void Desk::Arrange() {
     const ui::Size screen = screen_.InDips();
     dim_->SetBounds({0, 0, screen.w, screen.h});
     if (railLayer_) {
-        const float height = std::min(railLayer_->Measure({kRailWidth, ui::kUnbounded}).h, screen.h - 2 * kMargin);
+        const float room = screen.h - 2 * kMargin;
+        rail_->SetNames(true);
+        if (railLayer_->Measure({kRailWidth, ui::kUnbounded}).h > room) rail_->SetNames(false);
+        const float height = std::min(railLayer_->Measure({kRailWidth, ui::kUnbounded}).h, room);
         railLayer_->SetBounds({kMargin, (screen.h - height) / 2, kRailWidth, height});
     }
     for (Item* item : order_) item->frame->GlideTo(BoundsOf(*item), 0);
-    ShowHint();
 }
 
 void Desk::Leave(float seconds) {
@@ -219,6 +221,7 @@ void Desk::Leave(float seconds) {
     KeepRemoved keep;
     BreakOff();
     scene_.ClosePopup();
+    scene_.HideTip();
     if (guests_) guests_->Go();
     for (Item* item : order_) {
         DestroyView(*item);
@@ -226,7 +229,7 @@ void Desk::Leave(float seconds) {
         item->frame = nullptr;
     }
     for (const auto& layer : scene_.Layers()) layer->FadeTo(0, seconds);
-    dim_ = railLayer_ = hint_ = nullptr;
+    dim_ = railLayer_ = nullptr;
     rail_ = nullptr;
     shown_ = false;
 }
@@ -237,37 +240,12 @@ void Desk::Clear() {
     while (!scene_.Layers().empty()) scene_.RemoveLayer(*scene_.Layers().back());
 }
 
-void Desk::ShowHint() {
-    const bool wanted = order_.empty();
-    if (hint_ && !wanted) {
-        scene_.RemoveLayer(*std::exchange(hint_, nullptr));
-        return;
-    }
-    if (!wanted) return;
-    if (!hint_) {
-        // On a card: what is behind the overlay may be white.
-        hint_ = &scene_.AddLayer();
-        auto& card = hint_->SetRoot<ui::Card>();
-        hint_->SetOutset(card.GetShadow().Extent());
-        card.SetPadding({24, 16, 24, 18});
-        card.SetGap(4);
-        auto& title = card.Add<ui::Label>(items_.empty() ? L"还没有可以打开的面板" : L"没有打开的面板", ui::TextStyle::Title);
-        title.SetTextAlign(ui::TextAlign::Center);
-        auto& how = card.Add<ui::Label>(items_.empty() ? L"按 Esc 或点空白处收起" : L"点左边的图标打开；按 Esc 或点空白处收起", ui::TextStyle::Body);
-        how.SetColor(theme::kTextDim);
-        how.SetTextAlign(ui::TextAlign::Center);
-        FadeIn(*hint_);
-    }
-    const ui::Size screen = screen_.InDips(), size = hint_->Measure({screen.w, screen.h});
-    hint_->SetBounds({(screen.w - size.w) / 2, (screen.h - size.h) / 2, std::ceil(size.w), size.h});
-}
-
 // ---- one panel
 
 void Desk::Build(Item& item) {
     const PanelInfo& info = item.panel->Info();
     item.layer = &scene_.AddLayer();
-    item.frame = &item.layer->SetRoot<PanelFrame>(info.title, info.glyph);
+    item.frame = &item.layer->SetRoot<PanelFrame>(info.title);
     item.frame->SetCollapsed(item.collapsed);
     item.frame->onGrab = [this, &item](unsigned sides, Point pointer) { Grab(item, sides, pointer); };
     item.frame->onDrag = [this, &item](Point pointer) {
@@ -285,6 +263,7 @@ void Desk::Build(Item& item) {
 
 void Desk::CreateView(Item& item) {
     item.frame->SetContent(item.panel->CreateView());
+    item.frame->SetBar(item.panel->CreateBar());
     item.viewed = true;
     item.panel->Refresh();
     RefreshLater(item);
@@ -351,7 +330,6 @@ void Desk::Open(Panel& panel) {
         item.layer->ScaleTo(0.97f, 0);
         item.layer->ScaleTo(1, theme::Seconds(theme::kOpen));
         rail_->SetOpen(panel, true);
-        ShowHint();
     }
     if (!fresh) {
         Raise(item);
@@ -379,7 +357,6 @@ void Desk::Close(Panel& panel) {
                 if (l->Id() == id) return scene.RemoveLayer(*l);
         });
         rail_->SetOpen(panel, false);
-        ShowHint();
     }
     item.open = false;
     Log(L"panel %ls stops", panel.Info().id.c_str());

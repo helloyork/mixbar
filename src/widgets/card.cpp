@@ -31,7 +31,7 @@ protected:
 
 // Nothing shines through, as with the panels.
 SettingsCard::SettingsCard(WidgetType& type, const WidgetLook& look, json::Value settings)
-    : Card(theme::kBody.Alpha(1), theme::kRadiusPanel, theme::kPanelShadow), look_(look), settings_(std::move(settings)) {
+    : Card(theme::kBody, theme::kRadiusPanel, theme::kPanelShadow), look_(look), settings_(std::move(settings)) {
     auto& bar = Add<Row>(10.0f);
     bar.SetPadding({16, 0, 8, 0});
     bar.SetHeight(44);

@@ -55,17 +55,20 @@ private:
     float grab_ = 0;         // from the thumb's top to the pointer
 };
 
-// A scrolling list whose rows last as long as what they show.
+// Children of a view that last as long as what they show.
 //
-// Give Sync the items as often as you like (ten times a second, from a callback of one of the rows). A
-// row stays the same object for as long as its key is there, and is only told the new data, so
-// the pointer on it, a drag on its slider and a highlight that is fading all go on. Rows for new keys
-// are made, rows without one are removed, and the order follows the items.
+// Give Sync the items as often as you like (ten times a second, from a callback of one of the children). A
+// child stays the same object for as long as its key is there, and is only told the new data, so
+// the pointer on it, a drag on its slider and a highlight that is fading all go on. Children for new keys
+// are made, those without one are removed, and the order follows the items. They come first in the view: whatever else is
+// in it stays behind them.
 //
 //   list.Sync<ProgramRow>(programs, [](const Program& p) { return p.path; },
 //                         [this](ProgramRow& row, const Program& p) { row.Bind(p); });
-class List : public ScrollView {
+class Keyed {
 public:
+    explicit Keyed(View& in) : in_(in) {}
+
     template <class RowT, class Item, class KeyOf, class Bind>
     void Sync(const std::vector<Item>& items, KeyOf keyOf, Bind bind) {
         std::vector<std::wstring> keys;
@@ -74,7 +77,7 @@ public:
         Sync(keys, [] { return std::make_unique<RowT>(); },
              [&](View& row, size_t i) { bind(static_cast<RowT&>(row), items[i]); });
     }
-    // The same without templates. Two items with the same key are two rows.
+    // The same without templates. Two items with the same key are two children.
     void Sync(const std::vector<std::wstring>& keys, const std::function<std::unique_ptr<View>()>& make,
               const std::function<void(View& row, size_t index)>& bind);
 
@@ -86,7 +89,27 @@ private:
         std::wstring key;
         View* row;
     };
-    std::vector<Entry> rows_;  // in the order of Content()'s children
+    View& in_;
+    std::vector<Entry> rows_;  // in the order of the view's children
+};
+
+// Rows one below the other, scrolling.
+class List : public ScrollView, public Keyed {
+public:
+    List() : Keyed(Content()) {}
+};
+
+// Tiles side by side in as many lines as it takes, scrolling. Put what is not an item (a tile that adds one) in Tiles().
+class TileList : public ScrollView, public Keyed {
+public:
+    TileList(float least, float height) : TileList(nullptr, least, height) {}
+    Grid& Tiles() const { return *grid_; }
+
+private:
+    TileList(std::nullptr_t, float least, float height) : Keyed(Content().Add<Grid>(least, height)) {
+        grid_ = static_cast<Grid*>(Content().Children().front().get());
+    }
+    Grid* grid_;
 };
 
 // What a list is made of: a Row that lights up under the pointer, and can be marked as the one that is

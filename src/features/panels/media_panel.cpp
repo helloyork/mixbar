@@ -323,9 +323,9 @@ private:
         sought_.reset();
         Wait();
         if (const std::wstring& chosen = players_->Chosen(); chosen.empty())
-            view_->nothing->Set(kNote, L"没有正在播放的内容", L"播放音乐或视频后会出现在这里。");
+            view_->nothing->Set(L"无媒体播放");
         else
-            view_->nothing->Set(kNote, NameOf(chosen) + L" 没有可播放的内容", L"打开它，或在下面改选其他播放器。");
+            view_->nothing->Set(NameOf(chosen) + L" 无媒体播放");
     }
 
     // ---- which player

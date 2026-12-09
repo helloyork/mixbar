@@ -103,7 +103,6 @@ private:
     void RefreshLater(Item& item);
     void Raise(Item& item);
     void SetCollapsed(Item& item, bool collapsed, float seconds);
-    void ShowHint();
 
     void Grab(Item& item, unsigned sides, Point pointer);
     void Drop(Item& item);
@@ -122,7 +121,6 @@ private:
     ui::Layer* dim_ = nullptr;
     ui::Layer* railLayer_ = nullptr;
     Rail* rail_ = nullptr;
-    ui::Layer* hint_ = nullptr;  // what there is to see when no panel is open
 
     Dragger dragger_;
     Guests* guests_ = nullptr;

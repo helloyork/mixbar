@@ -13,6 +13,7 @@ constexpr wchar_t kChevronUp = 0xE70E, kChevronDown = 0xE70D, kClose = 0xE8BB;
 
 // The content ends above the panel's hairline. A list that goes on below would be painted over it.
 constexpr float kBelowContent = 1;
+constexpr float kButton = 28;
 
 Rect Between(const Rect& a, const Rect& b, float t) {
     return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t};
@@ -20,65 +21,108 @@ Rect Between(const Rect& a, const Rect& b, float t) {
 
 }  // namespace
 
-// Holds the content, and cuts it off where the panel ends.
-class PanelFrame::Body : public View {
+// Holds something that can be seen for a moment longer than it can be used.
+class PanelFrame::Holder : public View {
+public:
+    void Hold(std::unique_ptr<View> content) {
+        RemoveAll();
+        retired_ = false;
+        Insert(0, std::move(content));
+    }
+    void Retire() {
+        retired_ = true;
+        Reset();
+    }
+    void ForgetRetired() {
+        if (retired_) RemoveAll();
+    }
+
+protected:
+    View* HitTest(Point p) override { return retired_ ? nullptr : View::HitTest(p); }
+
+private:
+    bool retired_ = false;
+};
+
+// The content, cut off where the panel ends.
+class PanelFrame::Body : public Holder {
 public:
     Body() { SetClips(true); }
 
     // As high as this, whatever room there is; 0 to fill it.
-    void Hold(float height) {
+    void SetHeld(float height) {
         if (height == height_) return;
         height_ = height;
         InvalidateLayout();
     }
-    void SetRetired(bool retired) {
-        retired_ = retired;
-        if (retired) Reset();
-    }
-    bool Retired() const { return retired_; }
 
 protected:
     void OnLayout() override {
         const Rect all = LocalBounds();
         for (auto& c : Children()) c->Arrange({0, 0, all.w, height_ > 0 ? height_ : all.h});
     }
-    View* HitTest(Point p) override { return retired_ ? nullptr : View::HitTest(p); }
 
 private:
     float height_ = 0;
-    bool retired_ = false;
+};
+
+// What is on the title bar: at the right, and in the middle of its height.
+class PanelFrame::Bar : public Holder {
+protected:
+    void OnLayout() override {
+        const Rect all = LocalBounds();
+        for (auto& c : Children()) {
+            const Size s = c->Measure({all.w, all.h});
+            const float w = std::min(s.w, all.w), h = std::min(s.h, all.h);
+            c->Arrange({all.w - w, (all.h - h) / 2, w, h});
+        }
+    }
 };
 
 // Nothing shines through: panels lie on each other, and what is written on the one below would show as dirt.
-PanelFrame::PanelFrame(std::wstring title, wchar_t glyph) : Card(theme::kBody.Alpha(1), theme::kRadiusPanel, theme::kPanelShadow) {
-    auto& bar = Add<Row>(10.0f);
-    bar.SetPadding({16, 0, 8, 0});
-    bar.SetHeight(kTitleHeight);
-    bar.Add<Icon>(glyph, theme::kIcon, theme::Accent().bright);
-    bar.Add<Label>(std::move(title), TextStyle::Title).SetGrow(1);
-    chevron_ = &bar.Add<IconButton>(kChevronUp, 12.0f);
+PanelFrame::PanelFrame(std::wstring title) : Card(theme::kBody, theme::kRadiusPanel, theme::kPanelShadow) {
+    auto& line = Add<Row>(2.0f);
+    line.SetPadding({16, 0, 6, 0});
+    line.SetHeight(kTitleHeight);
+    line.Add<Label>(std::move(title), TextStyle::Strong);
+    bar_ = &line.Add<Bar>();
+    bar_->SetGrow(1);
+    bar_->SetAlign(Align::Stretch);
+    bar_->SetMargin({12, 0, 4, 0});
+    // Every panel has these two, so they keep quiet.
+    chevron_ = &line.Add<IconButton>(kChevronUp, 10.0f);
     chevron_->onClick = [this] { Call(onCollapse); };
-    bar.Add<IconButton>(kClose, 10.0f).onClick = [this] { Call(onClose); };
-    divider_ = &Add<Divider>();
+    auto& close = line.Add<IconButton>(kClose, 10.0f);
+    close.onClick = [this] { Call(onClose); };
+    close.SetTip(L"关闭");
+    for (IconButton* b : {chevron_, &close}) {
+        b->SetSize(kButton, kButton);
+        b->SetQuiet(true);
+    }
     body_ = &Add<Body>();
     body_->SetGrow(1);
     body_->SetMargin({0, 0, 0, kBelowContent});
+    SetCollapsed(false);
 }
 
 void PanelFrame::SetContent(std::unique_ptr<View> content) {
-    body_->RemoveAll();
-    body_->SetRetired(false);
-    body_->Insert(0, std::move(content));
+    body_->Hold(std::move(content));
+}
+
+void PanelFrame::SetBar(std::unique_ptr<View> bar) {
+    bar_->Hold(std::move(bar));
 }
 
 void PanelFrame::RetireContent() {
-    body_->SetRetired(true);
+    body_->Retire();
+    bar_->Retire();
     if (Scene* scene = GetScene()) scene->HoverMayHaveChanged();
 }
 
 void PanelFrame::SetCollapsed(bool collapsed) {
     collapsed_ = collapsed;
     chevron_->SetGlyph(collapsed ? kChevronDown : kChevronUp);
+    chevron_->SetTip(collapsed ? L"展开" : L"折叠");
 }
 
 // ---- moving by itself
@@ -103,7 +147,7 @@ void PanelFrame::GlideTo(const Rect& bounds, float seconds) {
     way_.Set(0);
     way_.To(1, now, seconds);
     gliding_ = true;
-    body_->Hold(std::max(from_.h, to_.h) - kTitleHeight - divider_->Measure({to.w, to.h}).h - kBelowContent);
+    body_->SetHeld(std::max(from_.h, to_.h) - kTitleHeight - kBelowContent);
     RequestFrame();
 }
 
@@ -115,8 +159,10 @@ void PanelFrame::EndGlide() {
 
 void PanelFrame::Arrived() {
     gliding_ = false;
-    body_->Hold(0);
-    if (collapsed_ && body_->Retired()) body_->RemoveAll();
+    body_->SetHeld(0);
+    if (!collapsed_) return;
+    body_->ForgetRetired();
+    bar_->ForgetRetired();
 }
 
 void PanelFrame::OnFrame(double now) {

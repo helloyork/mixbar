@@ -386,7 +386,7 @@ private:
         view_.wave->SetMargin({0, 10, 0, 0});
         auto& save = top.Add<Row>(12.0f);
         save.SetMargin({0, 10, 0, 0});
-        view_.save = &save.Add<Button>(L"存下来", Button::Kind::Primary, kSave);
+        view_.save = &save.Add<Button>(L"存下来", Button::Kind::Main, kSave);
         view_.save->onClick = [this] {
             failed_.reset();
             replay_->Save();

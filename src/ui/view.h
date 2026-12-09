@@ -21,6 +21,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -114,6 +115,12 @@ public:
     bool Hovered() const { return hovered_; }  // the pointer is on it or on something in it
     bool Pressed() const { return pressed_; }  // was pressed, and the button is still down
 
+    // A few words that come up when the pointer rests on it: the name of a button that is only an icon, a name
+    // that was cut short, an exact number. Never what somebody has to know to use the panel. The view must take the
+    // pointer, or have something in it that does.
+    void SetTip(std::wstring tip);
+    const std::wstring& Tip() const { return tip_; }
+
     // ---- Where it is. A view that is in no scene has neither of these, and scale 1.
 
     Layer* GetLayer() const { return layer_; }
@@ -204,6 +211,7 @@ private:
     float grow_ = 0;
     Align align_ = Align::Auto;
     Insets margin_;
+    std::wstring tip_;
     Size measuredFor_, desired_;
     bool measured_ = false;
     bool layoutDirty_ = true;

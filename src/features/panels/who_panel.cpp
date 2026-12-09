@@ -314,7 +314,7 @@ public:
         });
         if (rows.empty()) {
             const NoteWords nobody = NobodyHeard(recorded, anyOutput_);
-            view_.empty->Set(anyOutput_ ? kHistory : kSpeakers, nobody.title, nobody.text);
+            view_.empty->Set(nobody.title);
         }
         const ClockTimes clock = listening_->Clock(recorded);
         const NoteWords words = WhoRecords(recorded, OnTheClock(clock.then, clock.now, true), listening_->Shared(), anyOutput_);

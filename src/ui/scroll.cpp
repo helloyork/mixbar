@@ -173,9 +173,9 @@ void ScrollView::OnFrame(double now) {
     if (offset_.Moving(now) || barShown_.Moving(now) || barWide_.Moving(now)) RequestFrame();
 }
 
-// ---- List
+// ---- Keyed
 
-void List::Sync(const std::vector<std::wstring>& keys, const std::function<std::unique_ptr<View>()>& make,
+void Keyed::Sync(const std::vector<std::wstring>& keys, const std::function<std::unique_ptr<View>()>& make,
                 const std::function<void(View& row, size_t index)>& bind) {
     KeepRemoved keep;
     // Away first, so that what stays keeps its place when only the end of the list changes.
@@ -186,7 +186,7 @@ void List::Sync(const std::vector<std::wstring>& keys, const std::function<std::
             ++i;
             continue;
         }
-        Content().Remove(*rows_[i].row);
+        in_.Remove(*rows_[i].row);
         rows_.erase(rows_.begin() + i);
     }
     for (size_t i = 0; i < keys.size(); ++i) {
@@ -195,16 +195,16 @@ void List::Sync(const std::vector<std::wstring>& keys, const std::function<std::
         if (at == rows_.size()) {
             std::unique_ptr<View> row = make();
             rows_.insert(rows_.begin() + i, {keys[i], row.get()});
-            Content().Insert(i, std::move(row));
+            in_.Insert(i, std::move(row));
         } else if (at != i) {
             std::rotate(rows_.begin() + i, rows_.begin() + at, rows_.begin() + at + 1);
-            Content().MoveChild(at, i);
+            in_.MoveChild(at, i);
         }
         bind(*rows_[i].row, i);
     }
 }
 
-View* List::RowFor(const std::wstring& key) const {
+View* Keyed::RowFor(const std::wstring& key) const {
     for (const Entry& e : rows_)
         if (e.key == key) return e.row;
     return nullptr;
@@ -250,12 +250,7 @@ void ListRow::OnFrame(double now) {
 
 void ListRow::Paint(Canvas& canvas) {
     const Rect r = LocalBounds();
-    if (current_) {
-        const Color accent = theme::Accent().bright;
-        canvas.FillHorizontal(r, theme::kRadiusControl, accent.Alpha(0.16f), accent.Alpha(0.03f));
-        const float h = std::min(20.0f, r.h - 12);
-        canvas.Fill(canvas.Snap(Rect{0, (r.h - h) / 2, 3, h}), 1.5f, accent);
-    }
+    if (current_) canvas.Fill(r, theme::kRadiusControl, theme::kCurrent);
     const Color light = down_ ? White(0.02f) : onClick ? White(0.065f) : theme::kRowHover;
     canvas.Fill(r, theme::kRadiusControl, light.Alpha(light.a * light_.At(Now())));
 }

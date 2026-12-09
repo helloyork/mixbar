@@ -94,6 +94,8 @@ public:
     // For a button that is also a state: something is on (the accent) or silenced (kOff). The icon takes
     // the colour and the button a trace of it. Change the glyph as well, so colour is not all there is.
     void SetTint(std::optional<Color> tint);
+    // For one that is in every row, or that is seldom needed: faint until the pointer is on it. A tint wins.
+    void SetQuiet(bool quiet);
 
 protected:
     Size OnMeasure(Size) override { return {theme::kControlHeight, theme::kControlHeight}; }
@@ -103,11 +105,15 @@ private:
     wchar_t glyph_;
     float glyphSize_;
     std::optional<Color> tint_;
+    bool quiet_ = false;
 };
 
 class Button : public Pressable {
 public:
-    enum class Kind { Normal, Primary };  // one Primary at most in a panel
+    enum class Kind {
+        Normal,
+        Main,  // what the panel is for: large and in the accent colour. One at most, and as wide as the panel
+    };
     explicit Button(std::wstring text, Kind kind = Kind::Normal, wchar_t glyph = 0);
     void SetText(std::wstring text);
 
@@ -274,6 +280,31 @@ private:
     Transition pill_;  // the selected one's index, on its way from the last
 };
 
+// A large thing to press, with whatever is put in it: one device, one widget. Lay them out in a Grid.
+class Tile : public Pressable {
+public:
+    enum class Mark {
+        None,
+        Chosen,   // the one that is in use: filled with the accent. What is on it takes Ink() for its colour
+        Selected,  // the one whose settings are open: outlined
+    };
+    void SetMark(Mark mark);
+    Mark GetMark() const { return mark_; }
+    void SetFaint(bool faint);  // there, but left out of something
+
+protected:
+    void Paint(Canvas& canvas) override;
+    // For text and icons on it, the main ones and the rest.
+    Color Ink() const;
+    Color InkDim() const;
+    // The mark or the faintness is another: colour again what is on it.
+    virtual void OnLook() {}
+
+private:
+    Mark mark_ = Mark::None;
+    bool faint_ = false;
+};
+
 // One of many. The list opens in the same window, on the press: the button can be held, dragged to an
 // entry and let go there, or clicked and an entry clicked after it.
 class DropDown : public Pressable {
@@ -285,6 +316,8 @@ public:
     int Selected() const { return selected_; }
     bool IsOpen() const { return open_; }
     void SetPlaceholder(std::wstring text);        // shown while nothing is selected
+    // For a title bar: lower, without an outline, and only as wide as what is selected. Limit that with SetMaxWidth.
+    void SetCompact(bool compact);
     std::function<void(int selected)> onSelect;
 
 protected:
@@ -304,6 +337,7 @@ private:
     std::wstring placeholder_;
     TextBlock text_;
     bool open_ = false;
+    bool compact_ = false;
 };
 
 }  // namespace mixbar::ui

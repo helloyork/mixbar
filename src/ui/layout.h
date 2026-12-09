@@ -8,7 +8,6 @@
 
 namespace mixbar::ui {
 
-class Icon;
 class Label;
 
 // Children one after the other. Those with SetGrow share the room the others leave; when there is too
@@ -57,12 +56,11 @@ protected:
     void Paint(Canvas& canvas) override;
 };
 
-// What a panel shows when it has nothing to show: a sentence that says so, perhaps another that says what will
-// change it, and a glyph over them where there is the height for one. In the middle of whatever room it gets.
+// What a panel shows when it has nothing to show: a few words, in the middle of whatever room it gets.
 class Placeholder : public View {
 public:
-    explicit Placeholder(wchar_t glyph = 0, std::wstring text = {}, std::wstring detail = {});
-    void Set(wchar_t glyph, std::wstring text, std::wstring detail = {});
+    explicit Placeholder(std::wstring text = {});
+    void Set(std::wstring text);
     const std::wstring& Text() const;
 
 protected:
@@ -70,9 +68,22 @@ protected:
     void OnLayout() override;
 
 private:
-    Icon* icon_;
     Label* text_;
-    Label* detail_;
+};
+
+// Children of the same size in lines of as many as there is room for: at least `least` wide, sharing the rest, and
+// `height` high. One that is hidden leaves no hole.
+class Grid : public View {
+public:
+    Grid(float least, float height, float gap = theme::kGap) : least_(least), height_(height), gap_(gap) {}
+    int Columns(float width) const;
+
+protected:
+    Size OnMeasure(Size available) override;
+    void OnLayout() override;
+
+private:
+    const float least_, height_, gap_;
 };
 
 // The body of a panel, a popup or a card, with its content in a column. Give the layer it fills an

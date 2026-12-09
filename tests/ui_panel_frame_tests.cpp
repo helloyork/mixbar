@@ -13,7 +13,7 @@ namespace {
 // A panel at 100, 80 of 200 by 180, and what its owner was told.
 struct FrameStage : Stage {
     Layer& layer = scene.AddLayer();
-    PanelFrame& frame = layer.SetRoot<PanelFrame>(L"面板", wchar_t(0xE767));
+    PanelFrame& frame = layer.SetRoot<PanelFrame>(L"面板");
     int grabs = 0, drags = 0, drops = 0, collapses = 0, closes = 0;
     unsigned sides = 99;
 
@@ -134,12 +134,12 @@ TEST(UiAFoldedPanelChangesOnlyItsWidth) {
     s.frame.SetCollapsed(true);
     s.layer.SetBounds({100, 80, 200, PanelFrame::kTitleHeight});
     s.scene.Layout();
-    CHECK(s.frame.SidesAt({-3, 24}) == kLeft && s.frame.SidesAt({203, 46}) == kRight);
+    CHECK(s.frame.SidesAt({-3, 24}) == kLeft && s.frame.SidesAt({203, 38}) == kRight);
     CHECK(s.frame.SidesAt({100, -3}) == 0 && s.frame.SidesAt({100, 50}) == 0);
     // Just beside the bar is still the panel, so a click that misses by a hair does not go away.
     bool away = false;
     s.scene.onClickAway = [&] { away = true; };
-    s.Click({200, 131});
+    s.Click({200, 80 + PanelFrame::kTitleHeight + 3});
     CHECK(!away && s.grabs == 0);
 }
 
@@ -149,8 +149,8 @@ TEST(UiADoubleClickOnTheTitleBarFoldsThePanel) {
     s.Click({180, 100});
     CHECK(s.collapses == 1 && s.grabs == 1);
     s.time += 1;
-    s.Click({100 + 200 - 8 - 32 - 10 - 16, 104});  // the chevron
-    s.Click({100 + 200 - 8 - 16, 104});
+    s.Click({100 + 200 - 6 - 28 - 2 - 14, 100});  // the chevron
+    s.Click({100 + 200 - 6 - 14, 100});
     CHECK(s.collapses == 2 && s.closes == 1 && s.grabs == 1);
 }
 
@@ -162,7 +162,7 @@ TEST(UiFoldingDoesNotSqueezeTheContent) {
     s.frame.SetContent(std::move(content));
     s.scene.Layout();
     const float height = probe->Bounds().h;
-    CHECK(Near(height, 180 - PanelFrame::kTitleHeight - 1 - 1));  // a line above it, and the panel's edge below
+    CHECK(Near(height, 180 - PanelFrame::kTitleHeight - 1));  // the panel's edge below
 
     View* body = probe->Parent();
     s.frame.RetireContent();
@@ -192,6 +192,41 @@ TEST(UiFoldingDoesNotSqueezeTheContent) {
     s.scene.Layout();
     CHECK(s.layer.Bounds() == (Rect{100, 80, 200, 180}) && probe->Bounds().h == height);
     CHECK(s.Run(0.1) <= 1);
+}
+
+// What is on the title bar sits at its right end, gives way to the title, and goes with the content.
+TEST(UiATitleBarHoldsAChoiceOfItsPanel) {
+    FrameStage s;
+    auto bar = std::make_unique<DropDown>(std::vector<Choice>{{L"甲"}, {L"一个名字特别特别特别长的播放器"}}, 0);
+    DropDown& choice = *bar;
+    choice.SetCompact(true);
+    s.frame.SetContent(std::make_unique<Probe>());
+    s.frame.SetBar(std::move(bar));
+    s.scene.Layout();
+    const Rect narrow = choice.WindowBounds();
+    CHECK(narrow.h < PanelFrame::kTitleHeight && Near(narrow.Center().y, 80 + PanelFrame::kTitleHeight / 2, 0.5f));
+    choice.SetSelected(1);
+    s.scene.Layout();
+    const Rect wide = choice.WindowBounds();
+    CHECK(wide.Right() == narrow.Right() && wide.w > narrow.w && wide.x > 100 + 16 + 12);
+    // The bar is still for grabbing beside it.
+    s.Click({120, 100});
+    CHECK(s.grabs == 1 && !choice.IsOpen());
+    s.time += 1;
+    s.Click(wide.Center());
+    CHECK(choice.IsOpen() && s.grabs == 1);
+    s.scene.ClosePopup();
+    s.Run(0.3);
+
+    View* holder = choice.Parent();
+    s.frame.RetireContent();
+    s.Click(wide.Center());
+    CHECK(!s.scene.Popup());
+    s.time += 1;
+    s.frame.SetCollapsed(true);
+    s.frame.GlideTo({100, 80, 200, PanelFrame::kTitleHeight}, 0.2f);
+    s.Run(0.3);
+    CHECK(holder->Children().empty());
 }
 
 // Once the content has been retired, nothing in it calls back: not the slider that is in the hand at that

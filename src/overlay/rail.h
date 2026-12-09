@@ -1,8 +1,7 @@
-// The bar at the left edge of the overlay: a button for each panel, grouped by what the user is after. An open
-// panel's button is in the accent colour with a mark beside it; its name shows while the pointer is there.
+// The bar at the left edge of the overlay: a button for each panel, with its icon and its name, those for the same purpose
+// together. The button of an open panel is filled.
 #pragma once
 
-#include <cstdint>
 #include <functional>
 #include <vector>
 
@@ -16,19 +15,14 @@ public:
     explicit Rail(const Panels& panels);
 
     void SetOpen(const Panel& panel, bool open);
+    // Where the screen is too low for all of them with their names, the buttons are lower and have the names as tips.
+    void SetNames(bool names);
     std::function<void(Panel& panel)> onClick;
-
-protected:
-    void OnReset() override;
 
 private:
     class Button;
 
-    void ShowName(const Button& button);
-    void HideName();
-
     std::vector<Button*> buttons_;
-    uint64_t name_ = 0;  // the layer with the name in it, or 0
 };
 
 }  // namespace mixbar::overlay
