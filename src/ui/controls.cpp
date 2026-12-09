@@ -46,6 +46,7 @@ Label::Label(std::wstring text, TextStyle style) : text_(std::move(text), style)
 
 void Label::SetText(std::wstring text) {
     if (!text_.SetText(std::move(text))) return;
+    if (tips_) SetTip(L"");
     Invalidate();
     InvalidateLayout();
 }
@@ -62,7 +63,19 @@ void Label::SetColor(Color color) {
     Invalidate();
 }
 
+bool Label::Trimmed() const {
+    TextBlock all(Text(), text_.Style());
+    all.SetWrap(wrap_);
+    const Size size = all.Measure(wrap_ ? Bounds().w : kUnbounded);
+    return wrap_ ? size.h > Bounds().h + 0.5f : size.w > Bounds().w + 0.5f;
+}
+
+void Label::OnHoverChanged() {
+    if (tips_ && Hovered()) SetTip(Trimmed() ? Text() : L"");
+}
+
 void Label::SetWrap(bool wrap, int maxLines) {
+    wrap_ = wrap;
     const bool lines = text_.SetMaxLines(maxLines);
     if (text_.SetWrap(wrap) || lines) InvalidateLayout();
 }
@@ -165,6 +178,12 @@ void IconButton::SetQuiet(bool quiet) {
     Invalidate();
 }
 
+void IconButton::SetInk(std::optional<Color> ink) {
+    if (ink == ink_) return;
+    ink_ = ink;
+    Invalidate();
+}
+
 void IconButton::SetFilled(bool filled) {
     if (filled == filled_) return;
     filled_ = filled;
@@ -191,10 +210,13 @@ void IconButton::Paint(Canvas& canvas) {
         else canvas.Glyph(glyph_, r, glyphSize_, ink);
         return;
     }
-    const Color fill = tint_ ? Surface(tint_->Alpha(0.15f), tint_->Alpha(0.24f), tint_->Alpha(0.11f))
-                             : Surface(White(0), theme::kHover, theme::kPress);
+    const Color fill = tint_  ? Surface(tint_->Alpha(0.15f), tint_->Alpha(0.24f), tint_->Alpha(0.11f))
+                       : ink_ ? Surface(ink_->Alpha(0), ink_->Alpha(0.16f), ink_->Alpha(0.10f))
+                              : Surface(White(0), theme::kHover, theme::kPress);
     canvas.Fill(r, radius, fill);
-    const Color icon = tint_ ? *tint_ : Mix(quiet_ ? theme::kTextFaint : White(0.78f), White(1), Light());
+    const Color icon = tint_  ? *tint_
+                       : ink_ ? Mix(ink_->Alpha(0.8f * ink_->a), *ink_, Light())
+                              : Mix(quiet_ ? theme::kTextFaint : White(0.78f), White(1), Light());
     canvas.Glyph(glyph_, r, glyphSize_, Down() ? icon.Alpha(icon.a * 0.7f) : icon);
 }
 

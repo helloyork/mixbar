@@ -259,7 +259,7 @@ struct Devices {
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"output-" + name;
-        shot.large = {560, 620};
+        shot.large = {620, 420};
         shot.make = [d = *this](Surroundings& around) {
             auto outputs = std::make_shared<Outputs>(around.services, d.system);
             for (const std::wstring& id : d.skipped) outputs->SetSkipped(id, true);
@@ -273,49 +273,67 @@ struct Devices {
 std::vector<Shot> OutputShots() {
     using audio::DeviceForm;
     const audio::OutputList usual = {{L"1", L"扬声器", L"Realtek(R) Audio", DeviceForm::Speakers},
-                                     {L"2", L"头戴式耳机", L"WH-1000XM5", DeviceForm::Headphones},
+                                     {L"2", L"头戴式耳机", L"3- WH-1000XM5", DeviceForm::Headphones},
                                      {L"3", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
-                                     {L"4", L"Steam Streaming Speakers", L"Steam Streaming Speakers", DeviceForm::Speakers}};
-    std::vector<Shot> shots;
-    const auto point = [](PanelStage& stage) {
-        if (auto* list = FindView<ui::List>(*stage.content)) {
-            const ui::Rect row = list->Content().Children()[1]->WindowBounds();
-            stage.scene.PointerMove({row.x + 80, row.Center().y});
-        }
+                                     {L"4", L"数字输出", L"Realtek(R) Audio", DeviceForm::Digital}};
+    const auto tile = [](PanelStage& stage, const wchar_t* id) -> ui::View* {
+        const auto* tiles = FindView<ui::TileList>(*stage.content);
+        return tiles ? tiles->RowFor(id) : nullptr;
     };
+    std::vector<Shot> shots;
     Devices d;
     d.system->Set(usual, L"2");
     d.skipped = {L"4"};
     shots.push_back(d.Make(L"usual"));
-    shots.back().pose = point;
+    // The pointer on one that could be left out, and on the button of the one that is in use.
+    shots.push_back(d.Make(L"hover"));
+    shots.back().pose = [tile](PanelStage& stage) {
+        stage.scene.PointerMove(tile(stage, L"1")->WindowBounds().Center());
+    };
+    shots.push_back(d.Make(L"hover-current"));
+    shots.back().pose = [tile](PanelStage& stage) {
+        const ui::Rect r = tile(stage, L"2")->WindowBounds();
+        stage.scene.PointerMove({r.Right() - 22, r.y + 22});
+    };
 
     Devices calls;
     calls.system->Set(usual, L"1", L"2");
+    calls.skipped = {L"1"};  // in use and left out
     shots.push_back(calls.Make(L"calls"));
 
     Devices slow;
     slow.system->Set(usual, L"1");
     slow.system->wait = true;
     shots.push_back(slow.Make(L"switching"));
-    shots.back().pose = [](PanelStage& stage) {
-        auto* list = FindView<ui::List>(*stage.content);
-        const ui::Rect row = list->Content().Children()[0]->WindowBounds();
-        stage.scene.PointerDown({row.x + 80, row.Center().y});
-        stage.scene.PointerUp({row.x + 80, row.Center().y});
-    };
+    shots.back().pose = [tile](PanelStage& stage) { stage.Click(tile(stage, L"3")->WindowBounds().Center()); };
 
     Devices many;
     audio::OutputList list;
     for (int i = 0; i < 14; ++i) {
         const std::wstring id = std::to_wstring(i);
-        list.push_back({id, i % 3 == 0 ? Fmt(L"%d - 名字很长的输出设备，写满一整行还不够 (S/PDIF)", i + 10) : Fmt(L"%d - Line", i + 10),
+        list.push_back({id, i % 3 == 0 ? Fmt(L"名字很长的输出设备，写满一整行还不够 %d (S/PDIF)", i + 10) : Fmt(L"Line %d", i + 10),
                         i % 3 == 1 ? L"" : L"Focusrite Scarlett 18i20 USB Audio Interface (3rd Generation)",
                         static_cast<DeviceForm>(i % 6)});
-        many.skipped.push_back(id);
+        if (i % 4 == 2) many.skipped.push_back(id);
     }
     many.system->Set(list, L"3", L"0");
     shots.push_back(many.Make(L"many"));
+    shots.back().pose = [](PanelStage& stage) {
+        stage.scene.PointerMove(FindView<ui::TileList>(*stage.content)->WindowBounds().Center());
+    };
 
+    // Two displays of a kind, and one device that Windows has met at two sockets.
+    Devices twins;
+    twins.system->Set({{L"1", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
+                       {L"2", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
+                       {L"3", L"扬声器", L"2- Gaming Headset", DeviceForm::Speakers},
+                       {L"4", L"扬声器", L"3- Gaming Headset", DeviceForm::Headset}},
+                      L"1");
+    shots.push_back(twins.Make(L"twins"));
+
+    Devices one;
+    one.system->Set({usual[0]}, L"1");
+    shots.push_back(one.Make(L"one"));
     Devices none;
     none.system->Set({}, L"");
     shots.push_back(none.Make(L"none"));

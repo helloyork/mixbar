@@ -28,15 +28,21 @@ public:
     void SetColor(Color color);  // else kText, and kTextDim for a Caption
     void SetWrap(bool wrap, int maxLines = 0);  // see TextBlock
     void SetTextAlign(TextAlign align);
-    bool Trimmed() const { return text_.Trimmed(); }
+    // Whether it is cut short in the room it has been given.
+    bool Trimmed() const;
+    // Takes the pointer, and has all of the text for its tip when it is cut short.
+    void SetTipWhenTrimmed(bool tips) { tips_ = tips; }
 
 protected:
     Size OnMeasure(Size available) override;
     void Paint(Canvas& canvas) override;
+    bool TakesPointer() const override { return tips_; }
+    void OnHoverChanged() override;
 
 private:
     TextBlock text_;
     std::optional<Color> color_;
+    bool wrap_ = false, tips_ = false;
 };
 
 // A glyph by its code point in Segoe Fluent Icons.
@@ -96,6 +102,8 @@ public:
     void SetTint(std::optional<Color> tint);
     // For one that is in every row, or that is seldom needed: faint until the pointer is on it. A tint wins.
     void SetQuiet(bool quiet);
+    // For one that lies on a colour, where white may not be seen: the icon, and what lights up behind it.
+    void SetInk(std::optional<Color> ink);
     // Filled with the accent: something that is on, or what the panel is for. Grey while it cannot be used. Wins over
     // both.
     void SetFilled(bool filled);
@@ -109,7 +117,7 @@ protected:
 private:
     wchar_t glyph_;
     float glyphSize_;
-    std::optional<Color> tint_;
+    std::optional<Color> tint_, ink_;
     bool quiet_ = false, filled_ = false, round_ = false;
 };
 

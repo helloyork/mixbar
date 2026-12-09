@@ -67,6 +67,60 @@ TEST(OutputNamesReadAsInWindows) {
     CHECK(audio::ShortName(Device(L"1", L"扬声器", L""), {Device(L"1", L"扬声器", L""), usb}) == L"扬声器");
 }
 
+TEST(OutputLabelsSplitTheNameAtItsBrackets) {
+    const auto label = [](const OutputDevice& d, const OutputList& all = {}) {
+        const OutputLabel l = LabelOutput(d, all);
+        return l.name + L" / " + l.kind;
+    };
+    CHECK(label(kSpeakers) == L"Realtek(R) Audio / 扬声器");
+    CHECK(label(kHeadphones) == L"WH-1000XM4 / 头戴式耳机");
+    // A display is known by its own name, and nobody knows the graphics card by its sound.
+    CHECK(label(kMonitor) == L"QHD Monitor / 显示器");
+    CHECK(label(Device(L"x", L"", L"NVIDIA High Definition Audio", 0, DeviceForm::Display)) == L"NVIDIA High Definition Audio / ");
+    CHECK(label(Device(L"x", L"USB DAC", L"USB DAC")) == L"USB DAC / ");
+    CHECK(label(Device(L"x", L"USB DAC", L"")) == L"USB DAC / ");
+    CHECK(label(Device(L"x", L"", L"USB DAC")) == L"USB DAC / ");
+    CHECK(label(Device(L"x", L"", L"")) == L" / ");
+
+    // The number of a socket, and what only looks like one.
+    CHECK(label(Device(L"x", L"Speakers", L"3- Gaming Headset")) == L"Gaming Headset / Speakers");
+    CHECK(label(Device(L"x", L"12 - QHD Monitor", L"AMD", 0, DeviceForm::Display)) == L"QHD Monitor / 显示器");
+    CHECK(label(Device(L"x", L"3-Way", L"2i2 USB")) == L"2i2 USB / 3-Way");
+    CHECK(label(Device(L"x", L"7.1", L"3- ")) == L"3-  / 7.1");
+    CHECK(label(Device(L"x", L"- Line", L"42")) == L"42 / - Line");
+}
+
+TEST(OutputLabelsTellAllDevicesApart) {
+    const OutputDevice digital = Device(L"d", L"数字输出", L"Realtek(R) Audio", 0, DeviceForm::Digital);
+    const OutputDevice headset = Device(L"1", L"扬声器", L"Gaming Headset"), again = Device(L"2", L"扬声器", L"2- Gaming Headset"),
+                       third = Device(L"3", L"扬声器", L"3- Gaming Headset");
+    const OutputDevice amd = Device(L"a", L"QHD Monitor", L"AMD", 0, DeviceForm::Display);
+    const OutputDevice twin = Device(L"n", L"QHD Monitor", L"NVIDIA High Definition Audio", 0, DeviceForm::Display);
+    const auto is = [](const OutputDevice& d, const OutputList& all, const wchar_t* name, const wchar_t* kind) {
+        return LabelOutput(d, all) == OutputLabel{name, kind};
+    };
+    // On one adapter, the second line tells them apart.
+    CHECK(is(digital, {kSpeakers, digital}, L"Realtek(R) Audio", L"数字输出"));
+    // The numbers are there as soon as they are needed, and only for those that need them.
+    CHECK(is(third, {third, kSpeakers}, L"Gaming Headset", L"扬声器"));
+    CHECK(is(third, {headset, third}, L"3- Gaming Headset", L"扬声器") && is(headset, {headset, third}, L"Gaming Headset", L"扬声器"));
+    CHECK(is(again, {again, third}, L"2- Gaming Headset", L"扬声器") && is(kSpeakers, {again, third, kSpeakers}, L"Realtek(R) Audio", L"扬声器"));
+    // Two displays of a kind: on two graphics cards, and on one, where Windows does not tell them apart either.
+    CHECK(is(amd, {amd, kMonitor}, L"QHD Monitor", L"AMD"));
+    CHECK(is(kMonitor, {kMonitor, twin}, L"QHD Monitor", L"显示器"));
+    CHECK(is(twin, {kMonitor, twin}, L"QHD Monitor (2)", L"显示器"));
+    const OutputList all = {kSpeakers, digital, headset, again, third, amd, kMonitor, twin, kHeadphones};
+    for (const OutputDevice& a : all)
+        for (const OutputDevice& b : all)
+            CHECK(a.id == b.id || (LabelOutput(a, all) != LabelOutput(b, all) && OutputName(a, all) != OutputName(b, all)));
+
+    // In one line.
+    CHECK(OutputName(kSpeakers, {kSpeakers, kHeadphones}) == L"Realtek(R) Audio");
+    CHECK(OutputName(kSpeakers, {kSpeakers, digital}) == L"扬声器" && OutputName(digital, {kSpeakers, digital}) == L"数字输出");
+    CHECK(OutputName(kSpeakers, {kSpeakers, digital, headset}) == L"扬声器 (Realtek(R) Audio)");
+    CHECK(OutputName(kMonitor, {}) == L"QHD Monitor");
+}
+
 TEST(OutputReleaseGoesRoundAllDevicesInOrder) {
     // Each release makes the device it went to the default; from anywhere, three releases come back.
     std::wstring current = L"s", visited;
@@ -86,14 +140,14 @@ TEST(OutputReleaseWithOneDeviceOrNoneSaysSo) {
     none.SetDevices({});
     CHECK(none.Release().kind == Kind::NoDevices);
     none.Scroll(-1);
-    CHECK(Shown(none) == L"— 没有输出设备");
+    CHECK(Shown(none) == L"— 无输出设备");
     CHECK(none.Release().kind == Kind::NoDevices);
 
     OutputChoice one;
     one.SetDevices(With({kSpeakers}, L"s"));
     CHECK(one.Release().kind == Kind::OnlyOne);
     one.Scroll(3);
-    CHECK(Shown(one) == L"— 没有其他设备");
+    CHECK(Shown(one) == L"— 无其他设备");
     CHECK(one.Release().kind == Kind::OnlyOne);
     CHECK(one.Release().device.id == L"s");
 }
@@ -216,23 +270,24 @@ TEST(OutputPickThatIsDefaultForSomeRolesOnlyIsStillSwitchedTo) {
 
 TEST(OutputNoticesSayWhatHappened) {
     using Tone = ui::Notice::Tone;
-    const ui::Notice ok = OutputNotice({Kind::Switch, kHeadphones}, {audio::kAllRoles, S_OK});
-    CHECK(ok.title == L"头戴式耳机 (WH-1000XM4)");
-    CHECK(ok.text == L"已设为输出设备");
+    const OutputList all = Three(L"s");
+    const ui::Notice ok = OutputNotice({Kind::Switch, kHeadphones}, {audio::kAllRoles, S_OK}, all);
+    CHECK(ok.title == L"WH-1000XM4" && ok.text.empty());  // where the sound is now, and nothing else
     CHECK(ok.tone == Tone::Plain);
     CHECK(ok.glyph == audio::Glyph(DeviceForm::Headphones) && ok.glyph != audio::Glyph(DeviceForm::Speakers));
 
-    const ui::Notice partly = OutputNotice({Kind::Switch, kHeadphones}, {audio::kConsole | audio::kMultimedia, E_FAIL});
-    CHECK(partly.text.find(L"通话") != std::wstring::npos);
+    const ui::Notice partly = OutputNotice({Kind::Switch, kHeadphones}, {audio::kConsole | audio::kMultimedia, E_FAIL}, all);
+    CHECK(partly.text == L"通话设备未切换" && partly.tone == Tone::Plain);
 
     // Accepted by the system and then not done, or done for one role only: not a success.
-    CHECK(OutputNotice({Kind::Switch, kHeadphones}, {0, S_OK}).tone == Tone::Quiet);
-    CHECK(OutputNotice({Kind::Switch, kHeadphones}, {audio::kMultimedia, S_OK}).text == L"未能设为输出设备");
+    CHECK(OutputNotice({Kind::Switch, kHeadphones}, {0, S_OK}, all).tone == Tone::Quiet);
+    CHECK(OutputNotice({Kind::Switch, kHeadphones}, {audio::kMultimedia, S_OK}, all).text == L"切换失败");
 
-    CHECK(!OutputNotice({Kind::NoDevices, {}}, {}).title.empty());
-    for (Kind k : {Kind::NoDevices, Kind::OnlyOne, Kind::AllSkipped, Kind::Already, Kind::Gone}) {
-        const ui::Notice n = OutputNotice({k, kSpeakers}, {});
-        CHECK(!n.text.empty() && n.tone == Tone::Quiet && n.glyph);
+    const ui::Notice none = OutputNotice({Kind::NoDevices, {}}, {}, {});
+    CHECK(none.title == L"无输出设备" && none.text.empty() && none.tone == Tone::Quiet && none.glyph);
+    for (Kind k : {Kind::OnlyOne, Kind::AllSkipped, Kind::Already, Kind::Gone}) {
+        const ui::Notice n = OutputNotice({k, kSpeakers}, {}, all);
+        CHECK(n.title == L"Realtek(R) Audio" && !n.text.empty() && n.tone == Tone::Quiet && n.glyph);
     }
 }
 
@@ -330,7 +385,10 @@ TEST(OutputSwitchesTakeTurnsAndEachIsReported) {
     const auto take = [&](const OutputDevice& d) {
         OutputChoice c;
         c.Pick(d);
-        s.outputs->Switch(std::move(c), nullptr, [&done, id = d.id] { done.push_back(id); });
+        s.outputs->Switch(std::move(c), nullptr, [&done, id = d.id](unsigned roles) {
+            done.push_back(id);
+            CHECK(roles == audio::kAllRoles);  // also for the one that was there already
+        });
     };
     take(kHeadphones);
     take(kHeadphones);  // pressed twice: there already when its turn comes
@@ -341,5 +399,15 @@ TEST(OutputSwitchesTakeTurnsAndEachIsReported) {
     HandlePosted();
     CHECK(s.system->switchedTo == (std::vector<std::wstring>{L"h", L"m"}));
     CHECK(done == (std::vector<std::wstring>{L"h", L"h", L"m"}) && s.notices.shown.size() == 3);
-    CHECK(s.notices.shown[0].text == L"已设为输出设备" && s.notices.shown[1].text == L"已经是当前输出设备");
+    CHECK(s.notices.shown[0].text.empty() && s.notices.shown[1].text == L"当前设备");
+    CHECK(s.notices.shown[0].title == L"WH-1000XM4" && s.notices.shown[2].title == L"QHD Monitor");
+
+    unsigned roles = 99;
+    s.system->refuse = true;
+    OutputChoice c;
+    c.Pick(kSpeakers);
+    s.outputs->Switch(std::move(c), nullptr, [&](unsigned r) { roles = r; });
+    s.system->Finish();
+    HandlePosted();
+    CHECK(roles == 0 && s.notices.shown.back().text == L"切换失败");
 }

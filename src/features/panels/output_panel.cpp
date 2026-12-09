@@ -4,65 +4,99 @@
 
 #include "ui/controls.h"
 #include "ui/layout.h"
-#include "ui/picture.h"
-#include "ui/scene.h"
 #include "ui/scroll.h"
 
 namespace mixbar {
-
-std::wstring OutputStatus(const audio::OutputDevice& device) {
-    const bool calls = (device.roles & audio::kCommunications) != 0;
-    if (device.IsDefault()) return calls ? L"当前输出" : L"当前输出，通话除外";
-    return calls ? L"通话使用此设备" : L"";
-}
 
 namespace {
 
 using namespace ui;
 
-constexpr wchar_t kSpeakers = 0xE7F5;
+constexpr wchar_t kSpeakers = 0xE7F5, kHide = 0xED1A, kPhone = 0xE717;
 
-// Most switches are over before anybody could read that they are going on.
-constexpr double kPatience = 0.25;
+constexpr float kTileWidth = 150, kTileHeight = 92;  // at least this wide
 
-class DeviceRow : public ListRow {
+// An icon with a tip on something that is pressed as a whole: a press on it is a press on that.
+class Badge : public Pressable {
 public:
-    DeviceRow() : ListRow(12) {
-        SetPadding({10, 0, 12, 0});
-        SetHeight(52);
-        icon_ = &Add<Picture>();
-        icon_->SetSize(28, 28);
-        auto& words = Add<Column>();
-        words.SetGrow(1);
-        name_ = &words.Add<Label>(L"", TextStyle::Body);
-        auto& line = words.Add<Row>(8.0f);
-        status_ = &line.Add<Label>(L"", TextStyle::Caption);
-        adapter_ = &line.Add<Label>(L"", TextStyle::Caption);
-        adapter_->SetGrow(1);
-        rotates_ = &Add<Toggle>();
-        rotates_->onChange = [this](bool on) { Call(onRotates, on); };
+    explicit Badge(wchar_t glyph) {
+        SetSize(24, 24);
+        icon_ = &Add<Icon>(glyph, 16.0f);
     }
-    std::function<void(bool on)> onRotates;
+    void SetColor(Color color) { icon_->SetColor(color); }
 
-    void Bind(const audio::OutputDevice& d, bool rotates, bool switching) {
-        icon_->SetGlyph(audio::Glyph(d.form));
-        // Either part may be missing, and many drivers say the same in both.
-        name_->SetText(d.name.empty() ? d.adapter : d.name);
-        adapter_->SetText(d.name.empty() || d.adapter == d.name ? L"" : d.adapter);
-        adapter_->SetVisible(!adapter_->Text().empty());
-        status_->SetText(switching ? L"正在切换…" : OutputStatus(d));
-        status_->SetVisible(!status_->Text().empty());
-        status_->SetColor(switching ? theme::kText : theme::Accent().bright);
-        rotates_->SetOn(rotates);
-        SetCurrent(d.IsDefault());
+protected:
+    void OnLayout() override { icon_->Arrange({4, 4, 16, 16}); }
+
+private:
+    Icon* icon_;
+};
+
+class DeviceTile : public Tile {
+public:
+    DeviceTile() {
+        auto& all = Add<Column>();
+        all.SetPadding({kPad, kPad, kPad, kPad - 2});
+        auto& top = all.Add<Row>(4.0f);
+        glyph_ = &top.Add<Icon>(wchar_t(0), 24.0f);
+        calls_ = &top.Add<Badge>(kPhone);
+        calls_->SetTip(L"通话设备");
+        calls_->onClick = [this] { Call(onClick); };
+        all.Add<View>().SetGrow(1);
+        name_ = &all.Add<Label>(L"", TextStyle::Strong);
+        kind_ = &all.Add<Label>(L"", TextStyle::Caption);
+        kind_->SetHeight(LineHeight(TextStyle::Caption));  // also without a text: the names are all at one height
+        skip_ = &Add<IconButton>(kHide);
+        skip_->onClick = [this] { Call(onSkip, !skipped_); };
+    }
+    std::function<void(bool skipped)> onSkip;
+
+    void Bind(const audio::OutputDevice& d, const OutputLabel& label, bool current, bool calls, bool skipped) {
+        full_ = audio::FullName(d);
+        skipped_ = skipped;
+        glyph_->SetGlyph(audio::Glyph(d.form));
+        name_->SetText(label.name);
+        kind_->SetText(label.kind);
+        calls_->SetVisible(calls);
+        skip_->SetTip(skipped ? L"加入轮盘切换" : L"从轮盘切换中排除");
+        SetMark(current ? Mark::Chosen : Mark::None);
+        SetFaint(skipped);
+        OnLook();
+        ShowButton();
+    }
+
+protected:
+    void OnLayout() override {
+        Tile::OnLayout();
+        constexpr float kButton = 28, kEdge = 8;
+        skip_->Arrange({Bounds().w - kEdge - kButton, kEdge, kButton, kButton});
+    }
+    void OnHoverChanged() override {
+        Tile::OnHoverChanged();
+        ShowButton();
+        if (Hovered()) SetTip(name_->Trimmed() || kind_->Trimmed() ? full_ : L"");
+    }
+    void OnLook() override {
+        glyph_->SetColor(Ink());
+        name_->SetColor(Ink());
+        kind_->SetColor(InkDim());
+        calls_->SetColor(InkDim());
+        skip_->SetInk(GetMark() == Mark::Chosen ? Ink() : theme::kText);
     }
 
 private:
-    Picture* icon_;
+    static constexpr float kPad = 12;
+
+    // A device that is left out always says so; for the others it is something that can be done.
+    void ShowButton() { skip_->SetVisible(skipped_ || Hovered()); }
+
+    std::wstring full_;
+    bool skipped_ = false;
+    Icon* glyph_;
+    Badge* calls_;
     Label* name_;
-    Label* status_;
-    Label* adapter_;
-    Toggle* rotates_;
+    Label* kind_;
+    IconButton* skip_;
 };
 
 class OutputPanel : public Panel {
@@ -72,29 +106,18 @@ public:
                            .title = L"输出设备",
                            .glyph = kSpeakers,
                            .intent = Intent::Control,
-                           .size = {360, 344},   // four devices
-                           .least = {280, 242},  // two
+                           .size = {344, 246},   // four devices
+                           .least = {200, 146},  // one
                            .openAtFirst = true}),
           outputs_(std::move(outputs)) {}
 
     std::unique_ptr<View> CreateView() override {
         auto content = std::make_unique<Column>();
-        head_ = &content->Add<Row>(8.0f);
-        head_->SetPadding({18, 10, 20, 0});
-        auto& what = head_->Add<Label>(L"选择播放声音的位置", TextStyle::Caption);
-        what.SetGrow(1);
-        head_->Add<Label>(L"参与轮换", TextStyle::Caption);
-        list_ = &content->Add<List>();
-        list_->SetGrow(1);
-        list_->Content().SetPadding({8, 6, 8, 8});
-        list_->Content().SetGap(2);
+        tiles_ = &content->Add<TileList>(kTileWidth, kTileHeight);
+        tiles_->SetGrow(1);
+        tiles_->Content().SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding - 1});
         nothing_ = &content->Add<Placeholder>(L"无输出设备");
         nothing_->SetGrow(1);
-        foot_ = &content->Add<Column>();
-        foot_->Add<Divider>();
-        auto& note = foot_->Add<Label>(L"轮盘上的「输出设备」只在参与轮换的设备之间切换。", TextStyle::Caption);
-        note.SetWrap(true);
-        note.SetMargin({18, 9, 18, 11});
 
         alive_ = std::make_shared<int>(0);
         watch_ = outputs_->Watch([this](const audio::OutputList& devices) {
@@ -108,49 +131,49 @@ public:
     void DestroyView() override {
         watch_.reset();
         alive_.reset();
-        switching_ = {};
-        head_ = nullptr;
-        list_ = nullptr;
+        switching_.clear();
+        tiles_ = nullptr;
         nothing_ = nullptr;
-        foot_ = nullptr;
     }
 
     void Refresh() override {
-        if (!list_) return;
-        const bool none = devices_.empty();
-        head_->SetVisible(!none);
-        list_->SetVisible(!none);
-        foot_->SetVisible(!none);
-        nothing_->SetVisible(none && known_);  // until then, nothing is better than a guess
+        if (!tiles_) return;
+        tiles_->SetVisible(!devices_.empty());
+        nothing_->SetVisible(devices_.empty() && known_);  // until then, nothing is better than a guess
+        const auto is = [&](const std::wstring& id) {
+            return std::any_of(devices_.begin(), devices_.end(), [&](const audio::OutputDevice& d) { return d.id == id; });
+        };
+        const bool switching = is(switching_);
         const std::vector<std::wstring> skipped = outputs_->Skipped();
-        list_->Sync<DeviceRow>(devices_, [](const audio::OutputDevice& d) { return d.id; },
-                               [&](DeviceRow& row, const audio::OutputDevice& d) {
-                                   row.Bind(d, std::find(skipped.begin(), skipped.end(), d.id) == skipped.end(),
-                                            switching_.late && switching_.id == d.id);
-                                   row.onClick = [this, d] { Choose(d); };
-                                   row.onRotates = [this, id = d.id](bool on) { outputs_->SetSkipped(id, !on); };
-                               });
+        tiles_->Sync<DeviceTile>(
+            devices_, [](const audio::OutputDevice& d) { return d.id; },
+            [&](DeviceTile& tile, const audio::OutputDevice& d) {
+                const bool skip = std::find(skipped.begin(), skipped.end(), d.id) != skipped.end();
+                const bool calls = !switching && !d.IsDefault() && (d.roles & audio::kCommunications) != 0;
+                tile.Bind(d, LabelOutput(d, devices_), switching ? d.id == switching_ : d.IsDefault(), calls, skip);
+                tile.onClick = [this, d] { Choose(d); };
+                tile.onSkip = [this, id = d.id](bool skipIt) {
+                    outputs_->SetSkipped(id, skipIt);
+                    Refresh();
+                };
+            });
     }
 
 private:
+    // It is marked at once, and stays so unless nothing comes of it.
     void Choose(const audio::OutputDevice& device) {
         OutputChoice choice;
         choice.Pick(device);
-        switching_ = {device.id, ++switches_, false};
-        const auto mine = [this, turn = switches_, alive = std::weak_ptr<int>(alive_)] {
-            return !alive.expired() && switching_.turn == turn;
-        };
-        outputs_->Switch(std::move(choice), services_.shell.Foreground(), [this, mine] {
-            if (!mine()) return;
-            switching_ = {};
-            Refresh();
-        });
-        if (Scene* scene = list_->GetScene())
-            scene->After(kPatience, [this, mine] {
-                if (!mine()) return;
-                switching_.late = true;
-                Refresh();
-            });
+        switching_ = device.id;
+        outputs_->Switch(std::move(choice), services_.shell.Foreground(),
+                         [this, id = device.id, turn = ++switches_, alive = std::weak_ptr<int>(alive_)](unsigned roles) {
+                             if (alive.expired() || turn != switches_) return;
+                             switching_.clear();
+                             // The watch will say the same in a moment; until then the mark must not jump back.
+                             for (audio::OutputDevice& d : devices_) d.roles = d.id == id ? d.roles | roles : d.roles & ~roles;
+                             Refresh();
+                         });
+        Refresh();
     }
 
     const std::shared_ptr<Outputs> outputs_;
@@ -158,18 +181,12 @@ private:
     // What was last known stays from one view to the next, and is corrected a moment after it is shown.
     audio::OutputList devices_;
     bool known_ = false;
+    int switches_ = 0;
 
     // Only with a view.
-    struct Switching {
-        std::wstring id;  // the device that was clicked last, until that is done
-        int turn = 0;
-        bool late = false;  // it takes long enough to say so
-    } switching_;
-    int switches_ = 0;
-    Row* head_ = nullptr;
-    List* list_ = nullptr;
+    std::wstring switching_;  // the device that was clicked last, until that is done
+    TileList* tiles_ = nullptr;
     Placeholder* nothing_ = nullptr;
-    Column* foot_ = nullptr;
     std::shared_ptr<int> alive_;
     std::shared_ptr<void> watch_;
 };
