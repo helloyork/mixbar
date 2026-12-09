@@ -395,7 +395,6 @@ private:
         device_->Bind(shown_.name, shown_.glyph, shown_.volume, shown_.muted);
     }
 
-
     const std::shared_ptr<audio::Sessions> sessions_;
     const std::shared_ptr<SoloStatus> solo_;
     audio::MasterVolume master_;

@@ -96,7 +96,11 @@ void MuteButton::Set(ProgramMutes::State state) {
 
 Color SteadyBar(Color accentFill) {
     Color c = accentFill;
-    for (float dark = 0; dark < 1 && Contrast(White(1), c) < 4.5f; dark += 0.02f) c = Mix(accentFill, theme::kBody, dark);
+    // Several such bars together are a large area, so none of them is as strong as a button. Light accents go further down.
+    for (float dark = 0.5f; dark < 1; dark += 0.02f) {
+        c = Mix(accentFill, theme::kBody, dark);
+        if (Contrast(White(1), c) >= 4.5f) break;
+    }
     return c;
 }
 
