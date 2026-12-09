@@ -17,7 +17,7 @@ try {
 
     $null = Stop-Mixbar
     [Sound]::SetDefault($devices[0])
-    Set-Panels @('volume', 'output') @{ volume = 100, 60, 380, 460; output = 520, 60, 360, 344 }
+    Set-Panels @('volume', 'output') @{ volume = 100, 60, 575, 400; output = 700, 60, 344, 246 }
     Remove-Item "$MixbarData\settings.json", "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     $log = Get-NewLog
@@ -52,53 +52,57 @@ try {
     [Desk]::Tap($VK.Esc); Start-Sleep -Milliseconds 300; Release-Wheel; Start-Sleep -Milliseconds 500
     Check 'Esc instead of letting go switches nothing' ((Get-Place) -eq $from) "$(Get-Place)"
 
-    # ---- the panel at 520,60: a row for each device
+    # ---- the panel at 700,60: a tile for each device, 154 by 92, two in a line with 8 between them
+    function Click-Tile([int]$i) { Click-At (700 + 14 + 162 * ($i % 2) + 60) (60 + 40 + 100 * [Math]::Floor($i / 2) + 72) }
+    # The button in its corner, which is there when the pointer is.
+    function Click-Corner([int]$i) { Click-At (700 + 14 + 162 * ($i % 2) + 132) (60 + 40 + 100 * [Math]::Floor($i / 2) + 22) }
     $null = Show-Overlay
-    Look 'output-panel' 'the output panel with all devices, the current one marked; the volume panel beside it'
+    Look 'output-panel' 'the output panel with all devices, the current one filled; the volume panel beside it'
     foreach ($i in 0, 2, 1) {
-        Click-At (520 + 100) (60 + 106 + 54 * $i)
+        Click-Tile $i
         $at = Wait-Place $i
         Check "a click in the panel switches to device $i" ($at -eq $i) "$at"
         Start-Sleep -Milliseconds 400
     }
 
-    # ---- "in the rotation" off for device 2
-    Click-At (520 + 319) (60 + 106 + 54 * 2)
+    # ---- device 2 is left out of what the sector goes through
+    Click-Corner 2
     $off = Wait-For { (Read-Shared "$MixbarData\settings.json") -match [regex]::Escape($devices[2].Replace('\', '\\')) } 4000
-    Check 'the switch of device 2 is in settings.json' $off (Read-Shared "$MixbarData\settings.json")
-    Look 'output-skip' 'the third switch is off, the second device is the current one' @(520, 60, 360, 344)
+    Check 'device 2 is left out in settings.json' $off (Read-Shared "$MixbarData\settings.json")
+    Look 'output-skip' 'the third tile is faint and has an eye that is crossed out, the second is the current one' @(700, 60, 344, 246)
     $null = Hide-Overlay
     $rest = @(0..($n - 1) | Where-Object { $_ -ne 2 })
     $seen = @(for ($k = 0; $k -lt $rest.Count; $k++) { $from = Get-Place; Use-Sector 0; $null = Wait-For { (Get-Place) -ne $from } 3000; Start-Sleep -Milliseconds 600; Get-Place })
     Check 'the sector leaves it out' ($seen -notcontains 2 -and @($seen | Sort-Object -Unique).Count -eq $rest.Count) "$seen"
     $null = Show-Overlay
-    Click-At (520 + 100) (60 + 106 + 54 * 2)
+    Click-Tile 2
     $at = Wait-Place 2
     Check 'a click still switches to it' ($at -eq 2) "$at"
-    Click-At (520 + 319) (60 + 106 + 54 * 2)
+    Click-Corner 2
     Start-Sleep -Milliseconds 1200
-    Check 'the switch on again takes it out of settings.json' ((Read-Shared "$MixbarData\settings.json") -notmatch [regex]::Escape($devices[2].Replace('\', '\\'))) (Read-Shared "$MixbarData\settings.json")
+    Check 'the same button again takes it out of settings.json' ((Read-Shared "$MixbarData\settings.json") -notmatch [regex]::Escape($devices[2].Replace('\', '\\'))) (Read-Shared "$MixbarData\settings.json")
 
-    # ---- the master volume at 100,60
+    # ---- the master volume at 100,60: the first strip, with a fader of 199 and a cap of 12
     $id = [Sound]::Defaults()[0]
     [Sound]::SetVolume($id, 0.5)
     Start-Sleep -Milliseconds 500
-    $x = { param($v) [int](100 + 61 + 258 * $v) }
-    [Desk]::MoveTo((& $x 0.5), 60 + 92); Start-Sleep -Milliseconds 150
-    [Desk]::Button($true); [Desk]::Glide((& $x 0.5), 152, (& $x 0.3), 152, 300); Start-Sleep -Milliseconds 100
+    $x = 100 + 46
+    $y = { param($v) [int](60 + 315 - 187 * $v) }
+    [Desk]::MoveTo($x, (& $y 0.5)); Start-Sleep -Milliseconds 150
+    [Desk]::Button($true); [Desk]::Glide($x, (& $y 0.5), $x, (& $y 0.3), 300); Start-Sleep -Milliseconds 100
     $during = [Sound]::Volume($id)
     [Desk]::Button($false); Start-Sleep -Milliseconds 300
-    Check 'the slider sets the master volume while it is dragged' ([Math]::Abs($during - 0.3) -lt 0.02) "$during"
+    Check 'the fader sets the master volume while it is dragged' ([Math]::Abs($during - 0.3) -lt 0.02) "$during"
     Check 'and it stays there' ([Math]::Abs([Sound]::Volume($id) - 0.3) -lt 0.02) "$([Sound]::Volume($id))"
     [Sound]::SetVolume($id, 0.8)
     Start-Sleep -Milliseconds 500
-    Look 'output-volume' 'the master slider is at 80' @(100, 60, 380, 460)
+    Look 'output-volume' 'the master fader is at 80' @(100, 60, 575, 400)
     $other = $devices[0]
     [Sound]::SetVolume($other, 0.25)
-    Click-At (520 + 100) (60 + 106)
+    Click-Tile 0
     $null = Wait-Place 0
     Start-Sleep -Milliseconds 600
-    Look 'output-volume-other' 'the master slider is at 25: the new device has its own volume' @(100, 60, 380, 460)
+    Look 'output-volume-other' 'the master fader is at 25: the new device has its own volume' @(100, 60, 575, 400)
     $null = Hide-Overlay
     Check 'Mixbar is still the same process' ((Get-Process mixbar).Id -eq $mixbar.Id) ''
 } catch {
