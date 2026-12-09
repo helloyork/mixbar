@@ -62,7 +62,7 @@ VolumeEndpoint DefaultVolumeEndpoint() {
     if (SUCCEEDED(device->GetId(&id)) && id) {
         const OutputList all = ListOutputs();
         for (const OutputDevice& d : all)
-            if (d.id == id) found.shortName = ShortName(d, all);
+            if (d.id == id) found.shortName = OutputName(d, all);
     }
     CoTaskMemFree(id);
     return found;

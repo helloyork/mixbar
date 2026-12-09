@@ -18,19 +18,6 @@
 
 namespace mixbar {
 
-// What a device is called, in two parts. Where Windows writes 「扬声器 (Realtek(R) Audio)」, what people know it by is in
-// the brackets.
-struct OutputLabel {
-    std::wstring name;  // what it is plugged into; for a display, the display's own name
-    std::wstring kind;  // what Windows calls the connection, or 「显示器」; empty when there is nothing more to say
-    bool operator==(const OutputLabel&) const = default;
-};
-// Without the number Windows puts before a device it has met at another socket (「3- Gaming Headset」) and whatever else can be
-// done without; but no two devices in `all` get the same label. `device` need not be in it.
-OutputLabel LabelOutput(const audio::OutputDevice& device, const audio::OutputList& all);
-// The same in one line: the name, or whatever tells it from the others when another one has that name too.
-std::wstring OutputName(const audio::OutputDevice& device, const audio::OutputList& all);
-
 // Which device is about to be switched to. It decides and words everything and does nothing, so
 // that it can be tested without devices. Devices may come and go between any two calls.
 class OutputChoice {

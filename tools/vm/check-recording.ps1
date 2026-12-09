@@ -10,7 +10,7 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [string]$Only = '')
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 $music = "$([Environment]::GetFolderPath('MyMusic'))\Mixbar"
-$places = @{ who = 100, 40, 560, 317; noise = 100, 380, 380, 285; replay = 680, 40, 380, 329; output = 1080, 40, 360, 344; volume = 1460, 40, 380, 460 }
+$places = @{ who = 100, 40, 560, 317; noise = 100, 380, 380, 285; replay = 680, 40, 380, 329; output = 1080, 40, 360, 344; volume = 1460, 40, 380, 400 }
 $script:hz = 600
 function Get-Saved { Get-ChildItem "$music\*.wav" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1 }
 # Plays for three seconds, saves, measures. $ms is how long Mixbar may take until it records again.
@@ -117,12 +117,13 @@ try {
         Start-Sleep -Milliseconds 3000
         Look 'rec-service-open' 'three seconds after the restart: outputs, volume and the rest are all there'
         $id = [Sound]::Defaults()[0]
-        Click-At ([int]($places.volume[0] + 61 + 258 * 0.6)) (40 + 92)
+        # The fader of the master volume is the first: 199 high with a cap of 12, its lower end 321 below the panel's upper edge.
+        Click-At ($places.volume[0] + 46) ([int]($places.volume[1] + 321 - 6 - 187 * 0.6))
         Start-Sleep -Milliseconds 400
-        Check 'the master slider works after the restart' ([Math]::Abs([Sound]::Volume($id) - 0.6) -lt 0.03) "$([Sound]::Volume($id))"
+        Check 'the fader of the master volume works after the restart' ([Math]::Abs([Sound]::Volume($id) - 0.6) -lt 0.03) "$([Sound]::Volume($id))"
         [Sound]::SetVolume($id, 1)
         Start-Sleep -Milliseconds 600
-        Look 'rec-service-slider' 'the master slider is at 100: it follows what others set' $places.volume
+        Look 'rec-service-slider' 'the fader of the master volume is at 100: it follows what others set' $places.volume
         $null = Hide-Overlay
     }
     Do-Part 'format' {

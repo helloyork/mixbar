@@ -83,10 +83,59 @@ std::wstring FullName(const OutputDevice& d) {
     return d.name.empty() ? d.adapter : d.name + L" (" + d.adapter + L")";
 }
 
-std::wstring ShortName(const OutputDevice& d, const OutputList& all) {
-    const bool shared = std::any_of(all.begin(), all.end(),
-                                    [&](const OutputDevice& o) { return o.id != d.id && o.name == d.name; });
-    return (shared || d.name.empty()) && !d.adapter.empty() ? d.adapter : d.name;
+namespace {
+
+// 「3- Gaming Headset」 and 「2 - UHD Monitor」 without the number.
+std::wstring WithoutNumber(const std::wstring& s) {
+    size_t i = 0;
+    while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') ++i;
+    if (i == 0) return s;
+    if (i < s.size() && s[i] == L' ') ++i;
+    return i + 2 < s.size() && s[i] == L'-' && s[i + 1] == L' ' ? s.substr(i + 2) : s;
+}
+
+// The label with more and more in it: 0 is the shortest, kFullest has all there is.
+constexpr int kFullest = 2;
+OutputLabel Label(const OutputDevice& d, int detail) {
+    const bool numbers = detail == kFullest;
+    const std::wstring name = numbers ? d.name : WithoutNumber(d.name);
+    const std::wstring adapter = numbers ? d.adapter : WithoutNumber(d.adapter);
+    if (d.form == DeviceForm::Display && !name.empty())
+        return {name, detail == 0 || adapter.empty() || adapter == name ? L"显示器" : adapter};
+    if (name.empty() || adapter.empty() || name == adapter) return {adapter.empty() ? name : adapter, L""};
+    return {adapter, name};
+}
+
+}  // namespace
+
+OutputLabel LabelOutput(const OutputDevice& device, const OutputList& all) {
+    for (int detail = 0; detail <= kFullest; ++detail) {
+        const OutputLabel label = Label(device, detail);
+        if (std::none_of(all.begin(), all.end(), [&](const OutputDevice& o) {
+                return o.id != device.id && Label(o, detail) == label;
+            }))
+            return label;
+    }
+    // Windows itself calls them the same. What has not helped to tell them apart is left out again.
+    OutputLabel label = Label(device, kFullest);
+    const auto before = std::count_if(all.begin(), all.end(), [&](const OutputDevice& o) {
+        return o.id < device.id && Label(o, kFullest) == label;
+    });
+    if (device.form == DeviceForm::Display) label.kind = L"显示器";
+    if (before) label.name += Fmt(L" (%d)", static_cast<int>(before) + 1);
+    return label;
+}
+
+std::wstring OutputName(const OutputDevice& device, const OutputList& all) {
+    const OutputLabel label = LabelOutput(device, all);
+    bool name = true, kind = !label.kind.empty();
+    for (const OutputDevice& o : all) {
+        if (o.id == device.id) continue;
+        const OutputLabel other = LabelOutput(o, all);
+        name &= other.name != label.name;
+        kind &= other.kind != label.kind && other.name != label.kind;
+    }
+    return name ? label.name : kind ? label.kind : label.kind + L" (" + label.name + L")";
 }
 
 wchar_t Glyph(DeviceForm form) {

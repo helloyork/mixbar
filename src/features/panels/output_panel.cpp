@@ -51,7 +51,7 @@ public:
     }
     std::function<void(bool skipped)> onSkip;
 
-    void Bind(const audio::OutputDevice& d, const OutputLabel& label, bool current, bool calls, bool skipped) {
+    void Bind(const audio::OutputDevice& d, const audio::OutputLabel& label, bool current, bool calls, bool skipped) {
         full_ = audio::FullName(d);
         skipped_ = skipped;
         glyph_->SetGlyph(audio::Glyph(d.form));
@@ -150,7 +150,7 @@ public:
             [&](DeviceTile& tile, const audio::OutputDevice& d) {
                 const bool skip = std::find(skipped.begin(), skipped.end(), d.id) != skipped.end();
                 const bool calls = !switching && !d.IsDefault() && (d.roles & audio::kCommunications) != 0;
-                tile.Bind(d, LabelOutput(d, devices_), switching ? d.id == switching_ : d.IsDefault(), calls, skip);
+                tile.Bind(d, audio::LabelOutput(d, devices_), switching ? d.id == switching_ : d.IsDefault(), calls, skip);
                 tile.onClick = [this, d] { Choose(d); };
                 tile.onSkip = [this, id = d.id](bool skipIt) {
                     outputs_->SetSkipped(id, skipIt);

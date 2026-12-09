@@ -45,8 +45,20 @@ using OutputList = std::vector<OutputDevice>;
 
 // 「扬声器 (Realtek(R) Audio)」, as Windows writes it.
 std::wstring FullName(const OutputDevice& device);
-// For tight places: the name alone, or the adapter when another device in `all` has the same name.
-std::wstring ShortName(const OutputDevice& device, const OutputList& all);
+
+// What a device is called, in two parts. Where Windows writes 「扬声器 (Realtek(R) Audio)」, what people know it by is in
+// the brackets.
+struct OutputLabel {
+    std::wstring name;  // what it is plugged into; for a display, the display's own name
+    std::wstring kind;  // what Windows calls the connection, or 「显示器」; empty when there is nothing more to say
+    bool operator==(const OutputLabel&) const = default;
+};
+// Without the number Windows puts before a device it has met at another socket (「3- Gaming Headset」) and whatever else can be
+// done without; but no two devices in `all` get the same label. `device` need not be in it.
+OutputLabel LabelOutput(const OutputDevice& device, const OutputList& all);
+// The same in one line: the name, or whatever tells it from the others when another one has that name too.
+std::wstring OutputName(const OutputDevice& device, const OutputList& all);
+
 // The glyph for a device in Segoe Fluent Icons and Segoe MDL2 Assets alike.
 wchar_t Glyph(DeviceForm form);
 // What the properties of a playback device say it is.

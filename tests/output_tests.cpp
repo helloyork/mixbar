@@ -10,6 +10,7 @@
 using namespace mixbar;
 using audio::DeviceForm;
 using audio::OutputDevice;
+using audio::OutputLabel;
 using audio::OutputList;
 using Kind = OutputChoice::Decision::Kind;
 
@@ -59,12 +60,6 @@ TEST(OutputNamesReadAsInWindows) {
     CHECK(audio::FullName(Device(L"x", L"USB DAC", L"USB DAC")) == L"USB DAC");
     CHECK(audio::FullName(Device(L"x", L"USB DAC", L"")) == L"USB DAC");
     CHECK(audio::FullName(Device(L"x", L"", L"USB DAC")) == L"USB DAC");
-    // The short name is whichever part tells the device from the others.
-    const OutputDevice usb = Device(L"u", L"扬声器", L"USB Audio");
-    CHECK(audio::ShortName(kSpeakers, {kSpeakers, kHeadphones}) == L"扬声器");
-    CHECK(audio::ShortName(kSpeakers, {kSpeakers, usb}) == L"Realtek(R) Audio");
-    CHECK(audio::ShortName(usb, {kSpeakers, usb}) == L"USB Audio");
-    CHECK(audio::ShortName(Device(L"1", L"扬声器", L""), {Device(L"1", L"扬声器", L""), usb}) == L"扬声器");
 }
 
 TEST(OutputLabelsSplitTheNameAtItsBrackets) {
@@ -157,11 +152,11 @@ TEST(OutputWithNoDefaultBeginsAtTheFirst) {
     c.SetDevices(With({kSpeakers, kHeadphones}, L""));
     CHECK(c.Release().kind == Kind::Switch && c.Release().device.id == L"h");
     c.Scroll(-1);
-    CHECK(Shown(c) == L"1/2 头戴式耳机");
+    CHECK(Shown(c) == L"1/2 WH-1000XM4");
     OutputChoice up;
     up.SetDevices(With({kSpeakers, kHeadphones}, L""));
     up.Scroll(1);
-    CHECK(Shown(up) == L"2/2 扬声器");
+    CHECK(Shown(up) == L"2/2 Realtek(R) Audio");
     OutputChoice single;
     single.SetDevices(With({kSpeakers}, L""));
     CHECK(single.Release().kind == Kind::Switch && single.Release().device.id == L"s");
@@ -174,14 +169,14 @@ TEST(OutputScrollMovesThroughTheDevices) {
     c.Scroll(0);
     CHECK(Shown(c) == L"(volume)");
     c.Scroll(-1);
-    CHECK(Shown(c) == L"3/3 扬声器");
+    CHECK(Shown(c) == L"3/3 Realtek(R) Audio");
     c.Scroll(-1);
     CHECK(Shown(c) == L"1/3 QHD Monitor");  // around the end
     CHECK(c.Release().kind == Kind::Switch && c.Release().device.id == L"m");
     c.Scroll(1);
-    CHECK(Shown(c) == L"3/3 扬声器");  // and back
+    CHECK(Shown(c) == L"3/3 Realtek(R) Audio");  // and back
     c.Scroll(7);  // a free-spinning wheel: twice round and one more
-    CHECK(Shown(c) == L"2/3 头戴式耳机");
+    CHECK(Shown(c) == L"2/3 WH-1000XM4");
     CHECK(c.Release().kind == Kind::Already);  // scrolled back to where it began: nothing to do
 }
 
@@ -192,21 +187,21 @@ TEST(OutputScrollBeforeTheDevicesAreKnownIsNotLost) {
     wheel::Center center{L"42%", L"x"};
     CHECK(c.Center(&center) && center.value.empty() && center.caption.empty());
     c.SetDevices(Three(L"m"));
-    CHECK(Shown(c) == L"3/3 扬声器");
+    CHECK(Shown(c) == L"3/3 Realtek(R) Audio");
     c.SetDevices(Three(L"m"));  // the same list again moves nothing
-    CHECK(Shown(c) == L"3/3 扬声器");
+    CHECK(Shown(c) == L"3/3 Realtek(R) Audio");
 }
 
 TEST(OutputPickStaysTheSameDeviceWhenOthersComeAndGo) {
     OutputChoice c;
     c.SetDevices(With({kSpeakers, kMonitor}, L"m"));
     c.Scroll(-1);
-    CHECK(Shown(c) == L"2/2 扬声器");
+    CHECK(Shown(c) == L"2/2 Realtek(R) Audio");
     c.SetDevices(Three(L"m"));  // the headphones connect, and take the place before it
-    CHECK(Shown(c) == L"3/3 扬声器");
+    CHECK(Shown(c) == L"3/3 Realtek(R) Audio");
     CHECK(c.Release().kind == Kind::Switch && c.Release().device.id == L"s");
     c.SetDevices(With({kSpeakers, kHeadphones}, L"h"));  // the monitor goes, and the default with it
-    CHECK(Shown(c) == L"2/2 扬声器");
+    CHECK(Shown(c) == L"2/2 Realtek(R) Audio");
     CHECK(c.Release().device.id == L"s");
 }
 
@@ -214,20 +209,20 @@ TEST(OutputPickThatHasGoneSwitchesNothing) {
     OutputChoice c;
     c.SetDevices(Three(L"m"));
     c.Scroll(-1);
-    CHECK(Shown(c) == L"2/3 头戴式耳机");
+    CHECK(Shown(c) == L"2/3 WH-1000XM4");
     c.SetDevices(With({kSpeakers, kMonitor}, L"m"));
     CHECK(Shown(c) == L"— 设备已断开");
     CHECK(c.Release().kind == Kind::Gone);
     CHECK(c.Release().device.name == L"头戴式耳机");
     // It may come back before the release.
     c.SetDevices(Three(L"m"));
-    CHECK(Shown(c) == L"2/3 头戴式耳机");
+    CHECK(Shown(c) == L"2/3 WH-1000XM4");
     CHECK(c.Release().kind == Kind::Switch);
     // Scrolling on goes from where it was: its neighbours, not the beginning.
     c.SetDevices(With({kSpeakers, kMonitor}, L"m"));
     OutputChoice back = c;
     c.Scroll(-1);
-    CHECK(Shown(c) == L"2/2 扬声器");
+    CHECK(Shown(c) == L"2/2 Realtek(R) Audio");
     back.Scroll(1);
     CHECK(Shown(back) == L"1/2 QHD Monitor");
 }
@@ -237,9 +232,9 @@ TEST(OutputSkippedDevicesAreLeftOut) {
     c.SetDevices(Three(L"s"));
     CHECK(c.Release().device.id == L"h");  // the monitor would have been next
     c.Scroll(-1);
-    CHECK(Shown(c) == L"1/2 头戴式耳机");
+    CHECK(Shown(c) == L"1/2 WH-1000XM4");
     c.Scroll(-1);
-    CHECK(Shown(c) == L"2/2 扬声器");
+    CHECK(Shown(c) == L"2/2 Realtek(R) Audio");
 
     // Made the default elsewhere, a skipped device is where going on starts from, in its own place.
     OutputChoice on({L"h"});

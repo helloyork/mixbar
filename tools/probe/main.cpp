@@ -185,7 +185,7 @@ void PrintOutputs(const audio::OutputList& list) {
     static const wchar_t* const kForms[] = {L"speakers", L"headphones", L"headset", L"display", L"digital", L"other"};
     Print(Fmt(L"%zu outputs", list.size()));
     for (const audio::OutputDevice& d : list)
-        Print(audio::FullName(d) + L" | short: " + audio::ShortName(d, list) + L" | " + kForms[static_cast<int>(d.form)] +
+        Print(audio::FullName(d) + L" | short: " + audio::OutputName(d, list) + L" | " + kForms[static_cast<int>(d.form)] +
               L" | default for: " + Roles(d.roles) + L" | " + d.id);
 }
 

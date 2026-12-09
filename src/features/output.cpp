@@ -38,58 +38,7 @@ const OutputDevice& Move(const OutputList& list, const OutputDevice* from, int s
     return list[((place % count) + count) % count];
 }
 
-// 「3- Gaming Headset」 and 「2 - UHD Monitor」 without the number.
-std::wstring WithoutNumber(const std::wstring& s) {
-    size_t i = 0;
-    while (i < s.size() && s[i] >= L'0' && s[i] <= L'9') ++i;
-    if (i == 0) return s;
-    if (i < s.size() && s[i] == L' ') ++i;
-    return i + 2 < s.size() && s[i] == L'-' && s[i + 1] == L' ' ? s.substr(i + 2) : s;
-}
-
-// The label with more and more in it: 0 is the shortest, kFullest has all there is.
-constexpr int kFullest = 2;
-OutputLabel Label(const OutputDevice& d, int detail) {
-    const bool numbers = detail == kFullest;
-    const std::wstring name = numbers ? d.name : WithoutNumber(d.name);
-    const std::wstring adapter = numbers ? d.adapter : WithoutNumber(d.adapter);
-    if (d.form == audio::DeviceForm::Display && !name.empty())
-        return {name, detail == 0 || adapter.empty() || adapter == name ? L"显示器" : adapter};
-    if (name.empty() || adapter.empty() || name == adapter) return {adapter.empty() ? name : adapter, L""};
-    return {adapter, name};
-}
-
 }  // namespace
-
-OutputLabel LabelOutput(const OutputDevice& device, const OutputList& all) {
-    for (int detail = 0; detail <= kFullest; ++detail) {
-        const OutputLabel label = Label(device, detail);
-        if (std::none_of(all.begin(), all.end(), [&](const OutputDevice& o) {
-                return o.id != device.id && Label(o, detail) == label;
-            }))
-            return label;
-    }
-    // Windows itself calls them the same. What has not helped to tell them apart is left out again.
-    OutputLabel label = Label(device, kFullest);
-    const auto before = std::count_if(all.begin(), all.end(), [&](const OutputDevice& o) {
-        return o.id < device.id && Label(o, kFullest) == label;
-    });
-    if (device.form == audio::DeviceForm::Display) label.kind = L"显示器";
-    if (before) label.name += Fmt(L" (%d)", static_cast<int>(before) + 1);
-    return label;
-}
-
-std::wstring OutputName(const OutputDevice& device, const OutputList& all) {
-    const OutputLabel label = LabelOutput(device, all);
-    bool name = true, kind = !label.kind.empty();
-    for (const OutputDevice& o : all) {
-        if (o.id == device.id) continue;
-        const OutputLabel other = LabelOutput(o, all);
-        name &= other.name != label.name;
-        kind &= other.kind != label.kind && other.name != label.kind;
-    }
-    return name ? label.name : kind ? label.kind : label.kind + L" (" + label.name + L")";
-}
 
 bool OutputChoice::Skipped(const std::wstring& id) const {
     return std::find(skip_.begin(), skip_.end(), id) != skip_.end();
@@ -148,7 +97,7 @@ bool OutputChoice::Center(wheel::Center* center) const {
     const auto place = std::find_if(list.begin(), list.end(), [&](const OutputDevice& o) { return o.id == d->id; });
     // A skipped device can only be picked while it is the default. If it stops being that, it has no place.
     if (place != list.end()) center->value = Fmt(L"%d/%d", static_cast<int>(place - list.begin()) + 1, static_cast<int>(list.size()));
-    center->caption = audio::ShortName(*d, devices_);
+    center->caption = audio::OutputName(*d, devices_);
     return true;
 }
 

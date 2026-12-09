@@ -110,7 +110,7 @@ std::vector<Notice> Examples() {
         {L"Microsoft Edge", L"Solo", edge, 0xE7F6, Tone::Plain},
         {L"Microsoft Edge", L"Solo 已关闭", edge, 0xE767, Tone::Plain},
         {L"Windows Media Player", L"静音失败", player, 0xE992, Tone::Quiet},
-        {L"无图标应用", L"已静音", windows + std::wstring(L"\\no-such-program.exe"), 0xE74F, Tone::Off},
+        {L"示例应用", L"已静音", windows + std::wstring(L"\\no-such-program.exe"), 0xE74F, Tone::Off},
         {L"无前台应用", L"", L"", 0xE992, Tone::Quiet},
         {L"Gaming Headset", L"", L"", 0xE7F6, Tone::Plain},
         {L"Gaming Headset", L"切换失败", L"", 0xE7F6, Tone::Quiet},
