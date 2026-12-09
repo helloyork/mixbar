@@ -13,20 +13,6 @@ namespace mixbar {
 
 namespace {
 
-// One of those who record, counted.
-class User : public audio::Subscription {
-public:
-    User(std::unique_ptr<audio::Subscription> record, std::shared_ptr<int> users)
-        : record_(std::move(record)), users_(std::move(users)) {
-        ++*users_;
-    }
-    ~User() override { --*users_; }
-
-private:
-    const std::unique_ptr<audio::Subscription> record_;
-    const std::shared_ptr<int> users_;
-};
-
 class Outputs : public audio::Subscription {
 public:
     explicit Outputs(std::function<void(bool)> changed)
@@ -41,7 +27,7 @@ private:
 Listening::Listening(std::shared_ptr<audio::Sessions> sessions) : sessions_(std::move(sessions)), activity_(sessions_) {}
 
 std::unique_ptr<audio::Subscription> Listening::Record(std::function<void()> changed) {
-    return std::make_unique<User>(activity_.Record(std::move(changed)), users_);
+    return activity_.Record(std::move(changed));
 }
 
 std::unique_ptr<audio::Subscription> Listening::WatchOutputs(std::function<void(bool)> changed) {
@@ -110,7 +96,7 @@ void ProgramMutes::Toggle(const Who& who) {
             const bool done = !after || after->muted == mute;
             Log(L"panel: mute=%d %ls%ls", mute, who->name.c_str(), done ? L"" : L", which did not work");
             if (!done && !alive.expired())
-                notices->Show({who->name, mute ? L"没能静音" : L"没能取消静音", who->path, kSilent, ui::Notice::Tone::Quiet});
+                notices->Show({who->name, mute ? L"静音失败" : L"取消静音失败", who->path, kSilent, ui::Notice::Tone::Quiet});
         });
     wishes_[who->program] = {ticket, mute};
     if (mute) here_[who->program] = who;

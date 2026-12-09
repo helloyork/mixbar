@@ -158,7 +158,7 @@ function Test-Seen { $h = Get-Overlay; $h -ne [IntPtr]::Zero -and [Win]::IsWindo
 function Wait-Seen([bool]$seen) { for ($i = 0; $i -lt 300 -and (Test-Seen) -ne $seen; $i++) { Start-Sleep -Milliseconds 10 }; (Test-Seen) -eq $seen }
 function Get-State { Start-Sleep -Milliseconds 800; (Read-Shared "$data\state.json") | ConvertFrom-Json }
 # Where a panel is, in pixels: the screen has 96 DPI.
-function Get-Place([string]$id) { (Get-State).overlay.screens[0].panels | Where-Object { $_.id -eq $id } }
+function Get-Place([string]$id) { (Get-State).overlay.places[0].panels | Where-Object { $_.id -eq $id } }
 function Save-Shot([string]$name, $place, [string]$shows) {
     $p = if ($place) { $place } else { @{ x = 0; y = 0; w = 0; h = 0 } }
     $when = [Win]::Shot((Get-Overlay), "$Work\$name.png", $p.x, $p.y, $p.w, $p.h)
@@ -179,12 +179,16 @@ function Get-Heard($tone, [string]$name) {
 # The mute of a tone in the volume mixer, read without Mixbar.
 function Test-Muted([int]$id) { [bool](@(& "$Bin\sessions.exe") | Where-Object { $_ -match "\b$id\b" -and $_ -match 'muted' }) }
 
-# The rail with its seven buttons, on this screen.
-$rail = @{ who = 537; noise = 581; replay = 653 }
-function Click-Rail([string]$id) { Assert-Sound $heard; [Win]::Click((Get-Overlay), 38, $rail[$id]); Start-Sleep -Milliseconds 300 }
+# Where the button of a panel is on the rail: seven of them in groups of 3, 2, 1 and 1, in the middle of the height of
+# this screen. Each is 60 high, and a line between two groups takes 11.
+function Get-RailButton([string]$id) {
+    $nth, $lines = switch ($id) { 'who' { 3, 1 } 'noise' { 4, 1 } 'replay' { 5, 2 } }
+    @(50, [int]((1080 - 463) / 2 + 35 + 60 * $nth + 11 * $lines))
+}
+function Click-Rail([string]$id) { Assert-Sound $heard; $x, $y = Get-RailButton $id; [Win]::Click((Get-Overlay), $x, $y); Start-Sleep -Milliseconds 300 }
 function Click-In($place, [double]$x, [double]$y) { Assert-Sound $heard; [Win]::Click((Get-Overlay), $place.x + $x, $place.y + $y) }
 # The button at the right end of the title bar.
-function Close-Panel([string]$id) { $p = Get-Place $id; Click-In $p ($p.w - 24) 24; Start-Sleep -Milliseconds 600 }
+function Close-Panel([string]$id) { $p = Get-Place $id; Click-In $p ($p.w - 20) 20; Start-Sleep -Milliseconds 600 }
 function Wait-Until([double]$when) { $left = $when - [Win]::Now(); if ($left -gt 0) { Start-Sleep -Milliseconds $left } }
 # The other panels act on the devices and players of whoever uses this computer. They stay closed, and nothing is
 # clicked on if one of them is not.
@@ -196,7 +200,7 @@ function Assert-OnlyOurs([string]$log) {
 function Get-Saved { @(Get-ChildItem "$Work\saved" -Filter *.wav -ErrorAction SilentlyContinue | Sort-Object LastWriteTime) }
 
 function Test-Panels {
-    Say '刚才是谁, from its sector'
+    Say '发声记录, from its sector'
     Start-Mixbar
     $log = Get-Log
     Check 'nothing is open at first' (-not ($log -match 'panel \S+ starts'))
@@ -207,7 +211,7 @@ function Test-Panels {
     Check 'and opens the panel, which starts' ($log -match 'panel who starts')
     Assert-OnlyOurs $log
     $who = Get-Place 'who'
-    [void](Save-Shot 'who-1-opened' $who '从现在开始记录')
+    [void](Save-Shot 'who-1-opened' $who '暂无记录, nearly all of the minute hatched')
     Send-Hook 6
     Check 'Esc puts the overlay away' (Wait-Seen $false)
     $ding = Get-Heard (Start-Tone 'ding' '--seconds 0.08 --db -55') 'ding'
@@ -218,13 +222,13 @@ function Test-Panels {
     $after = [Win]::Now() - $from
     Check 'the hotkey brings it back' $seen ("a visible window after {0:0} ms" -f $after)
     $when = Save-Shot 'who-2-ding' $who ''
-    Say ("look  who-2-ding.png must show: ding, 响了 0.1 or 0.2 秒, {0:0.00} s ago; taken {1:0} ms after the hotkey" -f (($when - $ding[1]) / 1000), ($when - $from))
+    Say ("look  who-2-ding.png must show: ding with one mark in the accent, {0:0.00} s ago; taken {1:0} ms after the hotkey" -f (($when - $ding[1]) / 1000), ($when - $from))
     Wait-Until ($ding[1] + 7500)
     $when = Save-Shot 'who-3-later' $who ''
     Say ("look  who-3-later.png must show: the same, {0:0.00} s ago" -f (($when - $ding[1]) / 1000))
     Check 'the panel went on while nobody saw it' (-not ((Get-Log) -match 'panel'))
 
-    Say "`n持续噪音源, from the rail, next to it"
+    Say "`n实时声源, from the rail, next to it"
     Click-Rail 'noise'
     Check 'starts' ((Get-Log) -match 'panel noise starts')
     $noise = Get-Place 'noise'
@@ -234,18 +238,18 @@ function Test-Panels {
     $early = Save-Shot 'noise-1-before' $noise ''
     Wait-Until ($began + 14000)
     $late = Save-Shot 'noise-2-steady' $noise ''
-    # The button of the first row.
-    Click-In $noise ($noise.w - 30) 88
+    # The button of the first row, below the title bar: 8 from the edges of the list, and the row is 44 high.
+    Click-In $noise ($noise.w - 32) 62
     Start-Sleep -Milliseconds 400
     Check 'its button mutes the program in the volume mixer' (Test-Muted $tone.Id)
-    [void](Save-Shot 'noise-3-muted' $noise '已静音, the same row')
-    Click-In $noise ($noise.w - 30) 88
+    [void](Save-Shot 'noise-3-muted' $noise 'the same row without a bar, its button red')
+    Click-In $noise ($noise.w - 32) 62
     Start-Sleep -Milliseconds 400
     Check 'and takes that back' (-not (Test-Muted $tone.Id))
-    [void](Save-Shot 'both' $null 'both panels, each saying at its foot that the other still uses the record')
+    [void](Save-Shot 'both' $null 'the overlay with both panels, hum in each')
     $hummed = Get-Heard $tone 'hum'
-    Say ("look  noise-1-before.png must show: hum, -55 dB, {0:0.00} s; not marked" -f (($early - $hummed[0]) / 1000))
-    Say ("look  noise-2-steady.png must show: hum, marked, since when, {0:0.00} s" -f (($late - $hummed[0]) / 1000))
+    Say ("look  noise-1-before.png must show: hum with a short grey bar, and no number; {0:0.00} s" -f (($early - $hummed[0]) / 1000))
+    Say ("look  noise-2-steady.png must show: hum with a short bar in the accent, {0:0.00} s in whole seconds" -f (($late - $hummed[0]) / 1000))
     [void](Get-Log)
     Close-Panel 'noise'
     $log = Get-Log
@@ -257,14 +261,15 @@ function Test-Panels {
     Click-Rail 'replay'
     Check 'starts' ((Get-Log) -match 'panel replay starts')
     $replay = Get-Place 'replay'
-    [void](Save-Shot 'replay-1-waits' $replay '等待 one 出声')
+    [void](Save-Shot 'replay-1-waits' $replay '等待 one 播放, all hatched, the button grey')
     $other = Start-Tone 'hum' '--seconds 16 --hz 3000'
     $tone = Start-Tone 'one' '--seconds 16 --hz 1000 --on 300 --off 200'
     Start-Sleep -Milliseconds 6000
-    [void](Save-Shot 'replay-2-records' $replay '正在录 one 的声音, about 5 秒, and its pulses')
-    Click-In $replay 58 207
+    [void](Save-Shot 'replay-2-records' $replay 'the red dot, its pulses at the right, 保存最近 about 5 秒')
+    # The large button: above it the wave, and below it room for one file (PlaceReplay).
+    Click-In $replay ($replay.w / 2) ($replay.h - 1 - 52 - 24)
     Start-Sleep -Milliseconds 900
-    [void](Save-Shot 'replay-3-saved' $replay '已存下, and the file in the list')
+    [void](Save-Shot 'replay-3-saved' $replay 'the file in the list, highlighted')
     Check 'its button saves a file' ((Get-Saved).Count -eq 1) ((Get-Saved).Name -join ', ')
     Send-Hook 6
     [void](Wait-Seen $false)

@@ -3,13 +3,13 @@
 #   tools\check-listeners.ps1 -Work D:\tmp\mixbar-listeners [-Cost]
 #
 # The panels run in listeners.exe on a hidden desktop and see no programs but copies of tone.exe, at -55 dBFS and
-# below. These say themselves when they were heard, and what the panels write is held against that: who it was,
-# how long ago, since when something hums. What 「回放缓冲」 saves is measured by record.exe.
+# below. These say themselves when they were heard, and what the panels show is held against that: who it was,
+# how long ago, for how long something has been humming. What 「回放缓冲」 saves is measured by record.exe.
 #
 # One step records everything the default device plays, for five seconds and with a tone of 17000 Hz in it. That
 # is the sound of whoever uses the computer: the file is measured and deleted at once, and not played.
 #
-# Takes about a minute and a half and changes nothing anybody hears. -Cost measures what the panels cost instead
+# Takes about two minutes and changes nothing anybody hears. -Cost measures what the panels cost instead
 # (nine minutes, with tones playing). Prints each step and ends with the number of those that went wrong.
 param(
     [Parameter(Mandatory)][string]$Work,
@@ -101,40 +101,44 @@ try {
         return
     }
 
-    Say "`n刚才是谁"
-    $panel = Start-Panel 'live who 13'
+    Say "`n发声记录"
+    $panel = Start-Panel 'live who 13 --do 8 "about ding"'
     Start-Sleep -Seconds 3
     $heard = Get-Heard (Start-Tone 'ding' '--seconds 0.08 --db -55') 'ding'
     $said = Get-Said $panel
-    Check 'just opened, it says that it only begins' ($said[0].text.Contains('从现在开始记录')) $said[0].text
+    Check 'just opened, there is nothing' ($said[0].text -eq '| 暂无记录') $said[0].text
     $line = First-Said $said '| ding |'
     Check 'a program that played 80 ms and exited is there, by name' ([bool]$line) $line.text
     Check-When 'at once' $said '| ding |' $heard[0] 100 200
-    # Both ends are known to within 50 ms. The words change when the lanes move, which is every 0.2 s.
-    $long = if ($line.text -match '响了 (0\.[12]) 秒') { $Matches[1] }
-    Check 'with how long it was' ([bool]$long) "$long s"
-    Check-When 'and how long ago, after 2 s' $said "2 秒前，响了 $long 秒" $heard[1] 2000 250
-    Check-When 'and after 7 s' $said "7 秒前，响了 $long 秒" $heard[1] 7000 250
+    # The words change when the tracks move, which is every 0.2 s.
+    Check-When 'with how long ago, after 2 s' $said '| ding | 2 秒前' $heard[1] 2000 250
+    Check-When 'and after 7 s' $said '| ding | 7 秒前' $heard[1] 7000 250
+    # Both ends are known to within 50 ms.
+    $tip = First-Said $said '* tip: '
+    Check 'the tip of its mark says how long it was' ($tip.text -match '\d+:\d\d:\d\d，持续 0\.[12] 秒$') $tip.text
 
-    Say "`n持续噪音源"
+    Say "`n实时声源"
     $panel = Start-Panel 'live noise 29 --do 14.5 "mute hum" --do 17 "mute hum"'
     Start-Sleep -Seconds 1
     $tone = Start-Tone 'hum' '--seconds 19 --db -55'
     $heard = Get-Heard $tone 'hum'
     $said = Get-Said $panel
-    Check-When 'a program that hums is there at once' $said '| hum |' $heard[0] 100 250
-    Check 'with its level' ([bool]($said | Where-Object { $_.text -match '\| hum \| -5[4-6] dB' })) "$((First-Said $said '9 秒').text)"
-    Check-When 'and is marked after ten seconds' $said '起一直在响，已 10 秒' $heard[0] 10000 250
+    Check-When 'a program that hums is there at once' $said '%) | hum' $heard[0] 100 250
+    # -55 dBFS on a scale that begins at -70.
+    $bar = $said | Where-Object { $_.at -gt $heard[0] + 5000 -and $_.text.Contains('hum') } | Select-Object -First 1
+    Check 'with a bar as long as it is loud' ($bar.text -match 'bar (20|21|22|23)%') $bar.text
+    Check-When 'and is marked after ten seconds' $said '%) | hum | 10 秒' $heard[0] 10000 250
+    Check 'with the accent' ((First-Said $said '| hum | 10 秒').text.Contains('(accent bar'))
     $pressed = $said | Where-Object { $_.text.StartsWith('* mute') }
-    $muted = First-Said $said '已静音'
+    $muted = First-Said $said '(no bar) | hum'
     Check 'muted on its row' ($muted -and $muted.at -ge $pressed[0].at -and $muted.at - $pressed[0].at -lt 50) "$($muted.at - $pressed[0].at) ms after the press"
-    Say ('        after the second press: ' + (($said | Where-Object { $_.at -ge $pressed[1].at -and $_.at -lt $pressed[1].at + 1500 } | ForEach-Object { "$($_.at - $pressed[1].at) ms " + ($_.text -split '\| 正在')[0] }) -join ' / '))
-    $again = $said | Where-Object { $_.at -gt $pressed[1].at + 100 -and $_.text -match '响了|刚开始响' } | Select-Object -First 1
+    Say ('        after the second press: ' + (($said | Where-Object { $_.at -ge $pressed[1].at -and $_.at -lt $pressed[1].at + 1500 } | ForEach-Object { "$($_.at - $pressed[1].at) ms $($_.text)" }) -join ' / '))
+    $again = $said | Where-Object { $_.at -gt $pressed[1].at + 100 -and $_.text.Contains('%) | hum') } | Select-Object -First 1
     Check 'and on again, from the same row' ([bool]$again) $again.text
     $after = $said | Where-Object { $_.at -gt $heard[1] }
-    $stopped = First-Said $after '已停止'
-    $gone = First-Said $after '现在没有程序出声'
-    Check 'when it has ended, its row stays for a while and goes' ($stopped -and $gone -and [Math]::Abs($gone.at - $stopped.at - 6000) -lt 400) "'已停止' $([Math]::Round($stopped.at - $heard[1])) ms after the end, gone $($gone.at - $stopped.at) ms later"
+    $stopped = First-Said $after '(no bar)'
+    $gone = First-Said $after '无应用发声'
+    Check 'when it has ended, its row stays for a while and goes' ($stopped -and $gone -and [Math]::Abs($gone.at - $stopped.at - 6000) -lt 400) "without a bar $([Math]::Round($stopped.at - $heard[1])) ms after the end, gone $($gone.at - $stopped.at) ms later"
 
     Say "`n回放缓冲, one program"
     $analyse = '--hz', '1000', '--on', '300', '--off', '200', '--not', '3000'
@@ -143,19 +147,42 @@ try {
     $other = Start-Tone 'hum' '--seconds 24 --hz 3000'
     $tone = Start-Tone 'one' '--seconds 12 --hz 1000 --on 300 --off 200'
     Start-Sleep -Milliseconds 15000
+    $heard = Get-Heard $tone 'one'
     $tone = Start-Tone 'one' '--seconds 9 --hz 1000 --on 300 --off 200'
     $said = Get-Said $panel
     $files = Get-Saved
-    Check 'before the program plays, it waits' ([bool](First-Said $said '等待 one 出声'))
-    Check 'then it records' ([bool](First-Said $said '正在录 one 的声音'))
+    Check 'before the program plays, it waits' ([bool](First-Said $said '等待 one 播放'))
+    $records = First-Said $said '(recording)'
+    Check 'then it records' ([bool]$records)
+    # If pulses are missing below, this tells a tone that began late from a recording that lost its beginning.
+    if ($records) { Say ("        the tone was heard {0:0} ms after that" -f ($heard[0] - $records.at)) }
     Check 'three files' ($files.Count -eq 3) ($files.Name -join ', ')
     Invoke-Analyse 'the first holds the tone, and not that of the other program' (@($files[0].FullName) + $analyse)
-    Check 'a shorter length keeps what is held' ([bool]($said | Where-Object { $_.text -match '已录下 \d+ 秒，满 15 秒|始终保留最近 15 秒' }) -and $files[1].Length -gt 48000 * 6 * 8) "$([Math]::Round($files[1].Length / 288000, 2)) s"
+    $most = ($said | Where-Object { $_.text -match '保存最近 (\d+) 秒' } | ForEach-Object { [int]($_.text -replace '.*保存最近 (\d+) 秒.*', '$1') } | Measure-Object -Maximum).Maximum
+    Check 'a shorter length keeps what is held' ($most -eq 15 -and $files[1].Length -gt 48000 * 6 * 8) "$([Math]::Round($files[1].Length / 288000, 2)) s, and never more than $most s"
     Invoke-Analyse 'without a gap' (@($files[1].FullName) + $analyse)
     Check 'the program exits, and that is said' ([bool](First-Said $said 'one 已退出'))
     $exited = First-Said $said 'one 已退出'
-    Check 'it runs again and is recorded on' ([bool]($said | Where-Object { $exited -and $_.at -gt $exited.at -and $_.text.Contains('正在录 one 的声音') }))
-    Check 'the files are listed' ([bool](First-Said $said '秒，one |'))
+    Check 'it runs again and is recorded on' ([bool]($said | Where-Object { $exited -and $_.at -gt $exited.at -and $_.text.Contains('(recording)') }))
+    Check 'the files are listed' ([bool]($said | Where-Object { $_.text -match '\| \d+:\d\d:\d\d \| \d+ 秒 \| one' }))
+
+    Say "`n回放缓冲, another source"
+    if (Test-Path "$Work\data\saved") { Remove-Item "$Work\data\saved" -Recurse }
+    foreach ($t in $tone, $other) { $t.WaitForExit() }
+    # The second of everything, hum and one.
+    $panel = Start-Panel "live replay 9 --keep 30 --program `"$tones\one.exe`" --do 6 `"source 2`" --do 7 leftover --do 8.5 close"
+    Start-Sleep -Milliseconds 1000
+    $other = Start-Tone 'hum' '--seconds 9 --hz 3000'
+    $tone = Start-Tone 'one' '--seconds 9 --hz 1000 --on 300 --off 200'
+    $said = Get-Said $panel
+    $files = Get-Saved
+    $left = First-Said $said '未保存'
+    Check 'and can be saved' ($files.Count -eq 1) ($files.Name -join ', ')
+    # In whole seconds, and the file ends up to 0.1 s earlier: before what had not arrived.
+    $length = $files[0].Length / 288000
+    $says = if ($left.text -match '未保存 \| (\d+) 秒 \| one') { [int]$Matches[1] } else { -1 }
+    Check 'what was held is left over, as long as the file' ($says -ge 4 -and $length -gt $says - 0.1 -and $length -lt $says + 1) ("{0}; {1:0.00} s" -f $left.text, $length)
+    Invoke-Analyse 'with what it was' (@($files[0].FullName) + $analyse)
 
     Say "`n回放缓冲, everything"
     $tone = Start-Tone 'high' '--seconds 9 --hz 17000'
@@ -164,8 +191,8 @@ try {
     try {
         $panel = Start-Panel 'live replay 7.5 --keep 5 --do 6.5 save'
         $said = Get-Said $panel
-        Check 'it says so' ([bool](First-Said $said '正在录整台电脑的声音'))
-        Check 'the file is listed' ([bool](First-Said $said '已存下 5 秒'))
+        Check 'it shows that it records' ([bool](First-Said $said '(recording)'))
+        Check 'the file is listed' ([bool](First-Said $said '| 5 秒 | 系统音频'))
         Invoke-Analyse 'the tone in it' @((Get-Saved)[0].FullName, '--hz', '17000', '--mixed')
     } finally { if (Test-Path "$Work\data\saved") { Remove-Item "$Work\data\saved" -Recurse } }
 } catch {

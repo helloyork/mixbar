@@ -15,7 +15,7 @@ std::wstring Whole(long long seconds) {
     const long long minutes = seconds / 60, hours = minutes / 60, days = hours / 24;
     if (minutes < 10) return seconds % 60 ? Fmt(L"%lld 分 %lld 秒", minutes, seconds % 60) : Fmt(L"%lld 分钟", minutes);
     if (hours < 1) return Fmt(L"%lld 分钟", minutes);
-    if (days < 1) return minutes % 60 ? Fmt(L"%lld 小时 %lld 分钟", hours, minutes % 60) : Fmt(L"%lld 小时", hours);
+    if (days < 1) return minutes % 60 ? Fmt(L"%lld 小时 %lld 分", hours, minutes % 60) : Fmt(L"%lld 小时", hours);
     return hours % 24 ? Fmt(L"%lld 天 %lld 小时", days, hours % 24) : Fmt(L"%lld 天", days);
 }
 
@@ -39,12 +39,15 @@ std::wstring LastedSoFar(double ms) {
     return Whole(std::max(0LL, static_cast<long long>(std::floor(ms / 1000))));
 }
 
+std::wstring LastedRoughly(double ms) {
+    const long long seconds = std::max(0LL, static_cast<long long>(std::floor(ms / 1000)));
+    return Whole(seconds < 60 ? seconds : seconds / 60 * 60);
+}
+
 std::wstring Ago(double ms) {
     const long long seconds = static_cast<long long>(std::floor(ms / 1000));
     if (seconds < 1) return L"刚刚";
-    if (seconds < 60) return Fmt(L"%lld 秒前", seconds);
-    if (seconds < 3600) return Fmt(L"%lld 分钟前", seconds / 60);
-    return Fmt(L"%lld 小时前", seconds / 3600);
+    return seconds < 60 ? Fmt(L"%lld 秒前", seconds) : std::wstring(L"1 分钟前");
 }
 
 std::wstring OnTheClock(const SYSTEMTIME& then, const SYSTEMTIME& now, bool seconds) {

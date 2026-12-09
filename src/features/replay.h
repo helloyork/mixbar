@@ -34,6 +34,7 @@ struct SavedReplay {
     double seconds = 0;   // how much there is in the file
     bool silent = false;  // and all of it is silence
     DWORD error = ERROR_SUCCESS;
+    std::wstring program;  // whose sound it is; empty for everything that played
 };
 
 // UI thread only; saving itself happens in the background. Virtual so that the panel can be tested without
@@ -47,11 +48,11 @@ public:
 
     // Reads the settings and begins to record: everything, or one program, whose name goes into the names of
     // the files. Starting again, while it runs, changes what is different. With another length, what is held
-    // stays, as much of it as fits. With another source it is lost, unless `sameProgram` says that this is the
-    // program it was before, started anew.
+    // stays, as much of it as fits. With another source the buffer begins anew, unless `sameProgram` says that this
+    // is the program it was before, started again; what was held is then left over (see Leftover).
     virtual void Start(const audio::CaptureSource& source = {}, const std::wstring& program = {}, bool sameProgram = false);
     // It is turned on, but the program to be recorded is not there: nothing is recorded, and nothing held, until
-    // whoever waits for the program calls Start.
+    // whoever waits for the program calls Start. What was held of another source is left over, as with Start.
     virtual void Wait(const std::wstring& program);
     virtual void Stop();
     bool Running() const { return Now().running; }
@@ -59,6 +60,19 @@ public:
     // Saves what was heard up to now. `done` is called on the UI thread; it is not called any more once the
     // Replay is gone. Recording goes on meanwhile, and so may other savings.
     virtual void Save(std::function<void(const SavedReplay&)> done = {});
+
+    // What was held when the source was changed, if there is anything to hear in it. Choosing another source must not
+    // be the end of what could have been saved a moment before. It is there until it is saved, dropped, or followed by
+    // another, and not after Stop. Whoever changes sources drops it after a while: it takes as much memory as the
+    // buffer itself.
+    struct Leftover {
+        std::wstring program;  // whose sound it is; empty for everything that played
+        double seconds = 0;
+        bool operator==(const Leftover&) const = default;
+    };
+    // Saves it, and reports as Save does. It is gone from State at once, and back if that failed.
+    virtual void SaveLeftover();
+    virtual void DropLeftover();
 
     // For the panel.
     struct State {
@@ -72,6 +86,7 @@ public:
         audio::CaptureState capture;  // whether there is a device, and what is wrong if not
         int saving = 0;
         std::optional<SavedReplay> last;  // the latest to have ended; also after Stop
+        std::optional<Leftover> leftover;
     };
     virtual State Now() const;
     // Calls `changed` whenever something other than `held` is different.
@@ -81,11 +96,23 @@ public:
 
 private:
     struct Writing;
+    // A stretch of sound that can be saved.
+    struct Stretch {
+        std::shared_ptr<const audio::Ring> sound;
+        audio::Ticks until = 0;
+        double seconds = 0;
+        std::wstring program;
+        SYSTEMTIME at{};  // `until`, on the clock
+    };
+    Stretch Held() const;  // needs capture_
+    void Write(Stretch what, std::function<void(const SavedReplay&)> done);
+    void Leave();  // what is held becomes what is left over
     void Changed();
 
     Store& settings_;
     std::unique_ptr<audio::Capture> capture_;
     State state_;
+    std::optional<Stretch> left_;  // what state_.leftover describes
     const std::shared_ptr<Writing> writing_;  // shared with the background
     std::vector<std::weak_ptr<std::function<void()>>> watchers_;
     const std::shared_ptr<int> alive_ = std::make_shared<int>();
@@ -106,6 +133,8 @@ std::wstring ReplayFolder(const std::wstring& chosen, const std::wstring& music)
 SavedReplay SaveReplay(const audio::Ring& sound, audio::Ticks when, double seconds, const std::wstring& folder,
                        const std::wstring& what, const SYSTEMTIME& at);
 
+// The length of a recording: 「30 秒」「1 分 20 秒」, 「不足 1 秒」. Such lengths are measured in frames: 29.99 s are 30.
+std::wstring ReplayLength(double seconds);
 wheel::Item ReplaySector(const Replay::State& state);
 ui::Notice ReplayNotice(const SavedReplay& saved);
 

@@ -39,32 +39,36 @@ struct ReplayOutside {
 std::unique_ptr<Panel> MakeReplayPanel(Services& services, std::shared_ptr<Replay> replay, std::shared_ptr<audio::Sessions> sessions,
                                        ReplayOutside outside = ReplayOutside::Real());
 
-// ---- What it says. Pure.
+// ---- What it says and where things are. Pure.
 
-// What is being recorded and how much of it there is, or why nothing is.
-struct ReplayDoes {
+// In the middle of the wave: why nothing is recorded, or why nothing can be heard in what is. Empty while there is
+// nothing to say, which is nearly always.
+struct ReplayStatus {
     bool recording = false;
-    std::wstring title, text;
+    std::wstring text, tip;
 };
-ReplayDoes WhatReplayDoes(const Replay::State& state);
+// `program` is the one being recorded, if it is one and is known; `silent`: there is nothing to hear in what is held.
+ReplayStatus WhatReplayDoes(const Replay::State& state, const audio::Program* program, bool silent);
 
-// 「已录下 24 秒，满 30 秒后只留最新的」, 「始终保留最近 30 秒」.
-std::wstring HeldWords(double held, double seconds);
-
-// Why a recording may not be what the user expects; empty if there is nothing to say. `program` is the one being
-// recorded, if it is one and is known, and `peak` the loudest sample held.
-std::wstring ReplayWarning(const Replay::State& state, const audio::Program* program, float peak);
-
-// Next to the button: what it would do now.
-std::wstring SaveHint(const Replay::State& state);
-// What it has done.
-std::wstring SavedWords(const SavedReplay& saved);
-// Why a file could not be saved, where it was to go, and how long what is held lasts: `seconds`, the length of the
-// buffer. Empty if it was saved.
-std::wstring SaveFailure(const SavedReplay& saved, double seconds);
+// On the button: what it would save now.
+struct SaveOffer {
+    bool possible = false;
+    std::wstring text;
+};
+SaveOffer WhatCanBeSaved(const Replay::State& state, bool silent);
 
 // The lengths to choose from, in seconds: four, and the one in use if somebody has written another into
 // settings.json.
 std::vector<int> ReplayLengths(int now);
+
+// From the top: the wave, the button and the list below it, which has room for `rows` rows. The more height there
+// is, the higher the wave and the longer the list, which never has more room than it could need: for the `files` there
+// are and one more, so that the button stays where it is when that comes.
+struct ReplayPlaces {
+    float wave = 0, button = 0, list = 0;
+    int rows = 0;
+    bool operator==(const ReplayPlaces&) const = default;
+};
+ReplayPlaces PlaceReplay(float height, int files);
 
 }  // namespace mixbar

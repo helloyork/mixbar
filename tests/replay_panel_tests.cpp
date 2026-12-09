@@ -2,6 +2,7 @@
 
 #include "check.h"
 #include "fake_replay.h"
+#include "features/panels/panel_parts.h"
 #include "features/panels/replay_panel.h"
 #include "panel_bench.h"
 
@@ -68,10 +69,11 @@ struct Bench : PanelWorld {
         sessions->Pump();
         stage->Run(0.15);
     }
-    // Chooses the n-th entry of the source list.
-    void ChooseSource(size_t n) {
-        ui::DropDown* source = stage->Get<ui::DropDown>();
-        stage->Click(*source);
+    // Chooses the n-th entry of the source list, or of that of lengths.
+    void ChooseSource(size_t n) { Choose(*stage->Get<ui::DropDown>(0), n); }
+    void ChooseLength(size_t n) { Choose(*stage->Get<ui::DropDown>(1), n); }
+    void Choose(const ui::DropDown& from, size_t n) {
+        stage->Click(from);
         const ui::Layer* popup = stage->Scene().scene.Popup();
         CHECK(popup != nullptr);
         if (!popup) return;
@@ -86,17 +88,16 @@ struct Bench : PanelWorld {
         stage->Run(0.3);
         sessions->Pump();
     }
-    void ChooseLength(size_t n, size_t of) {
-        const ui::Segmented* s = stage->Get<ui::Segmented>();
-        const ui::Rect r = s->WindowBounds();
-        stage->Scene().Click({r.x + r.w * (n + 0.5f) / of, r.Center().y});
-        stage->Run(0.3);
-    }
     void SetProgram(const std::wstring& name) {
         json::Value program = json::Value::Object();
         program.Set(L"key", name);
         program.Set(L"name", name);
         state.Section(L"panels").At(L"replay").Set(L"program", std::move(program));
+    }
+    // Says this on its button.
+    bool Offers(const wchar_t* words, bool enabled = true) const {
+        const SayingButton* save = stage->Get<SayingButton>();
+        return save->Says() == words && save->Enabled() == enabled;
     }
     DWORD RecordedPid() const { return replay->state.running ? replay->state.source.pid : 0; }
 };
@@ -105,82 +106,82 @@ struct Bench : PanelWorld {
 
 // ---------------------------------------------------------------- the words
 
-TEST(ReplaySaysWhatItHolds) {
-    CHECK(HeldWords(0.4, 30) == L"刚开始录，满 30 秒后只留最新的");
-    CHECK(HeldWords(24.9, 30) == L"已录下 24 秒，满 30 秒后只留最新的");
-    CHECK(HeldWords(84, 120) == L"已录下 1 分 24 秒，满 2 分钟后只留最新的");
-    CHECK(HeldWords(30, 30) == L"始终保留最近 30 秒");
-}
-
-TEST(ReplaySaysWhatItRecordsOrWhyNot) {
+TEST(ReplaySaysWhyItDoesNotRecordAndElseNothing) {
+    const auto says = [](const Replay::State& s, bool recording, const wchar_t* text) {
+        const ReplayStatus does = WhatReplayDoes(s, nullptr, false);
+        return does.recording == recording && does.text == text;
+    };
     const auto with = [](Kind kind) {
         Replay::State s = Recording(12);
         s.capture.kind = kind;
-        return WhatReplayDoes(s);
+        return s;
     };
-    CHECK(WhatReplayDoes(Recording(12)).recording && WhatReplayDoes(Recording(12)).title == L"正在录整台电脑的声音");
-    CHECK(WhatReplayDoes(Recording(12, 30, L"Spotify")).title == L"正在录 Spotify 的声音");
-    CHECK(WhatReplayDoes(Recording(12, 30, L"网易云音乐")).title == L"正在录网易云音乐的声音");
-    for (Kind kind : {Kind::Starting, Kind::NoDevice, Kind::InUse, Kind::Unsupported, Kind::Failed}) CHECK(!with(kind).recording);
-    CHECK(with(Kind::NoDevice).title.find(L"没有输出设备") == 0);
-    CHECK(with(Kind::InUse).text.find(L"独占") != std::wstring::npos);
-    CHECK(with(Kind::Unsupported).text.find(L"请把来源改为整台电脑") != std::wstring::npos);
-    Replay::State failed = Recording(12);
-    failed.capture.kind = Kind::Failed;
+    CHECK(says(Recording(12), true, L"") && says(Recording(12, 30, L"Spotify"), true, L""));
+    CHECK(says(with(Kind::Starting), false, L""));
+    CHECK(says(with(Kind::NoDevice), false, L"无输出设备"));
+    CHECK(says(with(Kind::InUse), false, L"输出设备被独占"));
+    CHECK(says(with(Kind::Unsupported), false, L"此版本 Windows 不支持录制单个应用"));
+    Replay::State failed = with(Kind::Failed);
     failed.capture.error = static_cast<HRESULT>(0x88890008);
-    CHECK(WhatReplayDoes(failed).text.find(L"0x88890008") != std::wstring::npos);
+    CHECK(says(failed, false, L"录制出错") && WhatReplayDoes(failed, nullptr, false).tip == L"错误 0x88890008");
 
     Replay::State ended = Recording(12, 30, L"Spotify");
     ended.capture.ended = true;
-    CHECK(!WhatReplayDoes(ended).recording && WhatReplayDoes(ended).title == L"Spotify 已退出");
+    CHECK(says(ended, false, L"Spotify 已退出"));
     Replay::State waiting;
     waiting.waiting = true;
     waiting.program = L"Spotify";
-    CHECK(!WhatReplayDoes(waiting).recording && WhatReplayDoes(waiting).title == L"等待 Spotify 出声");
-    CHECK(WhatReplayDoes(waiting).text.find(L"现在没有录任何声音") != std::wstring::npos);
+    CHECK(says(waiting, false, L"等待 Spotify 播放"));
+    waiting.program = L"网易云音乐";
+    CHECK(says(waiting, false, L"等待网易云音乐播放"));
 }
 
-TEST(ReplayWarnsOnlyWhenItMatters) {
+TEST(ReplaySaysWhyNothingCanBeHeard) {
     audio::Program p;
-    p.volume = 1;
-    CHECK(ReplayWarning(Recording(30), nullptr, 0.5f).empty());
-    CHECK(ReplayWarning(Recording(30), nullptr, 0).empty());  // nothing plays: that is no fault
-    CHECK(ReplayWarning(Recording(30), &p, 0.5f).empty());
-    CHECK(ReplayWarning(Recording(30), nullptr, 0.004f).find(L"录到的声音很轻") == 0);
-    CHECK(ReplayWarning(Recording(3), nullptr, 0.004f).empty());  // it may have only begun to fade in
-    p.volume = 0.2f;
-    CHECK(ReplayWarning(Recording(30), &p, 0.5f) == L"这个程序的音量只有 20%，录下来的也这么轻。");
+    const Replay::State s = Recording(30, 30, L"Spotify");
+    CHECK(WhatReplayDoes(s, &p, true).text.empty());  // nothing plays: that is no fault
     p.muted = true;
-    CHECK(ReplayWarning(Recording(30), &p, 0).find(L"已静音") != std::wstring::npos);
+    CHECK(WhatReplayDoes(s, &p, true).text == L"Spotify 已静音" && WhatReplayDoes(s, &p, true).recording);
+    CHECK(WhatReplayDoes(s, &p, false).text.empty());  // there still is something to hear in what is held
     Replay::State silenced = Recording(30);
     silenced.capture.silenced = true;
-    CHECK(ReplayWarning(silenced, nullptr, 0).find(L"有别的程序不断把 Mixbar 的录音调低或静音") == 0);
+    CHECK(WhatReplayDoes(silenced, nullptr, true).text == L"录制被其他应用静音");
+    CHECK(WhatReplayDoes(silenced, nullptr, false).text.empty());
     silenced.capture.kind = Kind::NoDevice;
-    CHECK(ReplayWarning(silenced, nullptr, 0).empty());  // there is a worse problem, and it is told already
+    CHECK(WhatReplayDoes(silenced, nullptr, true).text == L"无输出设备");
 }
 
 TEST(TheButtonSaysWhatItWouldSave) {
-    CHECK(SaveHint(Recording(24.5)) == L"存下最近 24 秒，录音不中断");
-    CHECK(SaveHint(Recording(0.5)) == L"还没有可存的声音");
-    CHECK(SaveHint({}) == L"还没有可存的声音");
+    const auto offers = [](const Replay::State& s, bool silent, bool possible, const wchar_t* text) {
+        const SaveOffer offer = WhatCanBeSaved(s, silent);
+        return offer.possible == possible && offer.text == text;
+    };
+    CHECK(offers(Recording(24.5), false, true, L"保存最近 24 秒"));
+    CHECK(offers(Recording(30), false, true, L"保存最近 30 秒"));
+    CHECK(offers(Recording(84, 120), false, true, L"保存最近 1 分 24 秒"));
+    CHECK(offers(Recording(120, 120), true, true, L"保存最近 2 分钟"));  // silence, if that is what was played
+    CHECK(offers(Recording(0.5), false, false, L"保存"));
+    CHECK(offers({}, false, false, L"保存"));
+    // What was recorded before something went wrong can still be saved.
     Replay::State s = Recording(24.5);
     s.capture.kind = Kind::NoDevice;
-    CHECK(SaveHint(s) == L"存下最近 24 秒");
-    s.saving = 1;
-    CHECK(SaveHint(s) == L"正在存…");
+    CHECK(offers(s, false, true, L"保存最近 24 秒"));
+    CHECK(offers(s, true, false, L"保存"));
+    Replay::State ended = Recording(30, 30, L"Spotify");
+    ended.capture.ended = true;
+    CHECK(offers(ended, false, true, L"保存最近 30 秒"));
 }
 
-TEST(WhatCameOfSavingIsSaidInWordsThatHelp) {
-    CHECK(SavedWords(Saved(L"D:\\a.wav", 29.98)) == L"已存下 30 秒");
-    SavedReplay silent = Saved(L"D:\\a.wav", 12);
-    silent.silent = true;
-    CHECK(SavedWords(silent) == L"已存下 12 秒，其中没有声音");
-    CHECK(SaveFailure(Saved(L"D:\\a.wav"), 30).empty());
-    const std::wstring full = SaveFailure(Failed(ERROR_DISK_FULL), 30);
-    CHECK(full.find(L"磁盘空间不足") != std::wstring::npos && full.find(L"D:\\Music\\Mixbar") != std::wstring::npos);
-    CHECK(full.find(L"会在 30 秒内被新的替换") != std::wstring::npos);
-    CHECK(SaveFailure(Failed(ERROR_PATH_NOT_FOUND), 30).find(L"找不到保存文件夹") != std::wstring::npos);
-    CHECK(SaveFailure(Failed(ERROR_ACCESS_DENIED), 30).find(L"没有写入保存文件夹的权限") != std::wstring::npos);
+TEST(TheWaveAndTheListShareTheHeight) {
+    constexpr float kUsual = 288, kLeast = 168;  // the panel without its title and its edge
+    const ReplayPlaces usual = PlaceReplay(kUsual, 5);
+    CHECK(usual.rows == 3 && usual.wave == 104 && usual.button == 116 && usual.list == 172);
+    CHECK(usual.list + 3 * 36 + 8 == kUsual);
+    // Without files there is more to see of the wave, and one that comes has its place.
+    CHECK(PlaceReplay(kUsual, 0).rows == 1 && PlaceReplay(kUsual, 1).rows == 2 && PlaceReplay(kUsual, 0).wave == 176);
+    const ReplayPlaces least = PlaceReplay(kLeast, 5);
+    CHECK(least.rows == 1 && least.wave >= 48 && least.list + 36 <= kLeast);
+    CHECK(PlaceReplay(900, 5).rows == 5 && PlaceReplay(900, 5).wave > 500);
 }
 
 TEST(LengthsToChooseFromIncludeTheOneInUse) {
@@ -211,7 +212,7 @@ TEST(OpenMeansRecordingAndClosedMeansNot) {
     CHECK(b.replay->starts.size() == 1 && b.replay->starts[0].source == audio::CaptureSource{});
     CHECK(b.sessions->Subscribers() == 0);
     b.Look();
-    CHECK(b.stage->Says(L"正在录整台电脑的声音") && b.stage->Says(L"关闭面板就停止，没存下的声音随即清除"));
+    CHECK(b.stage->Get<RecordingDot>() && b.stage->Texts().empty());
     b.stage->Away();
     CHECK(b.replay->state.running && b.sessions->Subscribers() == 0 && b.stage->Scene().Still());
     b.stage->Close();
@@ -236,17 +237,26 @@ TEST(SavingIsToldAndTheFileIsListed) {
     Bench b;
     b.Open();
     b.Look();
-    CHECK(!b.stage->Get<ui::Button>()->Enabled() && b.stage->Says(L"还没有。WAV 文件会放在「音乐」文件夹的 Mixbar 里。"));
+    CHECK(b.Offers(L"保存", false) && !b.stage->Get<ui::ListRow>());
     b.replay->Hold(30, Tone);
     b.stage->Run(0.15);
+    CHECK(b.Offers(L"保存最近 30 秒"));
+    const ui::Rect button = b.stage->Get<ui::Button>()->WindowBounds();
     b.stage->Click(*b.stage->Get<ui::Button>());
-    CHECK(b.replay->saves == 1 && b.stage->Says(L"正在存…"));
+    CHECK(b.replay->saves == 1 && b.Offers(L"保存最近 30 秒"));  // it is over before anybody could read more
+    b.stage->Run(0.6);
+    CHECK(b.Offers(L"正在保存", false));  // unless the disk is asleep
     b.replay->EndSave(Saved(L"D:\\one.wav"));
-    CHECK(b.stage->Says(L"已存下 30 秒") && b.stage->Says(L"30 秒，整台电脑"));
+    CHECK(b.Offers(L"保存最近 30 秒"));
+    CHECK(b.stage->Says(L"30 秒") && b.stage->Says(L"系统音频") && b.stage->HasTip(L"D:\\one.wav"));
     CHECK(b.stage->Get<ui::ListRow>()->Current());
     b.stage->Run(7);
-    CHECK(!b.stage->Says(L"已存下 30 秒") && b.stage->Says(L"存下最近 30 秒，录音不中断"));
     CHECK(!b.stage->Get<ui::ListRow>()->Current());
+    // The button has not moved away from under the pointer, and makes room for the next file when that has gone.
+    CHECK(b.stage->Get<ui::Button>()->WindowBounds() == button);
+    b.stage->Scene().scene.PointerLeave();
+    b.stage->Run(0.1);
+    CHECK(b.stage->Get<ui::Button>()->WindowBounds().y < button.y);
 }
 
 TEST(FilesSavedFromTheWheelAreListedToo) {
@@ -261,7 +271,10 @@ TEST(FilesSavedFromTheWheelAreListedToo) {
     b.Open();
     b.Look();
     CHECK(b.stage->Get<ui::ListRow>(4) && !b.stage->Get<ui::ListRow>(5));
-    CHECK(b.stage->Says(L"16 秒，整台电脑") && b.stage->Says(L"12 秒，整台电脑") && !b.stage->Says(L"11 秒，整台电脑"));
+    CHECK(b.stage->Says(L"16 秒") && b.stage->Says(L"12 秒") && !b.stage->Says(L"11 秒"));
+    CHECK(b.stage->Says(L"系统音频"));
+    // As it was always written, whatever the interface calls it.
+    CHECK(b.state.Root()[L"panels"][L"replay"][L"files"].Items()[0][L"what"].AsString() == L"整台电脑");
 }
 
 TEST(AFileIsShownInItsFolder) {
@@ -273,6 +286,8 @@ TEST(AFileIsShownInItsFolder) {
     b.stage->Click(*b.stage->Get<ui::IconButton>());
     CHECK(b.revealed == std::vector<std::wstring>{L"D:\\one.wav"});
     CHECK(b.shell.toggled == 1);  // the overlay is put away, or it would be in front of the folder
+    b.stage->Click(*b.stage->Get<ui::ListRow>());  // the row does what its button does
+    CHECK(b.revealed.size() == 2 && b.shell.toggled == 2);
 }
 
 TEST(AFileThatIsGoneIsSaidToBe) {
@@ -284,7 +299,7 @@ TEST(AFileThatIsGoneIsSaidToBe) {
     b.there = false;
     b.stage->Click(*b.stage->Get<ui::IconButton>());
     CHECK(b.revealed.empty() && b.shell.toggled == 0);
-    CHECK(b.stage->Says(L"找不到了，可能已移走或删除") && !b.stage->Get<ui::IconButton>()->Enabled());
+    CHECK(b.stage->Says(L"文件不存在") && !b.stage->Get<ui::IconButton>()->Enabled() && !b.stage->Get<ui::ListRow>()->onClick);
 }
 
 TEST(AFailureToSaveStaysUntilItWasSeenOrIsOver) {
@@ -294,21 +309,21 @@ TEST(AFailureToSaveStaysUntilItWasSeenOrIsOver) {
     b.replay->Save({});  // from the wheel, with the overlay put away
     b.replay->EndSave(Failed(ERROR_DISK_FULL));
     b.Look();
-    CHECK(b.stage->Says(L"没能存下：磁盘空间不足"));
+    CHECK(b.stage->Texts() == (std::vector<std::wstring>{L"保存失败", L"磁盘空间不足"}) && b.stage->HasTip(L"D:\\Music\\Mixbar"));
     b.stage->Run(10);
-    CHECK(b.stage->Says(L"没能存下：磁盘空间不足"));
+    CHECK(b.stage->Says(L"磁盘空间不足"));
     const ui::Rect button = b.stage->Get<ui::Button>()->WindowBounds();
     b.stage->Click(*b.stage->Get<ui::Button>());
     CHECK(!b.stage->Says(L"磁盘空间不足"));
     CHECK(b.stage->Get<ui::Button>()->WindowBounds().y == button.y);  // it can be pressed again where it was
     b.replay->EndSave(Saved(L"D:\\one.wav"));
-    CHECK(b.stage->Says(L"已存下 30 秒") && b.stage->Get<ui::ListRow>());
+    CHECK(!b.stage->Says(L"保存失败") && b.stage->Get<ui::ListRow>());
     b.replay->Save({});
     b.replay->EndSave(Failed(ERROR_PATH_NOT_FOUND));
-    CHECK(b.stage->Says(L"没能存下：找不到保存文件夹"));
+    CHECK(b.stage->Says(L"保存失败") && b.stage->Says(L"文件夹不存在"));
     b.stage->Away();
     b.Look();
-    CHECK(!b.stage->Says(L"没能存下"));
+    CHECK(!b.stage->Says(L"保存失败"));
 }
 
 TEST(AnotherLengthKeepsTheSourceAndWhatIsHeld) {
@@ -319,11 +334,11 @@ TEST(AnotherLengthKeepsTheSourceAndWhatIsHeld) {
     CHECK(b.RecordedPid() == 7);
     b.replay->Hold(30, Tone);
     b.Look();
-    b.ChooseLength(2, 4);
+    b.ChooseLength(2);
     CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 60);
     const FakeReplay::Started& last = b.replay->starts.back();
     CHECK(last.seconds == 60 && last.source.pid == 7 && last.program == L"game");
-    CHECK(b.replay->state.held == 30 && b.stage->Says(L"已录下 30 秒，满 1 分钟后只留最新的"));
+    CHECK(b.replay->state.held == 30 && b.Offers(L"保存最近 30 秒"));
 }
 
 TEST(ALengthFromTheSettingsFileIsOffered) {
@@ -331,9 +346,9 @@ TEST(ALengthFromTheSettingsFileIsOffered) {
     b.settings.Section(L"replay").Set(L"seconds", 45);
     b.Open();
     b.Look();
-    CHECK(b.stage->Get<ui::Segmented>()->Selected() == 2);
-    b.ChooseLength(0, 5);
-    CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 15 && b.stage->Get<ui::Segmented>()->Selected() == 0);
+    CHECK(b.stage->Get<ui::DropDown>(1)->Selected() == 2);
+    b.ChooseLength(0);
+    CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 15 && b.stage->Get<ui::DropDown>(1)->Selected() == 0);
 }
 
 TEST(AnotherSourceIsRecordedFromTheStartAndRemembered) {
@@ -344,11 +359,11 @@ TEST(AnotherSourceIsRecordedFromTheStartAndRemembered) {
     b.Open();
     b.Look();
     b.replay->Hold(30, Tone);
-    CHECK(b.stage->Says(L"换来源会从头录，已录下的不保留"));  // before it is done
-    b.ChooseSource(1);                                        // by name: game, then player
+    CHECK(b.stage->HasTip(L"来源：系统音频"));
+    b.ChooseSource(1);  // by name: game, then player
     CHECK(b.RecordedPid() == 7 && b.replay->state.program == L"game" && b.replay->state.held == 0);
     CHECK(!b.replay->starts.back().sameProgram);
-    CHECK(b.stage->Says(L"正在录 game 的声音"));
+    CHECK(b.stage->HasTip(L"来源：game"));
 
     b.stage->Away();
     b.stage->Close();
@@ -363,14 +378,43 @@ TEST(AnotherSourceIsRecordedFromTheStartAndRemembered) {
     CHECK(b.state.Root()[L"panels"][L"replay"][L"program"].IsNull());
 }
 
+TEST(WhatAnotherSourceLeftOverCanStillBeSaved) {
+    Bench b;
+    b.sessions->Play(L"game", 7);
+    b.Open();
+    b.Look();
+    b.replay->Hold(24, Tone);
+    b.stage->Run(0.15);
+    b.ChooseSource(1);
+    CHECK(b.stage->Texts() == (std::vector<std::wstring>{L"未保存", L"24 秒", L"系统音频"}));
+    CHECK(b.timers.size() == 1 && b.timers[0].first == 60);
+    b.stage->Click(*b.stage->Get<ui::IconButton>());
+    CHECK(b.replay->leftoversSaved == 1 && b.replay->saves == 0 && !b.stage->Says(L"未保存"));
+    b.replay->EndSave(Saved(L"D:\\one.wav", 24));
+    CHECK(b.stage->Says(L"24 秒") && b.stage->Says(L"系统音频") && !b.stage->Says(L"game"));  // whose it was
+
+    // It does not stay for ever: it takes as much memory as the buffer.
+    b.replay->Hold(30, Tone);
+    b.stage->Run(0.15);
+    b.ChooseSource(0);
+    CHECK(b.stage->Says(L"未保存") && b.timers.size() == 2);
+    b.timers[1].second();
+    CHECK(b.replay->leftoversDropped == 1 && !b.stage->Says(L"未保存"));
+    // Silence is nothing to keep.
+    b.replay->Hold(30, [](double) { return 0.0f; });
+    b.stage->Run(0.15);
+    b.ChooseSource(1);
+    CHECK(!b.stage->Says(L"未保存") && b.timers.size() == 2);
+}
+
 TEST(AProgramThatIsNotThereIsWaitedFor) {
     Bench b;
     b.SetProgram(L"game");
     b.Open();
     CHECK(b.replay->state.waiting && b.replay->starts.empty() && b.sessions->Subscribers() == 1);
     b.Look();
-    CHECK(b.stage->Says(L"等待 game 出声") && !b.stage->Get<ui::Button>()->Enabled());
-    b.ChooseLength(0, 4);
+    CHECK(b.stage->Says(L"等待 game 播放") && !b.stage->Get<ui::Button>()->Enabled());
+    b.ChooseLength(0);
     CHECK(b.replay->state.waiting && b.replay->state.seconds == 15);
     b.stage->Away();
     CHECK(b.sessions->Subscribers() == 1);
@@ -440,16 +484,17 @@ TEST(EveryFailureOfReplayIsSaidInThePanel) {
     Bench b;
     b.Open();
     b.Look();
-    const auto says = [&](Kind kind, const wchar_t* words) {
+    const auto says = [&](Kind kind, const std::vector<std::wstring>& words, bool dot) {
         b.replay->state.capture.kind = kind;
         b.replay->Tell();
-        return b.stage->Says(words);
+        return b.stage->Texts() == words && (b.stage->Get<RecordingDot>() != nullptr) == dot;
     };
-    CHECK(says(Kind::NoDevice, L"没有输出设备，录不到声音"));
-    CHECK(says(Kind::InUse, L"输出设备被独占，录不到声音"));
-    CHECK(says(Kind::Unsupported, L"这个版本的 Windows 不能只录一个程序"));
-    CHECK(says(Kind::Failed, L"录音出错，正在重试"));
-    CHECK(says(Kind::Recording, L"正在录整台电脑的声音"));
+    CHECK(says(Kind::NoDevice, {L"无输出设备"}, false));
+    CHECK(says(Kind::InUse, {L"输出设备被独占"}, false));
+    CHECK(says(Kind::Unsupported, {L"此版本 Windows 不支持录制单个应用"}, false));
+    b.replay->state.capture.error = static_cast<HRESULT>(0x88890008);
+    CHECK(says(Kind::Failed, {L"录制出错"}, false) && b.stage->HasTip(L"错误 0x88890008"));
+    CHECK(says(Kind::Recording, {}, true) && !b.stage->HasTip(L"错误 0x88890008"));
     b.replay->state.capture.silenced = true;
-    CHECK(says(Kind::Recording, L"有别的程序不断把 Mixbar 的录音调低或静音"));
+    CHECK(says(Kind::Recording, {L"录制被其他应用静音"}, true));
 }

@@ -21,7 +21,7 @@ try {
     if ($Step -eq 'before') {
         $null = Stop-Mixbar
         foreach ($o in [Sound]::Outputs()) { [Sound]::SetVolume(($o -split '\|')[0], 1) }
-        Set-Panels @('who', 'noise', 'replay') @{ who = 100, 40, 440, 420; noise = 100, 480, 380, 400; replay = 560, 40, 380, 540 }
+        Set-Panels @('who', 'noise', 'replay') @{ who = 100, 40, 560, 317; noise = 100, 380, 380, 285; replay = 680, 40, 380, 329 }
         Remove-Item "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
         Start-Mixbar
         Start-Sleep -Milliseconds 1500

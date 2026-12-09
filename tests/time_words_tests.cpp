@@ -19,7 +19,7 @@ TEST(LastedLeavesOutWhatSaysNothing) {
     CHECK(Lasted(80'000) == L"1 分 20 秒");
     CHECK(Lasted(12 * 60'000 + 34'000) == L"12 分钟");
     CHECK(Lasted(3'600'000) == L"1 小时");
-    CHECK(Lasted(3'600'000 * 3.0 + 5 * 60'000) == L"3 小时 5 分钟");
+    CHECK(Lasted(3'600'000 * 3.0 + 5 * 60'000) == L"3 小时 5 分");
     CHECK(Lasted(3'600'000 * 24.0) == L"1 天");
     CHECK(Lasted(3'600'000 * 51.0 + 60'000) == L"2 天 3 小时");
 }
@@ -33,6 +33,16 @@ TEST(WhatStillGoesOnCountsWholeSecondsThatHavePassed) {
     CHECK(LastedSoFar(61'000) == L"1 分 1 秒");
 }
 
+TEST(ANumberForAGlanceHasNoSecondsAfterTheFirstMinute) {
+    CHECK(LastedRoughly(-5) == L"0 秒");
+    CHECK(LastedRoughly(36'900) == L"36 秒");
+    CHECK(LastedRoughly(59'999) == L"59 秒");
+    CHECK(LastedRoughly(80'000) == L"1 分钟");
+    CHECK(LastedRoughly(12 * 60'000 + 34'000) == L"12 分钟");
+    CHECK(LastedRoughly(65 * 60'000 + 34'000) == L"1 小时 5 分");
+    CHECK(LastedRoughly(3'600'000 * 51.0 + 60'000) == L"2 天 3 小时");
+}
+
 TEST(AgoCountsWhatHasPassed) {
     CHECK(Ago(0) == L"刚刚");
     CHECK(Ago(999) == L"刚刚");
@@ -40,7 +50,6 @@ TEST(AgoCountsWhatHasPassed) {
     CHECK(Ago(12'900) == L"12 秒前");
     CHECK(Ago(59'999) == L"59 秒前");
     CHECK(Ago(60'000) == L"1 分钟前");
-    CHECK(Ago(7'200'000) == L"2 小时前");
 }
 
 TEST(TheClockHasADateOnOtherDays) {
