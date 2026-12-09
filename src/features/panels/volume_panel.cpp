@@ -20,142 +20,189 @@ using namespace ui;
 
 constexpr wchar_t kEqualizer = 0xE9E9, kHeadphone = 0xE7F6, kBell = 0xEA8F, kSpeakers = 0xE7F5;
 
-wchar_t VolumeGlyph(float volume, bool muted) {
-    return muted ? 0xE74F : volume > 0.5f ? 0xE995 : volume > 0 ? 0xE993 : 0xE992;
-}
+constexpr wchar_t kSounds = 0xE995, kMuted = 0xE74F;
 
-// ---- rows
+// ---- strips
 
-// A picture, a name, a slider with its percentage, and mute: the device's volume, or a program's. The mouse
-// wheel turns the volume by a percent a notch anywhere on it.
-class VolumeLine : public ListRow {
+constexpr float kStrip = 76, kStripGap = 2, kEdge = 8;
+constexpr int kNameLines = 2;
+
+// Whose strip it is: a picture with the name under it, which has room for two lines whether it needs them or not, so that
+// all faders are the same height. A name that does not fit is the tip.
+class Head : public Column {
 public:
-    std::function<void(float volume)> onVolume;  // in whole percents, which is what the row says
+    Head() : Column(6) {
+        picture_ = &Add<Picture>();
+        glyph_ = &Add<Icon>(wchar_t(0), 24.0f);
+        for (View* v : {static_cast<View*>(picture_), static_cast<View*>(glyph_)}) {
+            v->SetSize(28, 28);
+            v->SetAlign(Align::Center);
+            v->SetVisible(false);
+        }
+        name_ = &Add<Label>(L"", TextStyle::Caption);
+        name_->SetWrap(true, kNameLines);
+        name_->SetTextAlign(TextAlign::Center);
+        name_->SetHeight(kNameLines * LineHeight(TextStyle::Caption));
+    }
+    void SetProgram(const std::wstring& path) {
+        picture_->SetProgram(path);
+        Show(picture_);
+    }
+    void SetGlyph(wchar_t glyph) {
+        glyph_->SetGlyph(glyph);
+        Show(glyph_);
+    }
+    void SetName(const std::wstring& name) {
+        if (name == name_->Text()) return;
+        name_->SetText(name);
+        TextBlock all(name, TextStyle::Caption);
+        all.SetWrap(true);
+        SetTip(all.Measure(kStrip - 2 * kSide).h > kNameLines * LineHeight(TextStyle::Caption) ? name : L"");
+    }
+    void SetDim(bool dim) {
+        picture_->SetOpacity(dim ? 0.4f : 1.0f);
+        const Color ink = dim ? theme::kTextFaint : theme::kText;
+        glyph_->SetColor(ink);
+        name_->SetColor(ink);
+    }
+
+    static constexpr float kSide = 4;  // from the strip's edge
+
+protected:
+    bool TakesPointer() const override { return true; }  // for the tip
+
+private:
+    void Show(View* face) {
+        picture_->SetVisible(face == picture_);
+        glyph_->SetVisible(face == glyph_);
+    }
+    Picture* picture_;
+    Icon* glyph_;
+    Label* name_;
+};
+
+// One column of the mixer: whose it is, a fader, what it is set to in percent, and buttons. The device's volume, or a
+// program's. The mouse wheel turns the volume by a percent a notch anywhere on it.
+class Strip : public ListRow {
+public:
+    std::function<void(float volume)> onVolume;  // in whole percents, which is what the strip says
     std::function<void(bool muted)> onMute;
 
 protected:
-    explicit VolumeLine(std::unique_ptr<Slider> slider) : ListRow(12), slider_(slider.get()) {
-        SetPadding({10, 6, 6, 4});
-        icon_ = &Add<Picture>();
-        icon_->SetSize(28, 28);
-        auto& middle = Add<Column>();
-        middle.SetGrow(1);
-        auto& line = middle.Add<Row>(8.0f);
-        name_ = &line.Add<Label>(L"", TextStyle::Body);
-        name_->SetGrow(1);
-        percent_ = &line.Add<Label>(L"", TextStyle::Caption);
-        percent_->SetWidth(36);  // 「100%」 and 「已退出」: the name must not move with the number
-        percent_->SetTextAlign(TextAlign::Far);
-        slider_->SetHeight(24);
-        slider_->onChange = [this](float value) {
+    Strip() : ListRow(0, Direction::Down) {
+        SetWidth(kStrip);
+        SetAlign(Align::Stretch);
+        SetPadding({Head::kSide, 8, Head::kSide, 8});
+        head_ = &Add<Head>();
+        fader_ = &Add<Fader>();
+        fader_->SetGrow(1);
+        fader_->SetAlign(Align::Center);
+        fader_->SetMargin({0, 8, 0, 8});
+        fader_->onChange = [this](float value) {
             ShowPercent();
             Call(onVolume, std::round(value * 100) / 100);
         };
-        middle.Insert(1, std::move(slider));
-        mute_ = &Add<IconButton>();
+        percent_ = &Add<Label>(L"", TextStyle::Strong);
+        percent_->SetTextAlign(TextAlign::Center);
+        buttons_ = &Add<Row>(4.0f);
+        buttons_->SetAlign(Align::Center);
+        buttons_->SetMargin({0, 6, 0, 0});
+        mute_ = &AddButton();
         mute_->onClick = [this] { Call(onMute, !muted_); };
     }
 
-    void Show(const std::wstring& name, float volume, bool muted) {
+    IconButton& AddButton() {
+        IconButton& b = buttons_->Add<IconButton>();
+        b.SetSize(32, 30);
+        b.SetQuiet(true);
+        return b;
+    }
+
+    // `byUser`: they have muted it, and nobody else.
+    void Show(const std::wstring& name, float volume, bool muted, bool byUser) {
         muted_ = muted;
-        name_->SetText(name);
-        name_->SetColor(muted ? theme::kTextDim : theme::kText);
-        icon_->SetOpacity(muted ? 0.45f : 1.0f);
-        slider_->SetValue(volume);
-        // As it is in the hand, when it is held.
-        mute_->SetGlyph(VolumeGlyph(slider_->Value(), muted));
-        mute_->SetTint(muted ? std::optional<Color>(theme::kOff) : std::nullopt);
+        head_->SetName(name);
+        head_->SetDim(muted);
+        fader_->SetMuted(muted);
+        fader_->SetValue(volume);
+        mute_->SetGlyph(muted ? kMuted : kSounds);
+        mute_->SetTint(muted && byUser ? std::optional<Color>(theme::kOff) : std::nullopt);
+        mute_->SetTip(muted ? L"取消静音" : L"静音");
+        percent_->SetColor(muted ? theme::kTextFaint : theme::kText);
         ShowPercent();
     }
-    void ShowPercent() { percent_->SetText(Fmt(L"%d%%", static_cast<int>(std::lround(slider_->Value() * 100)))); }
+    void ShowPercent() { percent_->SetText(Fmt(L"%d%%", static_cast<int>(std::lround(fader_->Value() * 100)))); }
 
-    bool OnWheel(const PointerEvent&, float notches) override {
-        slider_->Turn(notches);
+    bool OnWheel(const PointerEvent& e, float notches) override {
+        if (e.sideways) return false;
+        if (fader_->Enabled()) fader_->Turn(notches);
         return true;
     }
 
-    Slider* const slider_;
-    Picture* icon_;
-    Label* name_;
+    Head* head_;
+    Fader* fader_;
     Label* percent_;
+    Row* buttons_;
     IconButton* mute_;
 
 private:
     bool muted_ = false;
 };
 
-class DeviceRow : public VolumeLine {
+class DeviceStrip : public Strip {
 public:
-    DeviceRow() : VolumeLine(std::make_unique<Slider>()) {}
-
-    void Bind(const std::wstring& name, wchar_t glyph, float volume, bool muted) {
-        icon_->SetGlyph(glyph);
-        slider_->SetMuted(muted);
-        Show(name, volume, muted);
+    DeviceStrip() { fader_->SetMetered(false); }
+    void Bind(const std::wstring& device, wchar_t glyph, float volume, bool muted) {
+        head_->SetGlyph(glyph);
+        Show(L"主音量", volume, muted, true);
+        head_->SetTip(device);
     }
 };
 
-class ProgramRow : public VolumeLine {
+class ProgramStrip : public Strip {
 public:
-    ProgramRow() : VolumeLine(std::make_unique<LevelSlider>()), level_(static_cast<LevelSlider*>(slider_)) {}
+    std::function<void(bool on)> onSolo;
+
+    ProgramStrip() {
+        solo_ = &AddButton();
+        solo_->SetGlyph(kHeadphone);
+        solo_->onClick = [this] { Call(onSolo, !solo_->Filled()); };
+    }
 
     void Bind(const VolumeRow& row) {
-        if (row.system) icon_->SetGlyph(kBell);
-        else icon_->SetProgram(row.path);
-        level_->SetMuted(row.muted);
-        Show(row.name, row.volume, row.muted);
-        level_->SetLevel(row.level);
+        if (row.system) head_->SetGlyph(kBell);
+        else head_->SetProgram(row.path);
+        Show(row.name, row.volume, row.muted, !row.silenced);
+        fader_->SetLevel(row.level);
+        fader_->SetEnabled(!row.soundless);
+        mute_->SetEnabled(!row.soundless);
+        solo_->SetFilled(row.solo);
+        solo_->SetTip(row.solo ? L"关闭 Solo" : L"Solo");
         SetCurrent(row.front);
         SetEnabled(!row.gone);
-        if (row.gone) percent_->SetText(L"已退出");
+        if (row.soundless) percent_->SetText({});
+        else if (row.gone) percent_->SetText(L"已退出");
     }
 
 private:
-    LevelSlider* const level_;
+    IconButton* solo_;
 };
 
-// ---- Solo
+// Between the device and the programs.
+class Upright : public View {
+protected:
+    Size OnMeasure(Size) override { return {std::max(1.0f, std::floor(Scale())) / Scale(), 0}; }
+    void Paint(Canvas& canvas) override { canvas.Fill(LocalBounds(), 0, theme::kDivider); }
+};
 
-// Below the programs, so that none of them moves when it comes. It goes when the pointer has left it: the second
-// click of a double click on 「结束」 must not land on the program that would be there.
-class SoloStrip : public Row {
+// The wheel scrolls the programs wherever no strip wants it for its volume.
+class Mixer : public Row {
 public:
-    SoloStrip() : Row(12) {
-        SetPadding({14, 7, 7, 7});
-        icon_ = &Add<Icon>(kHeadphone, 16.0f);
-        auto& words = Add<Column>();
-        words.SetGrow(1);
-        title_ = &words.Add<Label>(L"", TextStyle::Body);
-        detail_ = &words.Add<Label>(L"", TextStyle::Caption);
-        end_ = &Add<Button>(L"结束");
-        end_->onClick = [this] { Call(onEnd); };
-    }
-    std::function<void()> onEnd;
-
-    void Set(bool on, const std::wstring& program) {
-        title_->SetText(on ? L"Solo：" + program : L"Solo 已结束");
-        detail_->SetText(on ? L"其他程序已静音" : L"其他程序的声音已恢复");
-        icon_->SetColor(on ? theme::Accent().bright : theme::kTextDim);
-        end_->SetEnabled(on);
-        if (on == on_) return;
-        on_ = on;
-        Invalidate();
-    }
+    SideList* list = nullptr;
 
 protected:
     bool TakesPointer() const override { return true; }
-    void Paint(Canvas& canvas) override {
-        const Color accent = theme::Accent().bright;
-        canvas.Fill(LocalBounds(), theme::kRadiusControl, on_ ? accent.Alpha(0.13f) : White(0.05f));
-        canvas.Border(LocalBounds(), theme::kRadiusControl, on_ ? accent.Alpha(0.28f) : White(0.08f));
-    }
-
-private:
-    bool on_ = false;
-    Icon* icon_;
-    Label* title_;
-    Label* detail_;
-    Button* end_;
+    bool OnWheel(const PointerEvent&, float notches) override { return list->Visible() && list->Turn(notches); }
 };
 
 // ---- the panel
@@ -168,8 +215,8 @@ public:
                            .title = L"应用音量",
                            .glyph = kEqualizer,
                            .intent = Intent::Control,
-                           .size = {380, 460},
-                           .least = {260, 241},  // the device, and two programs or one and Solo, without a piece of the next
+                           .size = {Width(6), 400},
+                           .least = {Width(2), 280},
                            .refresh = 0.033f,
                            .openAtFirst = true}),
           sessions_(std::move(sessions)),
@@ -177,9 +224,10 @@ public:
           master_(std::move(find)) {}
 
     std::unique_ptr<View> CreateView() override {
-        auto content = std::make_unique<Column>();
-        device_ = &content->Add<DeviceRow>();
-        device_->SetMargin({8, 8, 8, 8});
+        auto content = std::make_unique<Mixer>();
+        content->SetPadding({kEdge, 0, 0, 0});
+        device_ = &content->Add<DeviceStrip>();
+        device_->SetMargin({0, 0, 0, kEdge});
         device_->onVolume = [this](float volume) {
             master_.Set(static_cast<int>(std::lround(volume * 100)));
             ReadDevice();
@@ -188,19 +236,18 @@ public:
             master_.SetMuted(muted);
             ReadDevice();
         };
-        divider_ = &content->Add<Divider>();
-        list_ = &content->Add<List>();
+        divider_ = &content->Add<Upright>();
+        divider_->SetAlign(Align::Stretch);
+        divider_->SetMargin({kEdge, 8, kEdge, 16});
+        list_ = content->list = &content->Add<SideList>();
         list_->SetGrow(1);
-        list_->Content().SetPadding(8);
-        list_->Content().SetGap(2);
+        list_->SetAlign(Align::Stretch);
+        list_->SetMargin({0, 0, kEdge, 0});
+        list_->Content().SetPadding({0, 0, 0, kEdge});  // the bar is below the strips
+        list_->Content().SetGap(kStripGap);
         nothing_ = &content->Add<Placeholder>();
         nothing_->SetGrow(1);
-        foot_ = &content->Add<Column>();
-        foot_->Add<Divider>();
-        strip_ = &foot_->Add<SoloStrip>();
-        strip_->SetMargin(8);
-        strip_->onEnd = [this] { solo_->End(services_.shell.Foreground()); };
-        foot_->SetVisible(false);
+        nothing_->SetAlign(Align::Stretch);
 
         rows_.Reopen();
         asked_ = false;
@@ -208,10 +255,9 @@ public:
         alive_ = std::make_shared<int>(0);
         listening_ = sessions_->Subscribe(Alive([this](const audio::Listing& l) { Take(l, false); }));
         master_.Watch([this] { ReadDevice(); });
-        soloWatch_ = solo_->Watch([this] { ShowSolo(); });
+        soloWatch_ = solo_->Watch([this] { Read(false); });
         ShowDevice();
         ShowPrograms();
-        ShowSolo();
         return content;
     }
 
@@ -227,8 +273,6 @@ public:
         divider_ = nullptr;
         list_ = nullptr;
         nothing_ = nullptr;
-        foot_ = nullptr;
-        strip_ = nullptr;
     }
 
     void Refresh() override {
@@ -244,10 +288,13 @@ public:
             Read(false);
         }
         if (rows_.Arrange(Now(), Held())) ShowPrograms();
-        ShowSolo();
     }
 
 private:
+    // So wide that this many programs are to be seen beside the device, without a piece of the next.
+    static constexpr float Width(int programs) {
+        return kEdge + kStrip + kEdge + 1 + kEdge + programs * (kStrip + kStripGap) - kStripGap + kEdge;
+    }
     static double Now() { return static_cast<double>(GetTickCount64()) / 1000; }
 
     // An answer that comes when the view has gone is for nobody.
@@ -259,7 +306,7 @@ private:
 
     // ---- the programs
 
-    // Someone is pointing at the rows or dragging one of their sliders: they stay where they are.
+    // Someone is pointing at the strips or dragging one of their faders: they stay where they are.
     bool Held() const { return list_->Hovered() || (list_->GetScene() && list_->GetScene()->Captured()); }
 
     void Read(bool front) {
@@ -272,7 +319,7 @@ private:
     }
 
     void Take(const audio::Listing& l, bool peaks) {
-        rows_.Update(l, Now(), peaks);
+        rows_.Update(l, Now(), peaks, solo_.get());
         known_ = true;
         rows_.Arrange(Now(), Held());
         ShowPrograms();
@@ -286,16 +333,21 @@ private:
         divider_->SetVisible(!noDevice);
         if (noDevice) nothing_->Set(L"无输出设备");
         else if (none) nothing_->Set(L"无应用使用音频");
-        list_->Sync<ProgramRow>(rows_.Rows(), [](const VolumeRow& r) { return r.key; },
-                                [this](ProgramRow& row, const VolumeRow& r) {
-                                    row.Bind(r);
-                                    if (row.onVolume) return;  // a row is for the same program as long as it lives
-                                    row.onVolume = [this, key = r.key](float volume) { Change(rows_.SetVolume(key, volume)); };
-                                    row.onMute = [this, key = r.key](bool muted) { Change(rows_.SetMuted(key, muted)); };
-                                });
+        list_->Sync<ProgramStrip>(rows_.Rows(), [](const VolumeRow& r) { return r.key; },
+                                  [this](ProgramStrip& strip, const VolumeRow& r) {
+                                      strip.Bind(r);
+                                      if (strip.onVolume) return;  // it is for the same program as long as it lives
+                                      strip.onVolume = [this, key = r.key](float volume) { Change(rows_.SetVolume(key, volume)); };
+                                      strip.onMute = [this, key = r.key](bool muted) { Change(rows_.SetMuted(key, muted)); };
+                                      strip.onSolo = [this, key = r.key](bool on) {
+                                          const HWND window = services_.shell.Foreground();
+                                          if (on) solo_->Start(key, window);
+                                          else solo_->End(window);
+                                      };
+                                  });
     }
 
-    // One change at a time is under way. A hand on a slider makes new ones faster than the audio service takes
+    // One change at a time is under way. A hand on a fader makes new ones faster than the audio service takes
     // them; what has not been sent when the next one comes is replaced by it.
     void Change(std::vector<audio::Change> changes) {
         for (audio::Change& c : changes) {
@@ -343,18 +395,6 @@ private:
         device_->Bind(shown_.name, shown_.glyph, shown_.volume, shown_.muted);
     }
 
-    // ---- Solo
-
-    void ShowSolo() {
-        if (!strip_) return;
-        if (solo_->On()) {
-            strip_->Set(true, solo_->Target().name);
-            foot_->SetVisible(true);
-        } else if (foot_->Visible()) {
-            if (strip_->Hovered()) strip_->Set(false, {});
-            else foot_->SetVisible(false);
-        }
-    }
 
     const std::shared_ptr<audio::Sessions> sessions_;
     const std::shared_ptr<SoloStatus> solo_;
@@ -373,12 +413,10 @@ private:
     } shown_;
 
     // Only with a view.
-    DeviceRow* device_ = nullptr;
+    DeviceStrip* device_ = nullptr;
     View* divider_ = nullptr;
-    List* list_ = nullptr;
+    SideList* list_ = nullptr;
     Placeholder* nothing_ = nullptr;
-    Column* foot_ = nullptr;  // what is round the strip
-    SoloStrip* strip_ = nullptr;
     std::shared_ptr<int> alive_;
     std::unique_ptr<audio::Subscription> listening_;
     std::shared_ptr<void> soloWatch_;

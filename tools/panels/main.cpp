@@ -93,8 +93,18 @@ bool Draw(const Shot& shot, const std::wstring& folder, int dpi) {
 
 // ---- 应用音量
 
+// Says about Solo what the picture needs.
+struct PaintedSolo : SoloStatus::Control {
+    void Start(const std::wstring&, HWND) override {}
+    void End(HWND) override {}
+    bool Heard(const audio::Session& s) const override { return s.name == name; }
+    bool Silenced(const audio::Session& s) const override { return s.muted && s.name != byHand; }
+    std::wstring name, byHand;
+};
+
 struct World {
     std::shared_ptr<FakeSessions> sessions = std::make_shared<FakeSessions>();
+    std::shared_ptr<PaintedSolo> painted = std::make_shared<PaintedSolo>();
     std::shared_ptr<SoloStatus> solo = std::make_shared<SoloStatus>();
     Microsoft::WRL::ComPtr<FakeVolume> volume = Microsoft::WRL::Make<FakeVolume>();
     audio::VolumeEndpoint device{volume, L"扬声器 (Realtek(R) Audio)", audio::DeviceForm::Speakers};
@@ -114,10 +124,18 @@ struct World {
         s.active = false;
         s.muted = muted;
     }
+    // Everybody but this one is silent, and one of them because the user wanted it.
+    void SoloFor(const std::wstring& name, const std::wstring& byHand, const std::wstring& path) {
+        painted->name = name;
+        painted->byHand = byHand;
+        for (FakeSessions::Session& s : sessions->world) s.muted = s.name != name;
+        solo->SetControl(painted.get());
+        solo->Set(true, {100, path, name});
+    }
     Shot Make(const std::wstring& name) {
         Shot shot;
         shot.name = L"volume-" + name;
-        shot.large = {560, 760};
+        shot.large = {900, 560};
         shot.make = [w = *this](Surroundings& around) {
             return MakeVolumePanel(around.services, w.sessions, w.solo, [device = w.device] { return device; });
         };
@@ -132,15 +150,21 @@ std::wstring Folder(const wchar_t* variable) {
     return path;
 }
 
-World UsualPrograms() {
+const wchar_t kLongName[] = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+
+// The first `count` of them, and the system sounds.
+World Programs(int count) {
     const std::wstring w = Folder(L"%SystemRoot%"), p = Folder(L"%ProgramFiles(x86)%");
     World world;
-    world.Add(L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f);
-    world.Add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
-    world.Add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
-    world.Add(L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
-    world.Add(L"没有图标的程序", w + L"\\no-such-program.exe", 0.30f, 0.06f);
-    world.AddSystemSounds(0.05f);
+    const auto add = [&](const wchar_t* name, const std::wstring& path, float volume, float peak, bool muted = false) {
+        if (count-- > 0) world.Add(name, path, volume, peak, muted);
+    };
+    add(L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f);
+    add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
+    add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
+    add(kLongName, w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
+    add(L"没有图标的程序", w + L"\\no-such-program.exe", 0.30f, 0.06f);
+    world.AddSystemSounds(0.24f);
     world.sessions->front = {100, p + L"\\Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft Edge"};
     return world;
 }
@@ -150,11 +174,10 @@ World ManyPrograms() {
     const wchar_t* const files[] = {L"notepad.exe", L"mspaint.exe", L"calc.exe", L"cmd.exe", L"taskmgr.exe", L"mmc.exe",
                                     L"osk.exe", L"magnify.exe", L"charmap.exe", L"dxdiag.exe", L"msinfo32.exe", L"control.exe",
                                     L"perfmon.exe", L"resmon.exe", L"wscript.exe", L"mstsc.exe", L"cleanmgr.exe", L"dfrgui.exe",
-                                    L"eudcedit.exe", L"iexpress.exe", L"msconfig.exe", L"narrator.exe", L"odbcad32.exe",
-                                    L"psr.exe", L"quickassist.exe", L"sndvol.exe", L"winver.exe", L"wordpad.exe", L"write.exe", L"xpsrchvw.exe"};
+                                    L"eudcedit.exe", L"iexpress.exe"};
     World world;
-    world.device.name = L"Steam Streaming Speakers (Steam Streaming Speakers)";
-    for (int i = 0; i < 30; ++i) {
+    world.device.form = audio::DeviceForm::Headphones;
+    for (int i = 0; i < 20; ++i) {
         std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个程序，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
                             : i % 4 == 2 ? Fmt(L"Program-without-a-single-space-in-its-name-%d", i + 1)
                             : i % 4 == 3 ? Fmt(L"%d", i + 1)
@@ -166,51 +189,56 @@ World ManyPrograms() {
     return world;
 }
 
-// The pointer on the third row's slider.
-void PointAtARow(PanelStage& stage) {
-    const auto* list = FindView<ui::List>(*stage.content);
-    if (!list || list->Content().Children().size() < 2) return;
-    const ui::Rect row = list->Content().Children()[1]->WindowBounds();
-    stage.scene.PointerMove({row.x + row.w * 0.6f, row.y + 38});
+// The strip that is the second from the left.
+ui::View* SecondStrip(PanelStage& stage) {
+    const auto* list = FindView<ui::SideList>(*stage.content);
+    return list && list->Content().Children().size() > 1 ? list->Content().Children()[1].get() : nullptr;
 }
 
 std::vector<Shot> VolumeShots() {
     std::vector<Shot> shots;
-    Shot usual = UsualPrograms().Make(L"usual");
-    usual.pose = PointAtARow;
-    shots.push_back(usual);
+    shots.push_back(Programs(5).Make(L"usual"));
+    shots.push_back(Programs(1).Make(L"one"));
     shots.push_back(ManyPrograms().Make(L"many"));
+    // In the middle of them, with the pointer there: the bar, and a strip that lights up.
+    shots.push_back(ManyPrograms().Make(L"scrolled"));
+    shots.back().pose = [](PanelStage& stage) {
+        auto* list = FindView<ui::SideList>(*stage.content);
+        stage.scene.PointerMove({list->WindowBounds().x + 40, list->WindowBounds().Center().y});
+        list->ScrollTo(78 * 4);
+    };
     World muted = ManyPrograms();
     for (auto& s : muted.sessions->world) s.muted = true;
     muted.volume->muted = true;
     shots.push_back(muted.Make(L"muted"));
     {
-        World solo = UsualPrograms();
-        for (auto& s : solo.sessions->world) s.muted = s.name != L"Microsoft Edge";
-        Shot shot = solo.Make(L"solo");
-        shot.run = [w = solo] {
-            w.solo->Set(true, w.sessions->front);
-            w.sessions->Pump();
-        };
-        shots.push_back(shot);
+        World solo = Programs(5);
+        solo.SoloFor(L"Microsoft Edge", L"资源管理器", solo.sessions->front.path);
+        shots.push_back(solo.Make(L"solo"));
     }
     {
-        // Solo for a program whose name does not fit. One program has exited and another has come while the pointer is
-        // there.
-        const std::wstring alone = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
-        World world = UsualPrograms();
+        // Solo from the wheel for a program that has no sound.
+        World solo = Programs(5);
+        solo.SoloFor(L"记事本", L"资源管理器", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe");
+        solo.sessions->front = {7, solo.solo->Target().path, L"记事本"};
+        shots.push_back(solo.Make(L"solo-soundless"));
+    }
+    {
+        // One fader is in the hand. Meanwhile one program has exited and another has come.
+        World world = Programs(5);
         Shot shot = world.Make(L"held");
-        shot.make = [world, alone](Surroundings& around) {
-            *world.sessions = *UsualPrograms().sessions;
-            for (auto& s : world.sessions->world) s.muted = s.name != alone;
-            world.solo->Set(true, {100, L"", alone});
+        shot.make = [world](Surroundings& around) {
+            *world.sessions = *Programs(5).sessions;
             return MakeVolumePanel(around.services, world.sessions, world.solo, [device = world.device] { return device; });
         };
         shot.pose = [world](PanelStage& stage) {
-            PointAtARow(stage);
+            const ui::Fader& fader = *FindView<ui::Fader>(*SecondStrip(stage));
+            const auto at = [&](float value) { return fader.WindowBounds().Origin() + fader.CapAt(value); };
+            stage.scene.PointerDown(at(fader.Value()));
+            stage.scene.PointerMove(at(0.6f));
             world.sessions->Quit(101);
             World more = world;
-            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f, true);
+            more.Add(L"刚打开的程序", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
             world.sessions->Tell();
         };
         shots.push_back(shot);

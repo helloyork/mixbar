@@ -57,6 +57,17 @@ struct Table {
         static const VolumeRow none;
         return none;
     }
+    // The same with Solo: " solo", " silenced" or " muted" behind the name.
+    std::wstring ReadWith(const SoloStatus& solo, bool hold = false) {
+        rows.Update(sessions.List(), now, true, &solo);
+        rows.Arrange(now, hold);
+        std::wstring all;
+        for (const VolumeRow& r : rows.Rows())
+            all += (all.empty() ? L"" : L", ") + r.name.substr(0, r.name.find(L'.')) + (r.gone ? L"-" : L"") +
+                   (r.solo ? L" solo" : L"") + (r.soundless ? L" soundless" : L"") +
+                   (r.silenced ? L" silenced" : r.muted ? L" muted" : L"");
+        return all;
+    }
     // Carries the changes out as they are.
     void Do(const std::vector<audio::Change>& changes) {
         for (const audio::Change& c : changes)
@@ -298,6 +309,81 @@ TEST(VolumeLevelsAreWhatIsHeard) {
     CHECK(t.Row(kChat).level == 0 && !t.rows.Playing());
 }
 
+// ---- Solo
+
+namespace {
+
+// Says about the sessions what it is told to say.
+struct SaidSolo : SoloStatus::Control {
+    void Start(const std::wstring&, HWND) override {}
+    void End(HWND) override {}
+    bool Heard(const audio::Session& s) const override { return s.program == heard; }
+    bool Silenced(const audio::Session& s) const override { return s.muted && s.pid != byHand; }
+
+    std::wstring heard;
+    DWORD byHand = 0;
+    SoloStatus status;
+    SaidSolo() { status.SetControl(this); }
+    void On(const std::wstring& path, DWORD pid) {
+        heard = path;
+        status.Set(true, {pid, path, path.substr(path.find_last_of(L'\\') + 1)});
+    }
+};
+
+}  // namespace
+
+TEST(VolumeRowsTellSolosMutesFromTheUsers) {
+    Table t;
+    SaidSolo solo;
+    t.Add(kChat, 1);
+    t.Add(kGame, 2, 0.5f);
+    t.Add(kMusic, 3);
+    t.rows.SetFront({});
+    CHECK(t.ReadWith(solo.status) == L"game, chat, music");
+    solo.On(kGame, 2);
+    solo.byHand = 3;
+    t.Of(1).muted = t.Of(3).muted = true;
+    CHECK(t.ReadWith(solo.status) == L"game solo, chat silenced, music muted");
+    // Of two sessions, the user had muted one: without Solo the program would be heard.
+    t.Add(kMusic, 4).muted = true;
+    CHECK(t.ReadWith(solo.status) == L"game solo, chat silenced, music silenced");
+    // Unmuted and muted again here, it is the user's doing from the first moment.
+    t.rows.SetMuted(kChat, false);
+    CHECK(!t.Row(kChat).muted && !t.Row(kChat).silenced);
+    t.rows.SetMuted(kChat, true);
+    CHECK(t.Row(kChat).muted && !t.Row(kChat).silenced);
+    t.rows.Sent(0);
+    solo.status.Set(false, {});
+    CHECK(t.ReadWith(solo.status) == L"game, chat silenced, music silenced");  // about to be given back
+    t.Of(1).muted = t.Of(4).muted = false;
+    CHECK(t.ReadWith(solo.status) == L"game, chat, music");
+}
+
+TEST(VolumeRowsHaveTheProgramOfASoloAlsoWhenItHasNoSound) {
+    Table t;
+    SaidSolo solo;
+    t.Add(kChat, 1).muted = true;
+    t.rows.SetFront({});
+    const std::wstring editor = L"c:\\apps\\editor.exe";
+    solo.On(editor, 9);
+    CHECK(t.ReadWith(solo.status) == L"editor solo soundless, chat silenced");
+    CHECK(t.rows.SetVolume(editor, 0.5f).empty() && t.rows.SetMuted(editor, true).empty() && !t.rows.Playing());
+    CHECK(t.ReadWith(solo.status) == L"editor solo soundless, chat silenced");
+    t.rows.SetFront(Front(editor, 9));
+    t.ReadWith(solo.status);
+    CHECK(t.Row(editor).front);
+    // It begins to play: the same row. It stops and closes its session, and is still there.
+    t.Add(editor, 9, 0.4f);
+    CHECK(t.ReadWith(solo.status, true) == L"editor solo, chat silenced" && t.Row(editor).front);
+    t.sessions.Quit(9);
+    CHECK(t.ReadWith(solo.status, true) == L"editor solo soundless, chat silenced");
+    // Over: with the pointer there, it only keeps its place.
+    solo.status.Set(false, {});
+    t.Of(1).muted = false;
+    CHECK(t.ReadWith(solo.status, true) == L"editor- soundless, chat");
+    CHECK(t.ReadWith(solo.status) == L"chat");
+}
+
 // ---- the panel
 
 namespace {
@@ -317,11 +403,11 @@ struct Bench {
 
     void Open(ui::Size size = {}) {
         stage = nullptr;
-        if (!panel) panel = MakeVolumePanel(around.services, sessions, solo, Find());
+        if (!panel) panel = MakeVolumePanel(around.services, sessions, solo.status, Find());
         stage = std::make_unique<PanelStage>(*panel, size.w > 0 ? size : panel->Info().size, 1.0f);
         Settle();
         // The device is found on another thread.
-        HandleUntil([&] { return Says(*stage->content, device.volume ? device.name : L"无输出设备"); });
+        HandleUntil([&] { return device.volume ? Device().Enabled() : Says(*stage->content, L"无输出设备"); });
         stage->scene.Layout();
     }
     // Everything that was asked for is answered.
@@ -344,14 +430,14 @@ struct Bench {
         static FakeSessions::Session none;
         return none;
     }
-    ui::List& List() { return *FindView<ui::List>(*stage->content); }
-    ui::View& Row(const std::wstring& key) { return *List().RowFor(key); }
-    ui::Slider& Slider(ui::View& row) { return *FindView<ui::Slider>(row); }
-    std::wstring Percent(ui::View& row) { return Texts(row)[1]; }
-    ui::Point Cap(ui::Slider& s, float value) {
-        const ui::Rect r = s.WindowBounds();
-        return {r.x + s.Track().CapCenter(value), r.Center().y};
-    }
+    ui::SideList& List() { return *FindView<ui::SideList>(*stage->content); }
+    ui::View& Strip(const std::wstring& key) { return *List().RowFor(key); }
+    ui::View& Device() { return *stage->content->Children().front(); }
+    ui::Fader& Fader(ui::View& strip) { return *FindView<ui::Fader>(strip); }
+    ui::IconButton& Mute(ui::View& strip) { return *FindViews<ui::IconButton>(strip)[0]; }
+    ui::IconButton& Solo(ui::View& strip) { return *FindViews<ui::IconButton>(strip)[1]; }
+    std::wstring Percent(ui::View& strip) { return Texts(strip)[1]; }
+    ui::Point Cap(ui::Fader& f, float value) { return f.WindowBounds().Origin() + f.CapAt(value); }
     std::wstring Order() {
         std::wstring all;
         for (const auto& row : List().Content().Children()) {
@@ -364,7 +450,7 @@ struct Bench {
     const UiThread ui;
     Surroundings around;
     std::shared_ptr<FakeSessions> sessions = std::make_shared<FakeSessions>();
-    std::shared_ptr<SoloStatus> solo = std::make_shared<SoloStatus>();
+    SoloOver solo{around, sessions};
     Microsoft::WRL::ComPtr<FakeVolume> volume = Microsoft::WRL::Make<FakeVolume>();
     audio::VolumeEndpoint device{volume, L"扬声器 (Realtek(R) Audio)", audio::DeviceForm::Speakers};
     std::unique_ptr<Panel> panel;
@@ -373,7 +459,7 @@ struct Bench {
 
 }  // namespace
 
-TEST(VolumePanelRowsHoldStillUnderThePointer) {
+TEST(VolumePanelStripsHoldStillUnderThePointer) {
     Bench b;
     const HWND chat = reinterpret_cast<HWND>(0x10), game = reinterpret_cast<HWND>(0x20);
     b.Play(kChat, 1, 1, 0.5f);
@@ -383,21 +469,59 @@ TEST(VolumePanelRowsHoldStillUnderThePointer) {
     b.around.shell.front = game;
     b.Open();
     CHECK(b.Order() == L"game chat zip #system");
-    CHECK(static_cast<ui::ListRow&>(b.Row(kGame)).Current() && !static_cast<ui::ListRow&>(b.Row(kChat)).Current());
+    CHECK(static_cast<ui::ListRow&>(b.Strip(kGame)).Current() && !static_cast<ui::ListRow&>(b.Strip(kChat)).Current());
 
-    const ui::Rect second = b.Row(kChat).WindowBounds();
+    const ui::Rect second = b.Strip(kChat).WindowBounds();
     b.stage->scene.PointerMove(second.Center());
     b.around.shell.front = chat;
     b.Settle();
-    CHECK(static_cast<ui::ListRow&>(b.Row(kChat)).Current() && b.Order() == L"game chat zip #system");
+    CHECK(static_cast<ui::ListRow&>(b.Strip(kChat)).Current() && b.Order() == L"game chat zip #system");
     b.sessions->Quit(2);
     b.sessions->Tell();
     b.Settle();
-    CHECK(b.Order() == L"game chat zip #system" && b.Row(kChat).WindowBounds().y == second.y);
-    CHECK(Texts(b.Row(kGame))[1] == L"已退出" && !b.Row(kGame).Enabled());
+    CHECK(b.Order() == L"game chat zip #system" && b.Strip(kChat).WindowBounds() == second);
+    CHECK(b.Percent(b.Strip(kGame)) == L"已退出" && !b.Strip(kGame).Enabled());
     b.stage->scene.PointerLeave();
     b.Settle();
     CHECK(b.Order() == L"chat zip #system");
+}
+
+TEST(VolumePanelStripsAreAlikeWhateverTheNames) {
+    Bench b;
+    b.Play(kChat, 1);
+    b.Play(kMusic, 2).name = L"名字很长的一个播放器：终极豪华年度完整版 (Ultimate Edition)";
+    b.Open();
+    const ui::Rect device = b.Device().WindowBounds(), chat = b.Strip(kChat).WindowBounds(), music = b.Strip(kMusic).WindowBounds();
+    CHECK(device.y == chat.y && device.h == chat.h && chat.y == music.y && chat.h == music.h && chat.w == music.w);
+    const ui::Rect level = b.Fader(b.Strip(kChat)).WindowBounds();
+    for (ui::View* strip : {&b.Device(), &b.Strip(kMusic)}) {
+        const ui::Rect r = b.Fader(*strip).WindowBounds();
+        CHECK(r.y == level.y && r.h == level.h);
+    }
+    // What was cut is the tip of what stands over the fader, and only then.
+    const auto tip = [&](const std::wstring& key) { return b.Strip(key).Children().front()->Tip(); };
+    CHECK(tip(kMusic) == b.Of(2).name && tip(kChat).empty());
+    CHECK(b.Device().Children().front()->Tip() == b.device.name && Texts(b.Device())[0] == L"主音量");
+    // Higher, and all of it goes to the faders.
+    b.Open({b.panel->Info().size.w, b.panel->Info().size.h + 200});
+    CHECK(b.Fader(b.Strip(kChat)).WindowBounds().h == level.h + 200);
+}
+
+TEST(VolumePanelShowsWholeStripsAtTheSizesItComesIn) {
+    Bench b;
+    for (DWORD pid = 10; pid < 30; ++pid) b.Play(L"C:\\Many\\program" + std::to_wstring(pid) + L".exe", pid);
+    for (const bool least : {false, true}) {
+        b.Open(least ? b.panel->Info().least : ui::Size{});
+        const ui::Rect list = b.List().WindowBounds();
+        int whole = 0, cut = 0;
+        for (const auto& strip : b.List().Content().Children()) {
+            const ui::Rect r = strip->WindowBounds();
+            if (r.Right() <= list.Right()) ++whole;
+            else if (r.x < list.Right()) ++cut;
+        }
+        CHECK(whole == (least ? 2 : 6) && cut == 0);
+        CHECK(b.Fader(b.Device()).WindowBounds().h >= 60);
+    }
 }
 
 TEST(VolumePanelSetsWhatIsDraggedAndDoesNotFallBehind) {
@@ -405,54 +529,89 @@ TEST(VolumePanelSetsWhatIsDraggedAndDoesNotFallBehind) {
     b.Play(kChat, 1, 0.8f);
     b.Play(kChat, 2, 0.4f);
     b.Open();
-    ui::Slider& slider = b.Slider(b.Row(kChat));
-    CHECK(Near(slider.Value(), 0.8f) && b.Percent(b.Row(kChat)) == L"80%");
+    ui::Fader& fader = b.Fader(b.Strip(kChat));
+    CHECK(Near(fader.Value(), 0.8f) && b.Percent(b.Strip(kChat)) == L"80%");
 
-    b.stage->scene.PointerDown(b.Cap(slider, 0.8f));
-    for (float v = 0.79f; v > 0.505f; v -= 0.01f) b.stage->scene.PointerMove(b.Cap(slider, v));
-    b.stage->scene.PointerMove(b.Cap(slider, 0.5f));
-    CHECK(b.Percent(b.Row(kChat)) == L"50%" && Near(b.Of(1).volume, 0.8f));
-    b.sessions->Tell();  // a list from before all this does not move the slider
-    CHECK(Near(slider.Value(), 0.5f, 0.005f));
+    b.stage->scene.PointerDown(b.Cap(fader, 0.8f));
+    for (float v = 0.79f; v > 0.505f; v -= 0.01f) b.stage->scene.PointerMove(b.Cap(fader, v));
+    b.stage->scene.PointerMove(b.Cap(fader, 0.5f));
+    CHECK(b.Percent(b.Strip(kChat)) == L"50%" && Near(b.Of(1).volume, 0.8f));
+    b.sessions->Tell();  // a list from before all this does not move the fader
+    CHECK(Near(fader.Value(), 0.5f, 0.005f));
     b.sessions->Pump();
     // Thirty movements in the time one change takes are two changes: the first, and the last.
     CHECK(b.sessions->applies == 2);
     CHECK(Near(b.Of(1).volume, 0.5f) && Near(b.Of(2).volume, 0.25f));
-    b.stage->scene.PointerUp(b.Cap(slider, 0.5f));
+    b.stage->scene.PointerUp(b.Cap(fader, 0.5f));
     b.Settle();
-    CHECK(b.sessions->applies == 2 && Near(slider.Value(), 0.5f) && b.Percent(b.Row(kChat)) == L"50%");
+    CHECK(b.sessions->applies == 2 && Near(fader.Value(), 0.5f) && b.Percent(b.Strip(kChat)) == L"50%");
 }
 
 TEST(VolumePanelPutAwayInTheMiddleOfADragSetsTheLastPlace) {
     Bench b;
     b.Play(kChat, 1, 0.8f);
     b.Open();
-    ui::Slider& slider = b.Slider(b.Row(kChat));
-    b.stage->scene.PointerDown(b.Cap(slider, 0.8f));
-    b.stage->scene.PointerMove(b.Cap(slider, 0.6f));
-    b.stage->scene.PointerMove(b.Cap(slider, 0.2f));
+    ui::Fader& fader = b.Fader(b.Strip(kChat));
+    b.stage->scene.PointerDown(b.Cap(fader, 0.8f));
+    b.stage->scene.PointerMove(b.Cap(fader, 0.6f));
+    b.stage->scene.PointerMove(b.Cap(fader, 0.2f));
     b.stage = nullptr;
     b.sessions->Pump();
     CHECK(Near(b.Of(1).volume, 0.2f));
     b.Open();
-    CHECK(Near(b.Slider(b.Row(kChat)).Value(), 0.2f));
+    CHECK(Near(b.Fader(b.Strip(kChat)).Value(), 0.2f));
 }
 
-TEST(VolumePanelWheelTurnsAPercentANotchAnywhereOnARow) {
+TEST(VolumePanelWheelTurnsAPercentANotchAnywhereOnAStrip) {
     Bench b;
     b.Play(kChat, 1, 0.5f);
     for (DWORD pid = 10; pid < 30; ++pid) b.Play(L"C:\\Many\\program" + std::to_wstring(pid) + L".exe", pid);
     b.Open();
-    const ui::Rect row = b.Row(kChat).WindowBounds();
-    for (const float x : {row.x + 20, row.x + 60, row.Right() - 20}) b.stage->scene.PointerWheel({x, row.y + 12}, 1);
+    const ui::Rect strip = b.Strip(kChat).WindowBounds();
+    for (const float y : {strip.y + 4, strip.y + 50, strip.Center().y, strip.Bottom() - 24, strip.Bottom() - 6})
+        b.stage->scene.PointerWheel({strip.x + 6, y}, 1);
     b.Settle();
-    CHECK(Near(b.Of(1).volume, 0.53f) && b.Percent(b.Row(kChat)) == L"53%");
-    b.stage->scene.PointerWheel(b.Cap(b.Slider(b.Row(kChat)), 0.1f), -5);
+    CHECK(Near(b.Of(1).volume, 0.55f) && b.Percent(b.Strip(kChat)) == L"55%");
+    b.stage->scene.PointerWheel(b.Cap(b.Fader(b.Strip(kChat)), 0.1f), -5);
     b.Settle();
-    CHECK(Near(b.Of(1).volume, 0.48f) && b.List().Offset() == 0);
-    for (int i = 0; i < 4; ++i) b.stage->scene.PointerWheel(row.Center(), 0.25f);  // a touchpad
+    CHECK(Near(b.Of(1).volume, 0.50f) && b.List().Offset() == 0);
+    for (int i = 0; i < 4; ++i) b.stage->scene.PointerWheel(strip.Center(), 0.25f);  // a touchpad
     b.Settle();
-    CHECK(Near(b.Of(1).volume, 0.49f));
+    CHECK(Near(b.Of(1).volume, 0.51f));
+}
+
+TEST(VolumePanelScrollsSidewaysAndTheDeviceStays) {
+    Bench b;
+    for (DWORD pid = 10; pid < 30; ++pid) b.Play(L"C:\\Many\\program" + std::to_wstring(pid) + L".exe", pid, 0.5f);
+    b.Open();
+    const ui::Rect device = b.Device().WindowBounds(), list = b.List().WindowBounds();
+    const auto settled = [&] {
+        b.stage->Run(0.5);
+        return b.List().Offset();
+    };
+    // With Shift: over a strip, over the device, and over the line between them.
+    b.stage->scene.PointerWheel({list.Center().x, list.Center().y}, -1, true);
+    const float notch = settled();
+    CHECK(Near(notch, 78));  // one strip
+    b.stage->scene.PointerWheel(device.Center(), -1, true);
+    CHECK(Near(settled(), 2 * notch));
+    const ui::Point between{(device.Right() + list.x) / 2, list.Center().y};
+    b.stage->scene.PointerWheel(between, -1, true);
+    CHECK(Near(settled(), 3 * notch));
+    // Without: where there is no strip.
+    b.stage->scene.PointerWheel(between, -1);
+    CHECK(Near(settled(), 4 * notch));
+    b.stage->scene.PointerWheel({list.Center().x, list.Bottom() - 5}, -1);
+    CHECK(Near(settled(), 5 * notch));
+    // By its bar, which is below all buttons.
+    const float lowest = b.Mute(*b.List().Content().Children()[6]).WindowBounds().Bottom();
+    CHECK(lowest <= list.Bottom() - 12);
+    b.stage->scene.PointerDown({list.Right() - 10, list.Bottom() - 4});
+    b.stage->scene.PointerUp({list.Right() - 10, list.Bottom() - 4});
+    CHECK(Near(settled(), b.List().MaxOffset(), 12));
+    CHECK(b.Device().WindowBounds() == device);
+    for (const FakeSessions::Session& s : b.sessions->world) CHECK(s.system || Near(s.volume, 0.5f));
+    CHECK(Near(b.volume->level, 0.5f) && b.sessions->applies == 0);
 }
 
 TEST(VolumePanelShowsWhatOthersDoAndMutes) {
@@ -461,19 +620,19 @@ TEST(VolumePanelShowsWhatOthersDoAndMutes) {
     b.Open();
     b.Of(1).volume = 0.9f;
     b.sessions->Tell();
-    CHECK(Near(b.Slider(b.Row(kChat)).Value(), 0.9f) && b.Percent(b.Row(kChat)) == L"90%");
+    CHECK(Near(b.Fader(b.Strip(kChat)).Value(), 0.9f) && b.Percent(b.Strip(kChat)) == L"90%");
     b.sessions->MuteByHand(1, true);
     b.sessions->Tell();
-    CHECK(b.Slider(b.Row(kChat)).Muted());
+    CHECK(b.Fader(b.Strip(kChat)).Muted() && b.Mute(b.Strip(kChat)).Tip() == L"取消静音");
 
     b.Settle();
-    b.stage->Click(*FindView<ui::IconButton>(b.Row(kChat)));
-    CHECK(!b.Slider(b.Row(kChat)).Muted() && b.sessions->Muted(1));  // shown at once, and done a moment later
+    b.stage->Click(b.Mute(b.Strip(kChat)));
+    CHECK(!b.Fader(b.Strip(kChat)).Muted() && b.sessions->Muted(1));  // shown at once, and done a moment later
     b.Settle();
     CHECK(!b.sessions->Muted(1));
-    b.stage->Click(*FindView<ui::IconButton>(b.Row(kChat)));
+    b.stage->Click(b.Mute(b.Strip(kChat)));
     b.Settle();
-    CHECK(b.sessions->Muted(1) && b.Slider(b.Row(kChat)).Muted());
+    CHECK(b.sessions->Muted(1) && b.Fader(b.Strip(kChat)).Muted());
 
     b.Play(kMusic, 2);
     b.sessions->Tell();
@@ -481,61 +640,108 @@ TEST(VolumePanelShowsWhatOthersDoAndMutes) {
     CHECK(b.List().RowFor(kMusic) != nullptr);
 }
 
-TEST(VolumePanelSaysWhoseSoloItIsAndEndsIt) {
+TEST(VolumePanelStartsMovesAndEndsSolo) {
     Bench b;
     b.Play(kChat, 1);
     b.Play(kMusic, 2);
+    b.Play(kGame, 3);
+    b.sessions->MuteByHand(3, true);
     b.around.shell.front = reinterpret_cast<HWND>(0x30);
-    std::vector<HWND> ended;
-    b.solo->SetEnd([&](HWND window) {
-        ended.push_back(window);
-        b.solo->Set(false, {});
-    });
     b.Open();
-    CHECK(!Says(*b.stage->content, L"Solo"));
-    b.solo->Set(true, {1, kChat, L"聊天"});
-    b.stage->scene.Layout();
-    CHECK(Says(*b.stage->content, L"Solo：聊天"));
-    const ui::Button& end = *FindView<ui::Button>(*b.stage->content);
-    const ui::Point at = end.WindowBounds().Center();
-    b.stage->Click(at);
-    CHECK(ended == std::vector<HWND>{reinterpret_cast<HWND>(0x30)});
-    // The strip stays under the pointer, so a second click does nothing to the row that was behind it.
+    // Who is on, and who is silent. The user's own mute is another colour than Solo's, so it is told apart here too.
+    const auto look = [&] {
+        std::wstring all;
+        for (const std::wstring& key : {kChat, kMusic, kGame, std::wstring(L"system")}) {
+            ui::View& strip = b.Strip(key);
+            all += b.Solo(strip).Filled() ? L'S' : b.Fader(strip).Muted() ? L'm' : L'-';
+        }
+        return all;
+    };
+    CHECK(look() == L"--m-" && b.Solo(b.Strip(kChat)).Tip() == L"Solo");
+    b.stage->Click(b.Solo(b.Strip(kChat)));
     b.Settle();
-    CHECK(Says(*b.stage->content, L"Solo 已结束"));
-    const int applies = b.sessions->applies;
-    b.stage->Click(at);
-    b.Settle();
-    CHECK(ended.size() == 1 && b.sessions->applies == applies);
-    b.stage->scene.PointerLeave();
-    b.Settle();
-    CHECK(!Says(*b.stage->content, L"Solo"));
+    CHECK(look() == L"Smmm" && b.Solo(b.Strip(kChat)).Tip() == L"关闭 Solo");
+    CHECK(!b.sessions->Muted(1) && b.sessions->Muted(2) && b.sessions->Muted(3) && b.sessions->Muted(0));
+    CHECK(b.around.notices.shown.size() == 1 && b.around.notices.shown[0].window == b.around.shell.front);
 
-    // It was on before the panel came into view.
-    b.solo->Set(true, {1, kChat, L"聊天"});
-    b.Open();
-    CHECK(Says(*b.stage->content, L"Solo：聊天"));
+    // Over to another.
+    b.stage->Click(b.Solo(b.Strip(kMusic)));
+    b.Settle();
+    CHECK(look() == L"mSmm" && b.sessions->Muted(1) && !b.sessions->Muted(2));
+    // The same button ends it, and the user's mute is as it was.
+    b.stage->Click(b.Solo(b.Strip(kMusic)));
+    b.Settle();
+    CHECK(look() == L"--m-" && !b.solo.status->On());
+    CHECK(!b.sessions->Muted(1) && !b.sessions->Muted(2) && b.sessions->Muted(3) && !b.sessions->Muted(0));
 }
 
-TEST(VolumePanelHasTheDeviceOnTop) {
+TEST(VolumePanelShowsASoloFromTheWheelAndTakesItOver) {
+    Bench b;
+    b.Play(kChat, 1);
+    b.Play(kMusic, 2);
+    b.sessions->front = Front(kChat, 1);
+    b.solo.Sector().Run(nullptr);
+    b.sessions->Pump();
+    b.Open();  // it was on before the panel came into view
+    CHECK(b.Solo(b.Strip(kChat)).Filled() && !b.Solo(b.Strip(kMusic)).Filled() && b.Fader(b.Strip(kMusic)).Muted());
+    b.stage->Click(b.Solo(b.Strip(kMusic)));
+    b.Settle();
+    CHECK(!b.Solo(b.Strip(kChat)).Filled() && b.Solo(b.Strip(kMusic)).Filled() && b.sessions->Muted(1) && !b.sessions->Muted(2));
+    b.solo.Sector().Run(nullptr);  // and the wheel ends it
+    b.Settle();
+    CHECK(!b.Solo(b.Strip(kMusic)).Filled() && !b.Fader(b.Strip(kChat)).Muted() && !b.sessions->Muted(1));
+
+    // For a program without sound: it gets a strip on which nothing but Solo can be used.
+    const std::wstring editor = L"c:\\apps\\editor.exe";
+    b.sessions->front = Front(editor, 9);
+    b.solo.Sector().Run(nullptr);
+    b.Settle();
+    ui::View& strip = b.Strip(editor);
+    CHECK(b.Solo(strip).Filled() && !b.Fader(strip).Enabled() && !b.Mute(strip).Enabled() && b.Solo(strip).Enabled());
+    CHECK(Texts(strip).size() == 1);  // no percentage
+    b.stage->Click(b.Solo(strip));
+    b.stage->scene.PointerLeave();
+    b.Settle();
+    CHECK(!b.solo.status->On() && !b.List().RowFor(editor) && !b.sessions->Muted(1) && !b.sessions->Muted(2));
+}
+
+TEST(VolumePanelUnmutesBesideASolo) {
+    Bench b;
+    b.Play(kChat, 1);
+    b.Play(kMusic, 2);
+    b.Open();
+    b.stage->Click(b.Solo(b.Strip(kChat)));
+    b.Settle();
+    b.stage->Click(b.Mute(b.Strip(kMusic)));
+    b.Settle();
+    CHECK(!b.sessions->Muted(1) && !b.sessions->Muted(2) && b.sessions->Muted(0) && b.solo.status->On());
+    b.stage->Click(b.Mute(b.Strip(kMusic)));  // muted by hand now: it stays so
+    b.Settle();
+    b.stage->Click(b.Solo(b.Strip(kChat)));
+    b.Settle();
+    CHECK(!b.sessions->Muted(1) && b.sessions->Muted(2) && !b.sessions->Muted(0));
+}
+
+TEST(VolumePanelHasTheDeviceFirst) {
     Bench b;
     b.Play(kChat, 1);
     b.Open();
-    ui::View& row = *FindView<ui::ListRow>(*b.stage->content);
-    CHECK(Texts(row)[0] == b.device.name && b.Percent(row) == L"50%");
+    ui::View& strip = b.Device();
+    CHECK(Texts(strip)[0] == L"主音量" && b.Percent(strip) == L"50%");
+    CHECK(strip.WindowBounds().Right() < b.Strip(kChat).WindowBounds().x && FindViews<ui::IconButton>(strip).size() == 1);
     b.volume->Change(0.3f, GUID{1});  // the volume keys
-    CHECK(HandleUntil([&] { return b.Percent(row) == L"30%"; }));
-    b.stage->scene.PointerWheel(row.WindowBounds().Center(), 2);
-    CHECK(Near(b.volume->level, 0.32f) && b.Percent(row) == L"32%");
-    ui::Slider& slider = b.Slider(row);
-    b.stage->scene.PointerDown(b.Cap(slider, 0.32f));
-    b.stage->scene.PointerMove(b.Cap(slider, 0.7f));
-    b.stage->scene.PointerUp(b.Cap(slider, 0.7f));
-    CHECK(Near(b.volume->level, 0.7f) && b.Percent(row) == L"70%");
-    b.stage->Click(*FindView<ui::IconButton>(row));
-    CHECK(b.volume->muted && slider.Muted());
-    b.stage->scene.PointerWheel(row.WindowBounds().Center(), 1);  // turned up, it is heard again
-    CHECK(!b.volume->muted && !slider.Muted() && Near(b.volume->level, 0.71f));
+    CHECK(HandleUntil([&] { return b.Percent(strip) == L"30%"; }));
+    b.stage->scene.PointerWheel(strip.WindowBounds().Center(), 2);
+    CHECK(Near(b.volume->level, 0.32f) && b.Percent(strip) == L"32%");
+    ui::Fader& fader = b.Fader(strip);
+    b.stage->scene.PointerDown(b.Cap(fader, 0.32f));
+    b.stage->scene.PointerMove(b.Cap(fader, 0.7f));
+    b.stage->scene.PointerUp(b.Cap(fader, 0.7f));
+    CHECK(Near(b.volume->level, 0.7f) && b.Percent(strip) == L"70%");
+    b.stage->Click(b.Mute(strip));
+    CHECK(b.volume->muted && fader.Muted());
+    b.stage->scene.PointerWheel(strip.WindowBounds().Center(), 1);  // turned up, it is heard again
+    CHECK(!b.volume->muted && !fader.Muted() && Near(b.volume->level, 0.71f));
     CHECK(b.sessions->applies == 0);
 }
 
@@ -543,24 +749,24 @@ TEST(VolumePanelWithNothingToShowSaysSo) {
     Bench b;
     b.sessions->world.clear();
     b.Open();
-    CHECK(Says(*b.stage->content, L"无应用使用音频") && Says(*b.stage->content, b.device.name));
+    CHECK(Says(*b.stage->content, L"无应用使用音频") && Says(*b.stage->content, L"主音量"));
     b.Play(kChat, 1);
     b.sessions->Tell();
     b.stage->Step();
-    CHECK(!Says(*b.stage->content, L"没有") && b.List().Count() == 1);
+    CHECK(!Says(*b.stage->content, L"无应用") && b.List().Count() == 1);
 
     b.stage = nullptr;
     b.panel = nullptr;
     b.device = {};
     b.Open();
-    CHECK(Says(*b.stage->content, L"无输出设备") && !FindView<ui::List>(*b.stage->content));
-    CHECK(!FindView<ui::Slider>(*b.stage->content));
+    CHECK((Texts(*b.stage->content) == std::vector<std::wstring>{L"无输出设备"}));
+    CHECK(!FindView<ui::SideList>(*b.stage->content) && !FindView<ui::Slider>(*b.stage->content));
 }
 
 TEST(VolumePanelAsksForPeaksOnlyWhileSomebodyPlaysAndItIsSeen) {
     Bench b;
     b.Play(kChat, 1);
-    b.panel = MakeVolumePanel(b.around.services, b.sessions, b.solo, b.Find());
+    b.panel = MakeVolumePanel(b.around.services, b.sessions, b.solo.status, b.Find());
     b.panel->Start();
     CHECK(b.sessions->Subscribers() == 0 && b.sessions->reads == 0 && b.volume->Listeners() == 0);
     b.panel->Stop();

@@ -260,6 +260,9 @@ class Fader : public LevelSlider {
 public:
     using LevelSlider::LevelSlider;
 
+    // For something that has no meter: all that is below the cap is lit, as with a plain slider.
+    void SetMetered(bool metered);
+
     SliderTrack Track() const override;
     Point CapAt(float value) const override;
 
@@ -268,6 +271,9 @@ protected:
     void Paint(Canvas& canvas) override;
     float Along(Point p) const override { return Bounds().h - p.y; }
     Rect TrackRect() const override;
+
+private:
+    bool metered_ = true;
 };
 
 // ---- Choices

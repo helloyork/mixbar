@@ -1,5 +1,5 @@
-// The panel 「应用音量」 (`volume`): the device's volume, and a row for each program that has sound, with its
-// volume, what is heard of it, and mute. While Solo is on, it says for which program, and can end it.
+// The panel 「应用音量」 (`volume`), a mixer: a fader for the device, and one for each program that has sound, with its
+// volume, what is heard of it, mute and Solo.
 //
 // Nothing is held while the panel cannot be seen. With a view, it is subscribed to the sessions and follows the
 // device's volume, and reads the meters some 30 times a second while a stream is running.

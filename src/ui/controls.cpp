@@ -497,6 +497,12 @@ void LevelSlider::PaintFill(Canvas& canvas, const Rect& r) {
 
 // ---- Fader
 
+void Fader::SetMetered(bool metered) {
+    if (metered == metered_) return;
+    metered_ = metered;
+    Invalidate();
+}
+
 Size Fader::OnMeasure(Size) {
     return {kFaderWidth, kFaderLeast};
 }
@@ -523,7 +529,7 @@ void Fader::Paint(Canvas& canvas) {
     canvas.Fill({track.x, 0, track.w, middle}, radius, Mix(theme::kTrack, White(0.17f), light));
     const Rect below{track.x, middle, track.w, track.h - middle};
     const theme::AccentColors& accent = theme::Accent();
-    canvas.Fill(below, radius, Muted() ? White(0.26f) : accent.fill.Alpha(0.45f));
+    canvas.Fill(below, radius, Muted() ? White(0.26f) : metered_ ? accent.fill.Alpha(0.45f) : accent.bright);
     if (const float lit = below.h * Level(); lit > 0.5f) {
         const float h = std::max(lit, std::min(below.h, below.w));
         canvas.Fill({below.x, below.Bottom() - h, below.w, h}, radius, accent.bright);

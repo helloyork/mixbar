@@ -138,11 +138,11 @@ private:
     Grid* grid_;
 };
 
-// What a list is made of: a Row that lights up under the pointer, and can be marked as the one that is
-// current. With onClick, all of it that is not a control of its own is also something to press.
-class ListRow : public Row {
+// What a list is made of: a Row, or a Column for a SideList, that lights up under the pointer, and can be marked as the
+// one that is current. With onClick, all of it that is not a control of its own is also something to press.
+class ListRow : public Stack {
 public:
-    explicit ListRow(float gap = 0) : Row(gap) {}
+    explicit ListRow(float gap = 0, Direction direction = Direction::Across) : Stack(direction) { SetGap(gap); }
     void SetCurrent(bool current);
     bool Current() const { return current_; }
     std::function<void()> onClick;
