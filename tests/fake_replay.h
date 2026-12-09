@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "features/replay.h"
@@ -46,6 +47,7 @@ public:
     void EndSave(const mixbar::SavedReplay& saved) {
         --state.saving;
         state.last = saved;
+        state.last->program = std::exchange(of_, {});
         Tell();
     }
 
@@ -58,7 +60,7 @@ public:
         double seconds = 0;
     };
     std::vector<Started> starts;
-    int stops = 0, saves = 0;
+    int stops = 0, saves = 0, leftoversSaved = 0, leftoversDropped = 0;
 
     // ---- Replay
 
@@ -66,6 +68,7 @@ public:
         const double seconds = mixbar::ReplaySeconds(settings_);
         starts.push_back({source, program, sameProgram, seconds});
         if (!state.running || !(sameProgram || source == state.source)) {
+            Leave();
             state.held = 0;
             sound.reset();
         }
@@ -80,6 +83,7 @@ public:
         Tell();
     }
     void Wait(const std::wstring& program) override {
+        Leave();
         Reset();
         state.waiting = true;
         state.seconds = mixbar::ReplaySeconds(settings_);
@@ -89,11 +93,25 @@ public:
     void Stop() override {
         ++stops;
         Reset();
+        state.leftover.reset();
         Tell();
     }
     void Save(std::function<void(const mixbar::SavedReplay&)>) override {
         ++saves;
         ++state.saving;
+        of_ = state.program;
+        Tell();
+    }
+    void SaveLeftover() override {
+        ++leftoversSaved;
+        ++state.saving;
+        of_ = state.leftover->program;
+        state.leftover.reset();
+        Tell();
+    }
+    void DropLeftover() override {
+        ++leftoversDropped;
+        state.leftover.reset();
         Tell();
     }
     State Now() const override { return state; }
@@ -109,6 +127,13 @@ public:
     std::shared_ptr<const mixbar::audio::Ring> Sound() const override { return sound; }
 
 private:
+    void Leave() {
+        if (!sound || state.held < 1) return;
+        std::vector<mixbar::audio::Column> columns(64);
+        sound->Envelope(mixbar::audio::Now(), state.seconds, columns.data(), columns.size());
+        const bool silent = std::ranges::all_of(columns, [](const auto& c) { return c == mixbar::audio::Column{}; });
+        if (!silent) state.leftover = {state.program, state.held};
+    }
     void Reset() {
         sound.reset();
         state.running = state.waiting = false;
@@ -118,5 +143,6 @@ private:
     }
 
     mixbar::Store& settings_;
+    std::wstring of_;  // whose sound is being saved
     std::vector<std::weak_ptr<std::function<void()>>> watchers_;
 };

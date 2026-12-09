@@ -13,6 +13,7 @@
 #include "audio/wav.h"
 #include "core/log.h"
 #include "core/ui_thread.h"
+#include "features/panels/time_words.h"
 
 namespace mixbar {
 
@@ -40,38 +41,19 @@ std::wstring MusicFolder() {
     return folder;
 }
 
-std::wstring Length(double seconds) {
-    const int whole = static_cast<int>(std::floor(seconds + 0.05));
-    return whole < 1 ? L"不到 1 秒" : Fmt(L" %d 秒", whole);
-}
-
-// A notice has one line for the path and cuts it off at the end, where the name of the file is. So of a long
-// one only the last folder is shown, or not even that. Chinese characters are twice as wide as letters.
-std::wstring Shown(const std::wstring& path) {
-    constexpr size_t kFits = 60;
-    const auto width = [](const std::wstring& s) {
-        return s.size() + static_cast<size_t>(std::count_if(s.begin(), s.end(), [](wchar_t c) { return c >= 0x2E80; }));
-    };
-    const size_t name = path.rfind(L'\\');
-    if (width(path) <= kFits || name == std::wstring::npos || !name) return path;
-    const size_t folder = path.rfind(L'\\', name - 1);
-    if (folder != std::wstring::npos && width(path.substr(folder)) < kFits) return L"…" + path.substr(folder);
-    return path.substr(name + 1);
-}
-
 std::wstring Reason(DWORD error) {
     switch (error) {
     case ERROR_DISK_FULL:
     case ERROR_HANDLE_DISK_FULL: return L"磁盘空间不足";
     case ERROR_ACCESS_DENIED:
-    case ERROR_WRITE_PROTECT: return L"没有写入保存文件夹的权限";
+    case ERROR_WRITE_PROTECT: return L"无法写入文件夹";
     case ERROR_PATH_NOT_FOUND:
     case ERROR_FILE_NOT_FOUND:
     case ERROR_INVALID_NAME:
     case ERROR_BAD_PATHNAME:
     case ERROR_BAD_NETPATH:
-    case ERROR_NOT_READY: return L"找不到保存文件夹";
-    default: return Fmt(L"写入文件时出错（错误 %u）", error);
+    case ERROR_NOT_READY: return L"文件夹不存在";
+    default: return Fmt(L"写入错误 %u", error);
     }
 }
 
@@ -132,13 +114,17 @@ SavedReplay SaveReplay(const audio::Ring& sound, audio::Ticks when, double secon
     return saved;
 }
 
+std::wstring ReplayLength(double seconds) {
+    return seconds < 1 ? std::wstring(L"不足 1 秒") : LastedSoFar((seconds + 0.05) * 1000);
+}
+
 wheel::Item ReplaySector(const Replay::State& state) {
-    wheel::Item item{L"存下回放", kRecord};
+    wheel::Item item{L"保存回放", kRecord};
     if (!state.running) {
         item.label = L"回放缓冲";
-        item.detail = state.waiting ? L"等待出声" : L"未开启";
+        item.detail = state.waiting ? L"等待播放" : L"未开启";
     } else {
-        item.detail = state.held < 1 ? L"刚开始录" : L"最近" + Length(state.held);
+        item.detail = state.held < 1 ? L"缓冲为空" : ReplayLength(state.held);
     }
     return item;
 }
@@ -149,22 +135,15 @@ ui::Notice ReplayNotice(const SavedReplay& saved) {
     n.tone = ui::Notice::Tone::Quiet;
     switch (saved.outcome) {
     case Outcome::Done:
-        n.title = L"已存下" + Length(saved.seconds);
-        if (saved.silent) n.title += L"（没有声音）";
-        n.text = Shown(saved.path);
+        n.title = L"已保存回放";
+        n.text = ReplayLength(saved.seconds) + (saved.silent ? L"，无声" : L"");
         n.glyph = kSaved;
         n.tone = ui::Notice::Tone::Plain;
         break;
-    case Outcome::NotRunning:
-        n.title = L"回放缓冲未开启";
-        n.text = L"打开它的面板后才开始录";
-        break;
-    case Outcome::Nothing:
-        n.title = L"没有可存的回放";
-        n.text = L"回放缓冲刚刚开启";
-        break;
+    case Outcome::NotRunning: n.title = L"回放缓冲未开启"; break;
+    case Outcome::Nothing: n.title = L"回放缓冲为空"; break;
     case Outcome::Failed:
-        n.title = L"没能存下回放";
+        n.title = L"保存失败";
         n.text = Reason(saved.error);
         break;
     }
@@ -207,7 +186,10 @@ void Replay::Start(const audio::CaptureSource& source, const std::wstring& progr
     const bool goesOn = capture_ && (sameProgram || state_.source == source);
     state_.running = true;
     state_.waiting = false;
-    if (!goesOn) state_.since = std::chrono::system_clock::now();
+    if (!goesOn) {
+        Leave();
+        state_.since = std::chrono::system_clock::now();
+    }
     state_.seconds = seconds;
     state_.source = source;
     state_.program = program;
@@ -221,6 +203,7 @@ void Replay::Start(const audio::CaptureSource& source, const std::wstring& progr
 
 void Replay::Wait(const std::wstring& program) {
     if (state_.waiting && state_.program == program && state_.seconds == ReplaySeconds(settings_)) return;
+    Leave();
     capture_.reset();
     state_.running = false;
     state_.waiting = true;
@@ -234,6 +217,8 @@ void Replay::Wait(const std::wstring& program) {
 void Replay::Stop() {
     if (!capture_ && !state_.waiting) return;
     capture_.reset();
+    left_.reset();
+    state_.leftover.reset();
     state_.running = state_.waiting = false;
     Log(L"replay: stopped");
     Changed();
@@ -256,16 +241,58 @@ void Replay::Save(std::function<void(const SavedReplay&)> done) {
         });
         return;
     }
-    SYSTEMTIME at;
-    GetLocalTime(&at);
-    const std::wstring what = state_.program.empty() ? L"回放" : L"回放 " + state_.program;
+    Write(Held(), std::move(done));
+}
+
+Replay::Stretch Replay::Held() const {
+    Stretch held{capture_->Sound(), audio::Now(), state_.seconds, state_.program};
+    GetLocalTime(&held.at);
+    return held;
+}
+
+void Replay::Leave() {
+    if (!capture_) return;
+    Stretch held = Held();
+    // What was played in the last 10 ms or so has not arrived, and no longer will: the file ends before that. If nothing
+    // has come for longer, nothing was playing.
+    if (const int64_t missing = held.sound->PositionAt(held.until) - held.sound->End(); missing > 0 && missing < kRate / 10)
+        held.until -= missing * audio::kSecond / kRate + 1;
+    std::vector<audio::Column> columns(64);
+    held.sound->Envelope(held.until, held.seconds, columns.data(), columns.size());
+    const double seconds = Now().held;
+    if (seconds < 1 || std::ranges::all_of(columns, [](const audio::Column& c) { return c == audio::Column{}; })) return;
+    left_ = held;
+    state_.leftover = {held.program, seconds};
+}
+
+void Replay::SaveLeftover() {
+    if (!left_) return;
+    const std::optional<Stretch> left = std::exchange(left_, std::nullopt);
+    const std::optional<Leftover> about = std::exchange(state_.leftover, std::nullopt);
+    Write(*left, [this, left, about](const SavedReplay& saved) {
+        // Unless another has taken its place, or all is over.
+        if (saved.outcome != Outcome::Failed || left_ || !(state_.running || state_.waiting)) return;
+        left_ = left;
+        state_.leftover = about;
+    });
+}
+
+void Replay::DropLeftover() {
+    if (!left_) return;
+    left_.reset();
+    state_.leftover.reset();
+    Changed();
+}
+
+void Replay::Write(Stretch what, std::function<void(const SavedReplay&)> done) {
     ++state_.saving;
     writing_->Begin();
-    audio::RunInBackground([this, alive = std::weak_ptr<int>(alive_), writing = writing_, sound = capture_->Sound(), when = audio::Now(),
-                            seconds = state_.seconds, chosen = settings_.Root()[L"replay"][L"folder"].AsString(), what, at,
-                            done = std::move(done)]() mutable {
-        const SavedReplay saved = SaveReplay(*sound, when, seconds, ReplayFolder(chosen, MusicFolder()), what, at);
-        sound.reset();
+    audio::RunInBackground([this, alive = std::weak_ptr<int>(alive_), writing = writing_, what = std::move(what),
+                            chosen = settings_.Root()[L"replay"][L"folder"].AsString(), done = std::move(done)]() mutable {
+        SavedReplay saved = SaveReplay(*what.sound, what.until, what.seconds, ReplayFolder(chosen, MusicFolder()),
+                                       what.program.empty() ? L"回放" : L"回放 " + what.program, what.at);
+        saved.program = what.program;
+        what.sound.reset();
         writing->End();
         Log(L"replay: %.2f s to %ls (%u)", saved.seconds, saved.path.empty() ? L"nowhere" : saved.path.c_str(), saved.error);
         ui_thread::Post([this, alive, saved, done = std::move(done)] {

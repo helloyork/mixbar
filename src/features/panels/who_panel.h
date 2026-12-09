@@ -1,10 +1,10 @@
-// 「刚才是谁」: the last minute as a time line with a lane for each program that was heard, and the sector that
-// leads to it.
+// 「发声记录」: the last minute as tracks, one for each program that was heard, and the sector that leads to it.
 //
-// It records from being opened to being closed, and what was before that nobody knows: the panel says so in words
-// and draws that part of the minute as unknown, not as silent.
+// It records from being opened to being closed, and what was before that nobody knows: that part of the minute is
+// drawn as unknown, not as silent.
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -23,13 +23,12 @@ std::unique_ptr<Panel> MakeWhoPanel(Services& services, std::shared_ptr<Listenin
 
 // ---- What it says and where it draws. Pure. Times are in ms, as in activity.h.
 
-// About the last sound of a program: 「12 秒前，响了 0.3 秒」, 「正在响，已 8 秒」.
-std::wstring WhenHeard(const audio::Sound& last, double now, double recordingSince);
+// Under the name of a program, about its last sound: 「12 秒前」, 「正在发声」.
+std::wstring WhenHeard(const audio::Sound& last, double now);
 
-// In place of the lanes when there are none.
-NoteWords NobodyHeard(double recordedMs, bool anyOutput);
-// At the foot. `began` is the time on the clock recording began at; `shared` is Listening::Shared.
-NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared, bool anyOutput);
+// The tip of a sound: 「14:26:28，持续 0.3 秒」, 「自 14:25:57 起」 while it goes on. One that was there when recording began
+// may have been longer, and says 「至少」. `clock` says what time on the clock a moment was.
+std::wstring AboutSound(const audio::Sound& sound, double recordingSince, const std::function<std::wstring(double at)>& clock);
 
 wheel::Item WhoSector(bool recording, const audio::ActivitySnapshot& heard);
 
@@ -43,14 +42,19 @@ struct MinuteStrip {
     double PerPixel() const { return kSpan / pixels; }
     int X(double at, double now) const;        // from the left; `pixels` for now
     double UntilItMoves(double now) const;     // ms
+    // How much of it, from the left, was before recording began.
+    int Unknown(double recordingSince, double now) const;
 
     struct Mark {
         int x = 0, w = 0;  // pixels
-        float loud = 0;    // LoudnessShare of it, 0 to 1
+        size_t sound = 0;  // which of them it stands for
         bool operator==(const Mark&) const = default;
     };
     // However short, a sound is `least` pixels wide, but does not run into the next.
     std::vector<Mark> Marks(const std::vector<audio::Sound>& sounds, double now, int least) const;
 };
+
+// The last of these, or null: the one sound in the accent colour. `heard` is what it is the last of.
+const audio::Sound* LatestSound(const audio::ActivitySnapshot& heard);
 
 }  // namespace mixbar

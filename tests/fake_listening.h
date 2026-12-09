@@ -25,7 +25,7 @@ public:
     }
 
     mixbar::audio::ActivitySnapshot heard;
-    bool shared = false, anyOutput = true;
+    bool anyOutput = true;
     int recording = 0, watchingOutputs = 0;
 
     // Adds a program. `loudness` is how loud it is now, and `since` for how long it has been sounding, if it is.
@@ -73,7 +73,6 @@ public:
     }
     bool Recording() const override { return recording > 0; }
     mixbar::audio::ActivitySnapshot Look() const override { return heard; }
-    bool Shared() const override { return shared; }
     std::unique_ptr<mixbar::audio::Subscription> WatchOutputs(std::function<void(bool)> changed) override {
         outputsChanged_ = changed;
         changed(anyOutput);

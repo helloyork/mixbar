@@ -35,44 +35,29 @@ struct Bench : PanelWorld {
 
 // ---------------------------------------------------------------- the words
 
-TEST(WhenHeardSaysHowLongAgoAndForHowLong) {
-    const double now = 100'000, since = 0;
-    CHECK(WhenHeard({87'400, 87'700, 0.1f, false}, now, since) == L"12 秒前，响了 0.3 秒");
-    CHECK(WhenHeard({99'000, 99'800, 0.1f, false}, now, since) == L"刚刚，响了 0.8 秒");
-    CHECK(WhenHeard({99'500, 99'990, 0.1f, true}, now, since) == L"正在响");
-    CHECK(WhenHeard({91'500, 99'990, 0.1f, true}, now, since) == L"正在响，已 8 秒");
-    // It was sounding when recording began: nobody knows for how long.
-    CHECK(WhenHeard({100, 99'990, 0.1f, true}, now, since) == L"一直在响");
-    CHECK(WhenHeard({100, 60'000, 0.1f, false}, now, since) == L"40 秒前停止");
+TEST(WhenHeardSaysHowLongAgo) {
+    const double now = 100'000;
+    CHECK(WhenHeard({87'400, 87'700, 0.1f, false}, now) == L"12 秒前");
+    CHECK(WhenHeard({99'000, 99'800, 0.1f, false}, now) == L"刚刚");
+    CHECK(WhenHeard({91'500, 99'990, 0.1f, true}, now) == L"正在发声");
 }
 
-TEST(AMinuteThatIsNotFullIsNotCalledQuiet) {
-    CHECK(NobodyHeard(0, true).title == L"从现在开始记录");
-    CHECK(NobodyHeard(0, true).text.find(L"打开面板之前的声音没有记录") == 0);
-    CHECK(NobodyHeard(23'400, true).title == L"还没有程序出声");
-    CHECK(NobodyHeard(23'400, true).text.find(L"已经记录了 23 秒") == 0);
-    CHECK(NobodyHeard(59'999, true).title == L"还没有程序出声");
-    CHECK(NobodyHeard(60'000, true).title == L"最近 1 分钟没有程序出声");
-    CHECK(NobodyHeard(0, false).title == L"没有输出设备");
-    CHECK(NobodyHeard(600'000, false).title == L"没有输出设备");
-}
-
-TEST(TheFootSaysSinceWhenAndWhatEndsIt) {
-    CHECK(WhoRecords(5000, L"14:03:22", false, true).title == L"14:03:22 开始记录，之前的没有记录");
-    CHECK(WhoRecords(60'000, L"14:03:22", false, true).title == L"正在记录，14:03:22 开始");
-    CHECK(WhoRecords(5000, L"14:03:22", false, true).text.find(L"关闭面板就停止并清空") != std::wstring::npos);
-    // Closing this one does not clear what the other one still uses.
-    CHECK(WhoRecords(5000, L"14:03:22", true, true).text.find(L"清空") == std::wstring::npos);
-    CHECK(WhoRecords(5000, L"14:03:22", true, true).text.find(L"「持续噪音源」仍在使用") != std::wstring::npos);
+TEST(TheTipOfASoundSaysWhenAndForHowLong) {
+    const auto clock = [](double at) { return std::to_wstring(static_cast<int>(at / 1000)); };
+    CHECK(AboutSound({28'000, 28'300, 0.1f, false}, 0, clock) == L"28，持续 0.3 秒");
+    CHECK(AboutSound({57'000, 99'000, 0.1f, true}, 0, clock) == L"自 57 起");
+    // It was there when recording began: nobody knows for how long.
+    CHECK(AboutSound({100, 99'000, 0.1f, true}, 0, clock) == L"至少自 0 起");
+    CHECK(AboutSound({100, 40'100, 0.1f, false}, 0, clock) == L"40 结束，至少持续 40 秒");
 }
 
 TEST(TheSectorNamesTheLastOneIfThereIsARecord) {
     FakeListening listening(std::make_shared<FakeSessions>());
     CHECK(WhoSector(false, {}).detail == L"未开启");
-    CHECK(WhoSector(true, listening.heard).detail == L"没有声音");
+    CHECK(WhoSector(true, listening.heard).detail == L"暂无记录");
     listening.Add(L"music", {{50, 0}}, 0.1f, 50);
     listening.Add(L"mail", {{3, 2.7}});
-    CHECK(WhoSector(true, listening.heard).label == L"刚才是谁");
+    CHECK(WhoSector(true, listening.heard).label == L"发声记录");
     CHECK(WhoSector(true, listening.heard).detail == L"mail");
 }
 
@@ -120,10 +105,30 @@ TEST(AShortSoundCanBeSeenAndTwoAreTwo) {
     CHECK(long_.size() == 1 && long_[0].x == 150 && long_[0].w == 150);
 }
 
-TEST(LouderSoundsAreHigher) {
+TEST(AMarkKnowsItsSoundAlsoWhenOthersHaveLeft) {
     const double now = 1'000'000;
-    const auto marks = MinuteStrip{300}.Marks({{now - 20'000, now - 19'000, 0.01f, false}, {now - 9'000, now - 8'000, 0.5f, false}}, now, 4);
-    CHECK(marks[0].loud > 0 && marks[0].loud < marks[1].loud && marks[1].loud < 1);
+    const auto marks = MinuteStrip{300}.Marks({{now - 90'000, now - 80'000, 0.1f, false}, {now - 9'000, now - 8'000, 0.1f, false}}, now, 4);
+    CHECK(marks.size() == 1 && marks[0].sound == 1);
+}
+
+TEST(TimeNobodyListenedToIsUnknownAndShrinks) {
+    const MinuteStrip strip{600};
+    const double began = 1'000'000;
+    CHECK(strip.Unknown(began, began) == 600);
+    CHECK(strip.Unknown(began, began + 20'000) == 400);
+    CHECK(strip.Unknown(began, began + 60'000) == 0);
+    CHECK(strip.Unknown(began, began + 600'000) == 0);
+}
+
+TEST(OneSoundOfAllIsTheLatest) {
+    FakeListening listening(std::make_shared<FakeSessions>());
+    CHECK(!LatestSound(listening.heard));
+    listening.Add(L"music", {{50, 0}}, 0.1f, 50);
+    CHECK(LatestSound(listening.heard)->going);
+    // After a ding it is the ding, though the music goes on.
+    listening.Add(L"mail", {{30, 29.7}, {3, 2.7}});
+    CHECK(LatestSound(listening.heard) == &listening.heard.programs[0].sounds[1]);
+    CHECK(LatestSound(listening.heard)->from == listening.heard.now - 3000);
 }
 
 // ---------------------------------------------------------------- the panel
@@ -154,9 +159,7 @@ TEST(TheOneHeardLastIsFirst) {
     b.listening->Add(L"chat", {{31, 30}});
     b.Look();
     CHECK(b.Names() == L"mailchatmusic");
-    CHECK(b.stage.Says(L"12 秒前，响了 0.3 秒"));
-    CHECK(b.stage.Says(L"正在响，已 50 秒"));
-    CHECK(b.stage.Get<ui::ListRow>(0)->Current() && !b.stage.Get<ui::ListRow>(1)->Current());
+    CHECK(b.stage.Says(L"12 秒前") && b.stage.Says(L"30 秒前") && b.stage.Says(L"正在发声"));
 
     // The next ding is there at once, not when the picture moves next.
     b.listening->Add(L"game", {{0.1, 0}}, 0.3f, 0.1);
@@ -182,29 +185,57 @@ TEST(WhoStaysCalmUnderTheHand) {
 TEST(EveryEmptyStateOfWhoSaysWhatItIs) {
     Bench b(2);
     b.Look();
-    CHECK(b.stage.Says(L"从现在开始记录") && b.stage.Says(L"14:26:39 开始记录，之前的没有记录"));
-    b.Later(20);
-    b.stage.Run(1.1);  // nothing is heard, so nobody tells the panel: it looks by itself
-    CHECK(b.stage.Says(L"还没有程序出声"));
-    b.Later(40);
-    b.stage.Run(1.1);
-    CHECK(b.stage.Says(L"最近 1 分钟没有程序出声") && b.stage.Says(L"正在记录，"));
+    CHECK(b.stage.Texts() == std::vector<std::wstring>{L"暂无记录"});
     b.listening->SetOutput(false);
-    CHECK(b.stage.Says(L"没有输出设备") && !b.stage.Says(L"正在记录"));
+    CHECK(b.stage.Texts() == std::vector<std::wstring>{L"无输出设备"});
     b.listening->SetOutput(true);
-    CHECK(!b.stage.Says(L"没有输出设备"));
+    CHECK(b.stage.Texts() == std::vector<std::wstring>{L"暂无记录"});
+    // Once there is something, it says nothing else.
+    b.listening->Add(L"a", {{0.5, 0.1}});
+    b.listening->Tell();
+    CHECK(b.stage.Texts() == (std::vector<std::wstring>{L"a", L"刚刚"}));
 }
 
-TEST(WhoDoesNotSayItRecordsWhileThereIsNoOutput) {
-    Bench b(20);
-    b.listening->Add(L"a", {{5, 3}});
+TEST(TheMinuteFillsUpWithNothingHeard) {
+    Bench b(2);
     b.Look();
-    CHECK(b.stage.Says(L"开始记录，之前的没有记录"));
-    // What was heard before is still there, with the foot as the only place to say it.
-    b.listening->SetOutput(false);
-    CHECK(b.Names() == L"a" && b.stage.Says(kNoOutputNow) && !b.stage.Says(L"开始记录，之前的没有记录"));
-    b.listening->SetOutput(true);
-    CHECK(!b.stage.Says(kNoOutputNow) && b.stage.Says(L"开始记录，之前的没有记录"));
+    b.stage.Run(1.1);
+    b.stage.Drawn();
+    b.Later(20);
+    b.stage.Run(1.1);  // nobody tells the panel: it looks by itself
+    CHECK(b.stage.Drawn());
+    b.Later(40);
+    b.stage.Run(1.1);
+    CHECK(b.stage.Drawn());
+    // All of it is known now, and the picture of a quiet minute does not change.
+    b.Later(40);
+    b.stage.Run(1.1);
+    CHECK(!b.stage.Drawn());
+}
+
+TEST(WhatWasNotHeardWhileClosedIsUnknownAgain) {
+    // The record is new each time, and with it the time it began: what the panel draws comes from that alone.
+    Bench b(600);
+    b.Look();
+    b.stage.Away();
+    b.stage.Close();
+    b.listening->heard.recordingSince = b.listening->heard.now;
+    b.stage.Open();
+    b.Look();
+    b.stage.Drawn();
+    b.Later(5);
+    b.stage.Run(0.3);
+    CHECK(b.stage.Drawn());  // the unknown part is there and shrinks
+}
+
+TEST(ASoundUnderThePointerTellsAboutItself) {
+    Bench b;
+    b.listening->Add(L"mail", {{30, 29.7}});
+    b.Look();
+    const ui::Rect row = b.stage.Get<ui::ListRow>()->WindowBounds();
+    for (float x = row.x; x < row.Right() && !b.stage.HasTip(L"14:26:11，持续 0.3 秒"); x += 4)
+        b.stage.Scene().scene.PointerMove({x, row.Center().y});
+    CHECK(b.stage.HasTip(L"14:26:11，持续 0.3 秒"));
 }
 
 TEST(MutingFromALaneCanBeTakenBack) {
@@ -220,7 +251,7 @@ TEST(MutingFromALaneCanBeTakenBack) {
     b.Later(70);
     b.stage.Scene().scene.PointerLeave();
     b.stage.Run(1.1);
-    CHECK(b.Names() == L"a" && b.stage.Says(L"已静音"));
+    CHECK(b.Names() == L"a" && b.stage.Says(L"已静音") && b.stage.HasTip(L"取消静音"));
     b.stage.Click(*b.stage.Get<ui::IconButton>());
     b.sessions->Pump();
     CHECK(!b.sessions->Muted(1));
@@ -241,10 +272,10 @@ TEST(TimeMovesByPixelsAndNothingIsDrawnInBetween) {
     b.Look();
     b.stage.Run(0.5);
     b.stage.Drawn();
-    // The lane is 324 wide: it moves every 185 ms. The clock of the record stands still, so nothing changes.
+    // The minute is some 300 pixels wide: it moves every 200 ms. The clock of the record stands still, so nothing changes.
     b.stage.Run(1);
     CHECK(!b.stage.Drawn());
-    b.listening->heard.now += 190;
+    b.listening->heard.now += 300;
     b.stage.Run(0.3);
     CHECK(b.stage.Drawn());
 }

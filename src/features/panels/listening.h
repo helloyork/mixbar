@@ -1,4 +1,4 @@
-// What the panels 「刚才是谁」 and 「持续噪音源」 have in common, apart from how it looks: the record they share,
+// What the panels 「发声记录」 and 「实时声源」 have in common, apart from how it looks: the record they share,
 // muting a program from its row, and rows that stay where they are long enough to be clicked on.
 //
 // UI thread only.
@@ -28,8 +28,6 @@ public:
     [[nodiscard]] virtual std::unique_ptr<audio::Subscription> Record(std::function<void()> changed);
     virtual bool Recording() const { return activity_.Recording(); }
     virtual audio::ActivitySnapshot Look() const { return activity_.Look(); }
-    // More than one panel is recording: the record goes on when one of them is closed.
-    virtual bool Shared() const { return *users_ > 1; }
 
     // Whether there is any output device: called soon, and when that changes.
     [[nodiscard]] virtual std::unique_ptr<audio::Subscription> WatchOutputs(std::function<void(bool any)> changed);
@@ -41,21 +39,14 @@ public:
 private:
     const std::shared_ptr<audio::Sessions> sessions_;
     audio::Activity activity_;
-    const std::shared_ptr<int> users_ = std::make_shared<int>(0);
 };
 
-// What a panel says: the thing itself, and what is to be said about it.
-struct NoteWords {
-    std::wstring title, text;
-};
+// In either panel, in place of what was heard, while nothing can be.
+inline constexpr wchar_t kNoOutput[] = L"无输出设备";
 
-// At the foot of both, instead of since when they record, while there is no output device. The record is still open and
-// goes on by itself, but rows from before must not look as if somebody were listening.
-inline constexpr wchar_t kNoOutputNow[] = L"没有输出设备，接上后自动接着记录";
-
-// How far a sound goes up, or a meter to the right: 0 to 1. Even steps of loudness are even steps of length, from
-// -70 dBFS up, which is the least that counts as a sound (audio::kAudible). Those people look for in these panels are
-// often faint, and a linear scale hides them.
+// How long the bar of a sound is: 0 to 1. Even steps of loudness are even steps of length, from -70 dBFS up, which is
+// the least that counts as a sound (audio::kAudible). Those people look for here are often faint, and a linear scale
+// hides them.
 float LoudnessShare(float heard);
 
 // Which programs are muted, and muting them, for rows that stand for programs. It follows the sessions only

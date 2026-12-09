@@ -1,4 +1,4 @@
-// Which programs were heard, and when: what the panels 「刚才是谁」 and 「持续噪音源」 show.
+// Which programs were heard, and when: what the panels 「发声记录」 and 「实时声源」 show.
 //
 // Activity records while somebody wants it and forgets everything when nobody does any more. It only knows
 // levels, never the sound itself. What counts as a sound, what is one sound and what are two, and who is the

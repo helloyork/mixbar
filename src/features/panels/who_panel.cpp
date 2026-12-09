@@ -14,47 +14,30 @@ using namespace ui;
 namespace {
 
 constexpr wchar_t kId[] = L"who";
-constexpr wchar_t kHistory = 0xE81C, kSpeakers = 0xE7F5;
+constexpr wchar_t kHistory = 0xE81C;
 
 // A sound that began this soon after recording did was there before, for all we know.
 constexpr double kFromTheStart = 250;
-// How long a panel that was just opened says that it has only begun.
-constexpr double kJustOpened = 10000;
 
 }  // namespace
 
 // ---------------------------------------------------------------- the words
 
-std::wstring WhenHeard(const audio::Sound& last, double now, double recordingSince) {
-    const bool cutOff = last.from - recordingSince < kFromTheStart;  // nobody knows how long it really was
-    if (last.going) {
-        if (cutOff) return L"一直在响";
-        return now - last.from < 1000 ? L"正在响" : L"正在响，已 " + LastedSoFar(now - last.from);
-    }
-    return Ago(now - last.to) + (cutOff ? L"停止" : L"，响了 " + Lasted(last.to - last.from));
+std::wstring WhenHeard(const audio::Sound& last, double now) {
+    return last.going ? std::wstring(L"正在发声") : Ago(now - last.to);
 }
 
-NoteWords NobodyHeard(double recordedMs, bool anyOutput) {
-    if (!anyOutput) return {L"没有输出设备", L"接上耳机或音箱后，这里会显示哪个程序在什么时候出过声。"};
-    const std::wstring stay = L"让面板开着（可以收起叠层），之后有程序出声，这里会显示是谁、什么时候、响了多久。";
-    if (recordedMs < kJustOpened) return {L"从现在开始记录", L"打开面板之前的声音没有记录。" + stay};
-    if (recordedMs < MinuteStrip::kSpan) return {L"还没有程序出声", L"已经记录了 " + LastedSoFar(recordedMs) + L"。" + stay};
-    return {L"最近 1 分钟没有程序出声", L"独占输出设备的程序（部分播放器和音频软件）不经过 Windows 的混音，这里看不到。"};
-}
-
-NoteWords WhoRecords(double recordedMs, const std::wstring& began, bool shared, bool anyOutput) {
-    NoteWords words;
-    if (!anyOutput) words.title = kNoOutputNow;
-    else if (recordedMs < MinuteStrip::kSpan) words.title = began + L" 开始记录，之前的没有记录";
-    else words.title = L"正在记录，" + began + L" 开始";
-    words.text = L"只记各程序的响度和时间，不录声音内容，只保留最近 1 分钟。收起叠层后继续记录，";
-    words.text += shared ? L"关闭面板后，「持续噪音源」仍在使用这份记录。" : L"关闭面板就停止并清空。";
-    return words;
+std::wstring AboutSound(const audio::Sound& sound, double recordingSince, const std::function<std::wstring(double)>& clock) {
+    const bool cutOff = sound.from - recordingSince < kFromTheStart;  // nobody knows when it really began
+    // For one that goes on no length: a tip that is another every second cannot be read.
+    if (sound.going) return (cutOff ? L"至少自 " : L"自 ") + clock(sound.from) + L" 起";
+    const std::wstring lasted = Lasted(sound.to - sound.from);
+    return cutOff ? clock(sound.to) + L" 结束，至少持续 " + lasted : clock(sound.from) + L"，持续 " + lasted;
 }
 
 wheel::Item WhoSector(bool recording, const audio::ActivitySnapshot& heard) {
-    wheel::Item item{L"刚才是谁", kHistory};
-    item.detail = !recording ? L"未开启" : heard.programs.empty() ? L"没有声音" : heard.programs.front().source->name;
+    wheel::Item item{L"发声记录", kHistory};
+    item.detail = !recording ? L"未开启" : heard.programs.empty() ? L"暂无记录" : heard.programs.front().source->name;
     return item;
 }
 
@@ -69,192 +52,295 @@ double MinuteStrip::UntilItMoves(double now) const {
     return (std::floor(now / PerPixel()) + 1) * PerPixel() - now;
 }
 
+int MinuteStrip::Unknown(double recordingSince, double now) const {
+    return std::clamp(X(recordingSince, now), 0, pixels);
+}
+
 std::vector<MinuteStrip::Mark> MinuteStrip::Marks(const std::vector<audio::Sound>& sounds, double now, int least) const {
     std::vector<Mark> marks;
-    for (const audio::Sound& s : sounds) {
+    for (size_t i = 0; i < sounds.size(); ++i) {
+        const audio::Sound& s = sounds[i];
         const int from = std::max(0, X(s.from, now)), to = s.going ? pixels : std::min(pixels, X(s.to, now) + 1);
         if (to <= 0) continue;
         Mark m;
         m.w = std::min(std::max(to - from, least), pixels);
         m.x = std::min(from, pixels - m.w);
-        m.loud = LoudnessShare(s.loudest);
+        m.sound = i;
         if (!marks.empty()) marks.back().w = std::clamp(m.x - 1 - marks.back().x, 1, marks.back().w);
         marks.push_back(m);
     }
     return marks;
 }
 
+const audio::Sound* LatestSound(const audio::ActivitySnapshot& heard) {
+    return heard.programs.empty() || heard.programs.front().sounds.empty() ? nullptr : &heard.programs.front().sounds.back();
+}
+
 // ---------------------------------------------------------------- the views
 
 namespace {
 
-// One program's last minute.
+constexpr float kAxis = 22, kTrack = 48;
+constexpr float kIconAt = 14, kNameAt = kIconAt + 24 + 10, kButtonRight = 10;
+
+// Where the minute is across a panel: the same for the axis, the lines through all tracks, and the tracks. On whole
+// pixels. With no tracks there is nothing beside it.
+Rect MinuteAt(float width, float scale, bool tracks) {
+    if (!tracks) return SnapToPixel(Rect{theme::kPadding, 0, width - 2 * theme::kPadding, 0}, scale);
+    const float left = kNameAt + std::clamp(width * 0.25f, 92.0f, 190.0f) + 10;
+    const float right = width - kButtonRight - theme::kControlHeight - 8;
+    return SnapToPixel(Rect{left, 0, std::max(0.0f, right - left), 0}, scale);
+}
+
+int Pixels(float width, float scale) {
+    return static_cast<int>(std::lround(width * scale));
+}
+
+// What one program was heard to do in the last minute.
 class Lane : public View {
 public:
-    // `latest`: its last sound is the last that anybody began.
-    void Set(const std::vector<audio::Sound>& sounds, double now, double recordingSince, bool latest, bool muted) {
+    Lane() {
+        spot_ = &Add<Spot>();
+        spot_->SetVisible(false);
+    }
+
+    // `latest`: its last sound is the last of all. `about` gives the tip of a sound.
+    void Set(const std::vector<audio::Sound>& sounds, double now, bool latest, std::function<std::wstring(const audio::Sound&)> about) {
         sounds_ = sounds;
         now_ = now;
-        since_ = recordingSince;
         latest_ = latest;
-        muted_ = muted;
+        about_ = std::move(about);
         Update();
     }
 
 protected:
-    Size OnMeasure(Size) override { return {120, 24}; }
     void OnLayout() override { Update(); }
+    bool TakesPointer() const override { return true; }
+    void OnHoverChanged() override { Aim(); }
+    void OnMove(const PointerEvent& e) override {
+        pointer_ = e.at.x;
+        Aim();
+    }
 
     void Paint(Canvas& canvas) override {
-        const float px = canvas.Pixel(), h = Bounds().h;
-        const Rect known{shown_.known * px, 0, Bounds().w - shown_.known * px, h};
-        PaintUnknown(canvas, {0, 0, known.x, h});
-        canvas.Fill(known, 3, White(0.05f));
-        for (int quarter = 1; quarter < 4; ++quarter)
-            canvas.Fill({canvas.Snap(Bounds().w * quarter / 4), 0, canvas.Hairline(), h}, 0, White(0.07f));
-        const theme::AccentColors& accent = theme::Accent();
-        for (size_t i = 0; i < shown_.marks.size(); ++i) {
-            const MinuteStrip::Mark& m = shown_.marks[i];
-            const bool answer = shown_.latest && i + 1 == shown_.marks.size();
-            const float top = canvas.Snap(h - std::max(kLowest, m.loud * h));
-            const Color color = shown_.muted ? White(0.30f) : answer ? accent.bright : accent.fill.Alpha(0.72f);
-            canvas.Fill({m.x * px, top, m.w * px, h - top}, 1.5f, color);
+        const float px = canvas.Pixel(), top = canvas.Snap(kAround), h = canvas.Snap(Bounds().h - kAround) - top;
+        for (const MinuteStrip::Mark& m : marks_) {
+            // Nothing shines through: the lines of the quarters would cut a long sound into pieces.
+            Color color = latest_ && m.sound + 1 == sounds_.size() ? theme::Accent().bright : Mix(theme::kBody, White(1), 0.3f);
+            if (m.sound == aimed_) color = Mix(color, White(1), 0.25f);
+            canvas.Fill({m.x * px, top, m.w * px, h}, std::min(3.0f, m.w * px / 2), color);
         }
     }
 
 private:
-    static constexpr float kLowest = 5, kNarrowest = 3;
+    static constexpr float kAround = 8, kNarrowest = 4, kEasyToHit = 14;
+    static constexpr size_t kNone = static_cast<size_t>(-1);
 
-    struct Shown {
-        int known = 0;  // where it begins, in pixels
-        std::vector<MinuteStrip::Mark> marks;
-        bool latest = false, muted = false;
-        bool operator==(const Shown&) const = default;
+    // Lies on the sound under the pointer, so that the tip comes up there.
+    class Spot : public View {
+    protected:
+        bool TakesPointer() const override { return true; }
     };
 
     // Time goes by several times as often as anything here changes: draw only then.
     void Update() {
-        const MinuteStrip strip{static_cast<int>(std::lround(Bounds().w * Scale()))};
+        const MinuteStrip strip{Pixels(Bounds().w, Scale())};
         if (strip.pixels <= 0) return;
-        Shown now{std::clamp(strip.X(since_, now_), 0, strip.pixels),
-                  strip.Marks(sounds_, now_, static_cast<int>(std::lround(kNarrowest * Scale()))), latest_, muted_};
-        if (now == shown_) return;
-        shown_ = std::move(now);
-        Invalidate();
+        std::vector<MinuteStrip::Mark> marks = strip.Marks(sounds_, now_, Pixels(kNarrowest, Scale()));
+        if (marks != marks_ || latest_ != drawnLatest_) {
+            marks_ = std::move(marks);
+            drawnLatest_ = latest_;
+            Invalidate();
+        }
+        Aim();
+    }
+
+    void Aim() {
+        const float px = 1 / Scale();
+        const MinuteStrip::Mark* at = nullptr;
+        float nearest = kUnbounded;
+        for (const MinuteStrip::Mark& m : marks_) {
+            const float left = m.x * px, right = left + m.w * px, middle = (left + right) / 2;
+            const float away = std::max({0.0f, left - pointer_, pointer_ - right});
+            if (!Hovered() || std::fabs(pointer_ - middle) > std::max(m.w * px, kEasyToHit) / 2 || away >= nearest) continue;
+            nearest = away;
+            at = &m;
+        }
+        if (const size_t aimed = at ? at->sound : kNone; aimed != aimed_) {
+            aimed_ = aimed;
+            Invalidate();
+        }
+        spot_->SetVisible(at != nullptr);
+        if (!at) return;
+        const float w = std::max(at->w * px, kEasyToHit);
+        spot_->Arrange({at->x * px + (at->w * px - w) / 2, 0, w, Bounds().h});
+        spot_->SetTip(about_(sounds_[at->sound]));
+        if (Scene* scene = GetScene()) scene->HoverMayHaveChanged();
     }
 
     std::vector<audio::Sound> sounds_;
-    double now_ = 0, since_ = 0;
-    bool latest_ = false, muted_ = false;
-    Shown shown_;
+    std::function<std::wstring(const audio::Sound&)> about_;
+    double now_ = 0;
+    bool latest_ = false, drawnLatest_ = false;
+    std::vector<MinuteStrip::Mark> marks_;
+    Spot* spot_;
+    float pointer_ = 0;
+    size_t aimed_ = kNone;  // the sound under the pointer
 };
 
-// What the lanes measure time with, above them and just as wide.
-class Axis : public View {
+// One program: who, when it was last heard, its minute, and a button that mutes it.
+class TrackRow : public ListRow {
 public:
-    Axis() {
-        ago_[0].SetText(L"1 分钟前");
-        ago_[1].SetText(L"30 秒前");
-        now_.SetText(L"现在");
-        began_.SetText(L"开始记录");
-        for (TextBlock* t : {&ago_[0], &ago_[1], &now_, &began_}) t->SetStyle(TextStyle::Caption);
+    TrackRow() {
+        icon_ = &Add<SourceIcon>();
+        words_ = &Add<Column>();
+        name_ = &words_->Add<NameLabel>();
+        when_ = &words_->Add<Label>(L"", TextStyle::Caption);
+        lane_ = &Add<Lane>();
+        mute_ = &Add<MuteButton>();
+        mute_->onClick = [this] { Call(onMute); };
     }
+    std::function<void()> onMute;
 
-    void Set(double now, double recordingSince) {
-        at_ = now;
-        since_ = recordingSince;
-        Update();
+    // `heard` is null for one that has not been in the last minute and is still shown.
+    void Bind(const audio::Source& who, const audio::ProgramActivity* heard, const audio::ActivitySnapshot& all, ProgramMutes::State mute,
+              std::function<std::wstring(const audio::Sound&)> about) {
+        const bool latest = heard && &heard->sounds.back() == LatestSound(all);
+        icon_->Set(who);
+        name_->Set(who.name);
+        name_->SetStyle(latest ? TextStyle::Strong : TextStyle::Body);
+        when_->SetText(heard                                  ? WhenHeard(heard->sounds.back(), all.now)
+                       : mute == ProgramMutes::State::Muted ? std::wstring(L"已静音")
+                                                              : Ago(MinuteStrip::kSpan));
+        when_->SetColor(latest ? theme::Accent().bright : theme::kTextDim);
+        lane_->Set(heard ? heard->sounds : std::vector<audio::Sound>(), all.now, latest, std::move(about));
+        mute_->Set(mute);
     }
-    // Seconds until the lanes move.
-    double UntilTheyMove() const { return pixels_ > 0 ? MinuteStrip{pixels_}.UntilItMoves(at_) / 1000 : 0.1; }
 
 protected:
-    Size OnMeasure(Size) override { return {120, 26}; }
+    Size OnMeasure(Size available) override { return {available.w, kTrack}; }
     void OnLayout() override {
-        pixels_ = static_cast<int>(std::lround(Bounds().w * Scale()));
-        Update();
+        const float w = Bounds().w, h = Bounds().h;
+        const Rect minute = MinuteAt(w, Scale(), true);
+        const float nameWidth = std::max(0.0f, minute.x - 10 - kNameAt);
+        const float nameHeight = words_->Measure({nameWidth, kUnbounded}).h;
+        icon_->Arrange({kIconAt, (h - 24) / 2, 24, 24});
+        words_->Arrange({kNameAt, (h - nameHeight) / 2, nameWidth, nameHeight});
+        lane_->Arrange({minute.x, 0, minute.w, h});
+        mute_->Arrange({w - kButtonRight - theme::kControlHeight, (h - theme::kControlHeight) / 2, theme::kControlHeight, theme::kControlHeight});
     }
+    void OnHoverChanged() override { Invalidate(); }
     void Paint(Canvas& canvas) override {
-        const float w = Bounds().w, h = Bounds().h, top = 5;
-        // Where recording began says more than what time that was, so the other words make room for it.
-        Rect taken{w, 0, 0, h};
-        if (known_ > 0) {
-            const float x = known_ * canvas.Pixel(), words = began_.Measure(kUnbounded).w;
-            const float left = std::clamp(canvas.Snap(x - words / 2), 0.0f, w - words);
-            taken = {left - 8, 0, words + 16, h};
-            if (left + words < w - now_.Measure(kUnbounded).w - 6) {
-                canvas.Text(began_, {left, top}, words, theme::kText);
-                canvas.Fill({canvas.Snap(std::min(x, w - canvas.Hairline())), h - 4, canvas.Hairline(), 4}, 0, theme::kText);
-            } else {
-                taken = {w, 0, 0, h};
-            }
-        }
-        const auto label = [&](TextBlock& text, float x, float align, Color color) {
-            const float words = text.Measure(kUnbounded).w, left = canvas.Snap(x - words * align);
-            if (left < taken.Right() && left + words > taken.x && taken.w > 0) return;
-            canvas.Text(text, {left, top}, words, color);
-            canvas.Fill({canvas.Snap(std::min(x, w - canvas.Hairline())), h - 4, canvas.Hairline(), 4}, 0, color);
-        };
-        label(ago_[0], 0, 0, theme::kTextFaint);
-        label(ago_[1], w / 2, 0.5f, theme::kTextFaint);
-        label(now_, w, 1, theme::kTextDim);
+        const Rect r = LocalBounds();
+        const float line = canvas.Hairline();
+        if (Hovered()) canvas.Fill({0, 0, r.w, r.h - line}, 0, White(0.03f));
+        canvas.Fill({0, r.h - line, r.w, line}, 0, theme::kDivider);
     }
 
 private:
-    void Update() {
-        if (pixels_ <= 0) return;
-        const int known = std::clamp(MinuteStrip{pixels_}.X(since_, at_), 0, pixels_);
-        if (known == known_) return;
-        known_ = known;
-        Invalidate();
-    }
-
-    TextBlock ago_[2], now_, began_;
-    double at_ = 0, since_ = 0;
-    int pixels_ = 0;
-    int known_ = 0;  // where that begins, in pixels
-};
-
-class WhoRow : public HeardRow {
-public:
-    WhoRow() {
-        when_ = &NameLine().Add<Label>(L"", TextStyle::Caption);
-        lane_ = &Middle().Add<Lane>();
-        lane_->SetMargin({0, 4, 0, 0});
-    }
-    // `heard` is null for one that has not been in the last minute and is still shown.
-    void Bind(const audio::Source& who, const audio::ProgramActivity* heard, const audio::ActivitySnapshot& all,
-              ProgramMutes::State mute) {
-        HeardRow::Bind(who, mute);
-        const bool muted = mute == ProgramMutes::State::Muted;
-        const bool latest = heard && heard == all.programs.data();
-        when_->SetText(heard ? WhenHeard(heard->sounds.back(), all.now, all.recordingSince) : muted ? L"已静音" : L"超过 1 分钟前");
-        when_->SetColor(latest && !muted ? theme::Accent().bright : theme::kTextDim);
-        lane_->Set(heard ? heard->sounds : std::vector<audio::Sound>(), all.now, all.recordingSince, latest, muted);
-        SetCurrent(latest);
-    }
-
-private:
+    SourceIcon* icon_;
+    Column* words_;
+    NameLabel* name_;
     Label* when_;
     Lane* lane_;
+    MuteButton* mute_;
+};
+
+// The minute itself: the axis, lines every 15 seconds and the part nobody has listened to, behind all tracks and where
+// there are none.
+class Timeline : public View {
+public:
+    Timeline() {
+        marks_[0].SetText(L"−60 秒");
+        marks_[1].SetText(L"−30 秒");
+        marks_[2].SetText(L"现在");
+        for (TextBlock& t : marks_) t.SetStyle(TextStyle::Caption);
+        list_ = &Add<CalmList>();
+        words_ = &Add<StateWords>();
+    }
+    CalmList& Tracks() { return *list_; }
+
+    // `nothing` is what to say when there are no tracks.
+    void Set(double now, double recordingSince, bool tracks, const wchar_t* nothing) {
+        now_ = now;
+        since_ = recordingSince;
+        words_->Set(tracks ? L"" : nothing);
+        list_->SetVisible(tracks);
+        if (tracks != tracks_) {
+            tracks_ = tracks;
+            Invalidate();
+            InvalidateLayout();
+        }
+        Update();
+    }
+    // Seconds until there is something else to see.
+    double UntilItMoves() const {
+        const MinuteStrip strip{Pixels(Minute().w, Scale())};
+        if (strip.pixels <= 0) return 0.1;
+        return tracks_ || unknown_ > 0 ? std::max(strip.UntilItMoves(now_) / 1000, 1 / 30.0) : 1.0;
+    }
+
+protected:
+    void OnLayout() override {
+        const Rect minute = Minute();
+        list_->Arrange({0, kAxis, Bounds().w, std::max(0.0f, Bounds().h - kAxis)});
+        words_->Arrange(minute);
+        Update();
+    }
+
+    void Paint(Canvas& canvas) override {
+        const Rect minute = Minute();
+        const float line = canvas.Hairline();
+        for (int i = 0; i < 3; ++i) {
+            const float w = marks_[i].Measure(kUnbounded).w;
+            canvas.Text(marks_[i], {canvas.Snap(minute.x + (minute.w - w) * i / 2), 1}, w, theme::kTextFaint);
+        }
+        if (tracks_) canvas.Fill({0, minute.y - line, Bounds().w, line}, 0, theme::kDivider);
+        PaintUnknown(canvas, {minute.x, minute.y, unknown_ * canvas.Pixel(), minute.h});
+        for (int quarter = 0; quarter <= 4; ++quarter)
+            canvas.Fill({std::min(canvas.Snap(minute.x + minute.w * quarter / 4), minute.Right() - line), minute.y, line, minute.h}, 0,
+                        White(0.06f));
+    }
+
+private:
+    Rect Minute() const {
+        Rect r = MinuteAt(Bounds().w, Scale(), tracks_);
+        r.y = kAxis;
+        r.h = std::max(0.0f, Bounds().h - kAxis - (tracks_ ? 0 : theme::kPadding));
+        return r;
+    }
+    void Update() {
+        const MinuteStrip strip{Pixels(Minute().w, Scale())};
+        const int unknown = strip.pixels > 0 ? strip.Unknown(since_, now_) : 0;
+        if (unknown == unknown_) return;
+        unknown_ = unknown;
+        Invalidate(Minute());
+    }
+
+    TextBlock marks_[3];
+    CalmList* list_;
+    StateWords* words_;
+    double now_ = 0, since_ = 0;
+    bool tracks_ = false;
+    int unknown_ = 0;  // pixels
 };
 
 class WhoPanel : public Panel {
 public:
     WhoPanel(Services& services, std::shared_ptr<Listening> listening)
         : Panel(services, {.id = kId,
-                           .title = L"刚才是谁",
+                           .title = L"发声记录",
                            .glyph = kHistory,
                            .intent = Intent::Diagnose,
-                           .size = {440, 420},
-                           .least = {340, 260}}),
+                           .size = {560, 317},
+                           .least = {340, 173}}),
           listening_(std::move(listening)) {}
 
     void Start() override {
         mutes_.emplace(listening_->Sessions(), services_.notices);
-        // What was just heard is there at once, and not when the lanes move next.
+        // What was just heard is there at once, and not when the tracks move next.
         record_ = listening_->Record([this] {
-            if (view_.ticker) view_.ticker->Soon();
+            if (ticker_) ticker_->Soon();
         });
     }
     void Stop() override {
@@ -265,22 +351,15 @@ public:
 
     std::unique_ptr<View> CreateView() override {
         auto root = std::make_unique<Column>();
-        view_.ticker = &root->Add<Ticker>([this] {
-            if (!view_.list) return 1.0;
+        ticker_ = &root->Add<Ticker>([this] {
+            if (!timeline_) return 1.0;
             Refresh();
-            return view_.list->Visible() ? std::max(view_.axis->UntilTheyMove(), 1 / 30.0) : 1.0;
+            return timeline_->UntilItMoves();
         });
-        view_.axis = &root->Add<Axis>();
-        view_.axis->SetMargin({8 + HeardRow::kLeft, 0, 8 + HeardRow::kRight, 0});
-        view_.list = &root->Add<CalmList>();
-        view_.list->SetGrow(1);
-        view_.list->Content().SetPadding({8, 2, 8, 8});
-        view_.empty = &root->Add<Placeholder>();
-        view_.empty->SetGrow(1);
-        root->Add<Divider>();
-        view_.note = &root->Add<RecordingNote>();
+        timeline_ = &root->Add<Timeline>();
+        timeline_->SetGrow(1);
         const auto news = [this] {
-            if (view_.ticker) view_.ticker->Soon();
+            if (ticker_) ticker_->Soon();
         };
         mutes_->Watch(news);
         outputs_ = listening_->WatchOutputs([this, news](bool any) {
@@ -292,33 +371,29 @@ public:
     void DestroyView() override {
         outputs_.reset();
         mutes_->Unwatch();
-        view_ = {};
+        ticker_ = nullptr;
+        timeline_ = nullptr;
     }
 
     void Refresh() override {
         const audio::ActivitySnapshot heard = listening_->Look();
-        const double recorded = heard.now - heard.recordingSince;
         std::vector<CalmRows::Who> ranked;
         for (const audio::ProgramActivity& p : heard.programs) ranked.push_back(p.source);
-        const auto& rows = rows_.Arrange(ranked, mutes_->MutedHere(), heard.now, view_.list->InUse());
-
-        view_.axis->SetVisible(!rows.empty());
-        view_.list->SetVisible(!rows.empty());
-        view_.empty->SetVisible(rows.empty());
-        view_.axis->Set(heard.now, heard.recordingSince);
-        view_.list->Sync<WhoRow>(rows, [](const CalmRows::Row& r) { return r.who->program; }, [&](WhoRow& row, const CalmRows::Row& r) {
+        CalmList& list = timeline_->Tracks();
+        const auto& rows = rows_.Arrange(ranked, mutes_->MutedHere(), heard.now, list.InUse());
+        const auto about = [this, now = heard.now, since = heard.recordingSince](const audio::Sound& sound) {
+            return AboutSound(sound, since, [&](double at) {
+                const ClockTimes t = listening_->Clock(now - at);
+                return OnTheClock(t.then, t.now, true);
+            });
+        };
+        list.Sync<TrackRow>(rows, [](const CalmRows::Row& r) { return r.who->program; }, [&](TrackRow& row, const CalmRows::Row& r) {
             const auto at = std::find_if(heard.programs.begin(), heard.programs.end(),
                                          [&](const audio::ProgramActivity& p) { return p.source->program == r.who->program; });
-            row.Bind(*r.who, at == heard.programs.end() ? nullptr : &*at, heard, mutes_->Of(r.who->program));
+            row.Bind(*r.who, at == heard.programs.end() ? nullptr : &*at, heard, mutes_->Of(r.who->program), about);
             row.onMute = [this, who = r.who] { mutes_->Toggle(who); };
         });
-        if (rows.empty()) {
-            const NoteWords nobody = NobodyHeard(recorded, anyOutput_);
-            view_.empty->Set(nobody.title);
-        }
-        const ClockTimes clock = listening_->Clock(recorded);
-        const NoteWords words = WhoRecords(recorded, OnTheClock(clock.then, clock.now, true), listening_->Shared(), anyOutput_);
-        view_.note->Set(words.title, words.text, anyOutput_);
+        timeline_->Set(heard.now, heard.recordingSince, !rows.empty(), anyOutput_ ? L"暂无记录" : kNoOutput);
     }
 
 private:
@@ -327,13 +402,8 @@ private:
     std::optional<ProgramMutes> mutes_;
     CalmRows rows_{0};
     bool anyOutput_ = true;
-    struct {
-        Ticker* ticker = nullptr;
-        Axis* axis = nullptr;
-        CalmList* list = nullptr;
-        Placeholder* empty = nullptr;
-        RecordingNote* note = nullptr;
-    } view_;
+    Ticker* ticker_ = nullptr;
+    Timeline* timeline_ = nullptr;
 };
 
 // Says who it was without anybody having to open anything, if there is a record. It never starts one: what is

@@ -133,7 +133,7 @@ TEST(ReplayOfNothingSaysThatItIsSilent) {
     audio::Ring ring(5, kStart);
     const Saving s(ring, 20, 5);
     CHECK(s.saved.outcome == Outcome::Done && s.saved.silent && s.saved.seconds == 5);
-    CHECK(ReplayNotice(s.saved).title == L"已存下 5 秒（没有声音）");
+    CHECK(ReplayNotice(s.saved).text == L"5 秒，无声");
 }
 
 TEST(ReplayThatCameTooLateSavesWhatIsLeft) {
@@ -149,43 +149,39 @@ TEST(ReplayThatCameTooLateSavesWhatIsLeft) {
 TEST(ReplaySectorOffersOnlyWhatThereIs) {
     Replay::State off;
     const wheel::Item none = ReplaySector(off);
-    CHECK(none.label.find(L"存") == std::wstring::npos);
-    CHECK(none.detail == L"未开启" && !none.on);
+    CHECK(none.label == L"回放缓冲" && none.detail == L"未开启" && !none.on);
     Replay::State waiting;
     waiting.waiting = true;
-    CHECK(ReplaySector(waiting).label == none.label && ReplaySector(waiting).detail == L"等待出声");
+    CHECK(ReplaySector(waiting).label == none.label && ReplaySector(waiting).detail == L"等待播放");
     Replay::State on;
     on.running = true;
     on.seconds = on.held = 30;
-    CHECK(ReplaySector(on).label == L"存下回放" && ReplaySector(on).detail == L"最近 30 秒");
+    CHECK(ReplaySector(on).label == L"保存回放" && ReplaySector(on).detail == L"30 秒");
     on.held = 12.4;
-    CHECK(ReplaySector(on).detail == L"最近 12 秒");
+    CHECK(ReplaySector(on).detail == L"12 秒");
     on.held = 0.2;
-    CHECK(ReplaySector(on).detail == L"刚开始录");
+    CHECK(ReplaySector(on).detail == L"缓冲为空");
 }
 
-TEST(ReplayNoticesSayWhatHappenedAndWhere) {
+TEST(ReplayNoticesSayWhatHappened) {
+    const auto is = [](const ui::Notice& n, const wchar_t* title, const wchar_t* text) { return n.title == title && n.text == text; };
     SavedReplay saved;
-    CHECK(ReplayNotice(saved).title == L"回放缓冲未开启");
+    CHECK(is(ReplayNotice(saved), L"回放缓冲未开启", L""));
+    saved.outcome = Outcome::Nothing;
+    CHECK(is(ReplayNotice(saved), L"回放缓冲为空", L""));
     saved.outcome = Outcome::Done;
-    saved.seconds = 30;
-    saved.path = L"C:\\x\\回放.wav";
-    CHECK(ReplayNotice(saved).title == L"已存下 30 秒");
-    CHECK(ReplayNotice(saved).text == saved.path);
-    CHECK(ReplayNotice(saved).tone == ui::Notice::Tone::Plain);
-    const std::wstring name = L"回放 2026-12-07 14-03-22.wav";
-    saved.path = L"C:\\Users\\somebody\\Music\\Mixbar\\" + name;
-    CHECK(ReplayNotice(saved).text == saved.path);
-    saved.path = L"D:\\Recordings\\Sound\\2026\\Something rather long\\Replays\\" + name;
-    CHECK(ReplayNotice(saved).text == L"…\\Replays\\" + name);
-    saved.path = L"D:\\" + std::wstring(40, L'长') + L"\\" + name;
-    CHECK(ReplayNotice(saved).text == name);
+    saved.seconds = 29.98;
+    CHECK(is(ReplayNotice(saved), L"已保存回放", L"30 秒") && ReplayNotice(saved).tone == ui::Notice::Tone::Plain);
+    saved.seconds = 80;
+    CHECK(is(ReplayNotice(saved), L"已保存回放", L"1 分 20 秒"));
     saved.seconds = 0.4;
-    CHECK(ReplayNotice(saved).title == L"已存下不到 1 秒");
+    CHECK(is(ReplayNotice(saved), L"已保存回放", L"不足 1 秒"));
     saved.outcome = Outcome::Failed;
-    for (const DWORD error : {ERROR_DISK_FULL, ERROR_ACCESS_DENIED, ERROR_PATH_NOT_FOUND, ERROR_IO_DEVICE}) {
+    for (const auto& [error, reason] : std::vector<std::pair<DWORD, const wchar_t*>>{{ERROR_DISK_FULL, L"磁盘空间不足"},
+                                                                                    {ERROR_ACCESS_DENIED, L"无法写入文件夹"},
+                                                                                    {ERROR_PATH_NOT_FOUND, L"文件夹不存在"},
+                                                                                    {ERROR_IO_DEVICE, L"写入错误 1117"}}) {
         saved.error = error;
-        const ui::Notice n = ReplayNotice(saved);
-        CHECK(n.title == L"没能存下回放" && !n.text.empty() && n.tone == ui::Notice::Tone::Quiet);
+        CHECK(is(ReplayNotice(saved), L"保存失败", reason) && ReplayNotice(saved).tone == ui::Notice::Tone::Quiet);
     }
 }

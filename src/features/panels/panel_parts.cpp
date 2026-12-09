@@ -14,16 +14,8 @@ constexpr wchar_t kVolume = 0xE767, kMute = 0xE74F, kBell = 0xEA8F;  // Volume, 
 
 constexpr double kInUse = 2.5;  // seconds
 
-// 「系统声音」: the tile a program without an icon gets, with a bell in it.
-class BellTile : public View {
-protected:
-    Size OnMeasure(Size) override { return {28, 28}; }
-    void Paint(Canvas& canvas) override {
-        const Rect r = LocalBounds();
-        canvas.Fill(r, r.w * 0.24f, White(0.10f));
-        canvas.Glyph(kBell, r, 16, White(0.7f));
-    }
-};
+constexpr float kBarMove = 0.25f;  // seconds until a bar is as long as it should be
+constexpr float kBarStill = 1.5f;  // DIPs it may be wrong by: a steady hum is a bar that stands still
 
 }  // namespace
 
@@ -54,11 +46,6 @@ void Ticker::OnReset() {
 
 // ---- CalmList
 
-CalmList::CalmList() {
-    Content().SetPadding(8);
-    Content().SetGap(2);
-}
-
 bool CalmList::InUse() const {
     return Hovered() && Now() - used_ < kInUse;
 }
@@ -73,81 +60,139 @@ bool CalmList::OnWheel(const PointerEvent& e, float notches) {
     return List::OnWheel(e, notches);
 }
 
-// ---- HeardRow
+// ---- a program in a row
 
-HeardRow::HeardRow() : ListRow(12) {
-    SetPadding({10, 6, 6, 6});
-    auto& picture = Add<View>();
-    picture.SetSize(28, 28);
-    icon_ = &picture.Add<Picture>();
-    bell_ = &picture.Add<BellTile>();
-    middle_ = &Add<Column>();
-    middle_->SetGrow(1);
-    line_ = &middle_->Add<Row>(8.0f);
-    name_ = &line_->Add<Label>();
-    name_->SetGrow(1);
-    mute_ = &Add<IconButton>(kVolume);
-    mute_->onClick = [this] { Call(onMute); };
+SourceIcon::SourceIcon() {
+    program_ = &Add<Picture>();
+    bell_ = &Add<Icon>(kBell, 20.0f);
 }
 
-void HeardRow::Bind(const audio::Source& who, ProgramMutes::State mute) {
-    const bool muted = mute == ProgramMutes::State::Muted, gone = mute == ProgramMutes::State::Gone;
-    icon_->SetVisible(!who.system);
-    icon_->SetProgram(who.path);
-    icon_->SetOpacity(muted ? 0.45f : 1.0f);
+void SourceIcon::Set(const audio::Source& who, bool faint) {
+    program_->SetVisible(!who.system);
+    program_->SetProgram(who.path);
+    program_->SetOpacity(faint ? 0.45f : 1.0f);
     bell_->SetVisible(who.system);
-    name_->SetText(who.name);
-    name_->SetColor(muted ? theme::kTextDim : theme::kText);
-    mute_->SetGlyph(muted ? kMute : kVolume);
-    mute_->SetTint(muted ? std::optional<Color>(theme::kOff) : std::nullopt);
-    mute_->SetEnabled(!gone);
+    bell_->SetColor(faint ? theme::kTextFaint : White(0.78f));
 }
 
-// ---- RecordingNote
-
-RecordingNote::RecordingNote() : Column(3.0f) {
-    SetPadding({theme::kPadding, 9, theme::kPadding, 11});
-    auto& line = Add<Row>(8.0f);
-    sign_ = &line.Add<RecordingSign>();
-    status_ = &line.Add<Label>();
-    status_->SetGrow(1);
-    text_ = &Add<Label>(L"", TextStyle::Caption);
-    text_->SetWrap(true);
+void NameLabel::Set(const std::wstring& name) {
+    SetText(name);
+    SetTip(Trimmed() ? name : std::wstring());
 }
 
-void RecordingNote::Set(const std::wstring& status, const std::wstring& text, bool on) {
-    sign_->SetOn(on);
-    status_->SetText(status);
-    text_->SetText(text);
+MuteButton::MuteButton() : IconButton(kVolume) {
+    SetQuiet(true);
 }
 
-// ---- RecordingSign
-
-void RecordingSign::SetOn(bool on) {
-    if (on == on_) return;
-    on_ = on;
-    Invalidate();
+void MuteButton::Set(ProgramMutes::State state) {
+    const bool muted = state == ProgramMutes::State::Muted;
+    SetGlyph(muted ? kMute : kVolume);
+    SetTint(muted ? std::optional<Color>(theme::kOff) : std::nullopt);
+    SetTip(muted ? L"取消静音" : L"静音");
+    SetEnabled(state != ProgramMutes::State::Gone);
 }
 
-void RecordingSign::Paint(Canvas& canvas) {
+// ---- BarRow
+
+Color SteadyBar(Color accentFill) {
+    Color c = accentFill;
+    for (float dark = 0; dark < 1 && Contrast(White(1), c) < 4.5f; dark += 0.02f) c = Mix(accentFill, theme::kBody, dark);
+    return c;
+}
+
+float BarRow::Longest() const {
+    return std::max(0.0f, Bounds().w - beside_);
+}
+
+float BarRow::End() const {
+    return SnapToPixel(length_.At(Now()) * Longest(), Scale());
+}
+
+void BarRow::SetBar(float share, bool steady) {
+    if (steady != steady_) {
+        steady_ = steady;
+        Invalidate();
+    }
+    // One that falls silent has no bar, however short it was.
+    if (std::fabs(share - share_) * Longest() < kBarStill && (share > 0) == (share_ > 0)) return;
+    share_ = share;
+    length_.To(share, Now(), theme::Seconds(kBarMove));
+    RequestFrame();
+}
+
+void BarRow::OnFrame(double now) {
+    // Only what has been covered or uncovered.
+    const float end = End(), from = std::min(end, drawn_), to = std::max(end, drawn_);
+    if (to > from) Invalidate({from - 1, 0, to - from + 2, Bounds().h});
+    drawn_ = end;
+    if (length_.Moving(now)) RequestFrame();
+}
+
+void BarRow::OnReset() {
+    ListRow::OnReset();
+    length_.Set(length_.Target());
+}
+
+void BarRow::Paint(Canvas& canvas) {
     const Rect r = LocalBounds();
-    if (on_) canvas.Circle(r.Center(), 4, theme::kOff);
-    else canvas.Border(r.Inset(1), 4, theme::kTextDim);
+    constexpr float kRadius = theme::kRadiusControl - 2;
+    canvas.Fill(r, kRadius, White(0.045f));
+    const float end = End();
+    if (end <= 0) return;
+    // Round where the row is round, and cut off straight where the sound ends.
+    canvas.PushClip({0, 0, end, r.h});
+    canvas.Fill(r, kRadius, steady_ ? SteadyBar(theme::Accent().fill) : White(0.11f));
+    canvas.PopClip();
 }
 
-// ---- the unknown
+// ---- a stretch of time
 
 void PaintUnknown(Canvas& canvas, const Rect& area) {
     const Rect r = canvas.Snap(area);
     if (r.Empty()) return;
     // Slanting lines, as maps have for what has not been surveyed. From the right edge, which is where the known
     // begins, so that they move with it.
-    constexpr float kStep = 6;
+    constexpr float kStep = 8;
     canvas.PushClip(r);
-    ID2D1SolidColorBrush* brush = canvas.Brush(White(0.09f));
+    ID2D1SolidColorBrush* brush = canvas.Brush(White(0.075f));
     for (float x = r.Right() + r.h; x > r.x && brush; x -= kStep)
         canvas.D2D()->DrawLine({x - r.h, r.Bottom()}, {x, r.y}, brush, canvas.Hairline());
     canvas.PopClip();
+}
+
+StateWords::StateWords() {
+    text_ = &Add<Label>();
+    text_->SetColor(theme::kTextDim);
+    text_->SetWrap(true, 2);
+    text_->SetTextAlign(TextAlign::Center);
+    SetVisible(false);
+}
+
+void StateWords::Set(std::wstring text) {
+    SetVisible(!text.empty());
+    text_->SetText(std::move(text));
+}
+
+void StateWords::OnLayout() {
+    const Size size = GetSize(), words = text_->Measure({std::max(0.0f, size.w - 4 * theme::kPadding), kUnbounded});
+    text_->Arrange({(size.w - words.w) / 2, (size.h - words.h) / 2, words.w, words.h});
+}
+
+void StateWords::Paint(Canvas& canvas) {
+    const Rect& t = text_->Bounds();
+    canvas.Fill(canvas.Snap(Rect{t.x - 10, t.y - 4, t.w + 20, t.h + 8}), theme::kRadiusSmall, theme::kBody);
+}
+
+void RecordingDot::Paint(Canvas& canvas) {
+    const Rect r = LocalBounds();
+    // Clear of the sound behind it, which can have the same colour.
+    canvas.Circle(r.Center(), r.w / 2, theme::kBody);
+    canvas.Circle(r.Center(), 4.5f, Rgb(0xFF5C68));
+}
+
+void SayingButton::Say(const std::wstring& words) {
+    says_ = words;
+    SetText(words);
 }
 
 }  // namespace mixbar

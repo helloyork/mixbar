@@ -54,14 +54,14 @@ TEST(LoudnessIsShownInEvenSteps) {
 TEST(TwoPanelsShareOneRecord) {
     const auto sessions = std::make_shared<FakeSessions>();
     Listening listening(sessions);
-    CHECK(!listening.Recording() && !listening.Shared());
+    CHECK(!listening.Recording());
     auto one = listening.Record({});
-    CHECK(listening.Recording() && !listening.Shared());
+    CHECK(listening.Recording());
     auto two = listening.Record({});
-    CHECK(listening.Shared());
+    CHECK(listening.Recording());
     CHECK(sessions->LevelSubscribers() == 1);
     one.reset();
-    CHECK(listening.Recording() && !listening.Shared());
+    CHECK(listening.Recording());
     two.reset();
     CHECK(!listening.Recording());
     CHECK(sessions->LevelSubscribers() == 0);
@@ -144,7 +144,7 @@ TEST(AMuteThatDoesNotWorkIsTakenBackAndTold) {
     b.sessions->beforeApply = [&](const auto&) { b.sessions->world[0].instance = L"another"; };
     b.sessions->Pump();
     CHECK(b.mutes.Of(L"a") == State::Heard);
-    CHECK(b.notices.shown.size() == 1 && b.notices.shown[0].text == L"没能静音");
+    CHECK(b.notices.shown.size() == 1 && b.notices.shown[0].text == L"静音失败");
 }
 
 // ---------------------------------------------------------------- the order
