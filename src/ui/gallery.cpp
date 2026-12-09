@@ -350,7 +350,7 @@ bool RenderNotice(const std::wstring& folder, int dpi, const wchar_t* name, cons
     Layer& layer = s.scene.AddLayer();
     layer.SetOutset(room);
     auto& view = layer.SetRoot<NoticeView>();
-    if (!notice.iconPath.empty()) program_icons::Load(notice.iconPath, static_cast<int>(std::lround(36 * scale)));
+    if (!notice.iconPath.empty()) program_icons::Load(notice.iconPath, static_cast<int>(std::lround(NoticeView::kPicture * scale)));
     view.Set(notice);
     const Size size = layer.Measure({640, 100});
     const Size canvas{std::ceil(size.w + 2 * room), std::ceil(size.h + 2 * room)};

@@ -14,30 +14,30 @@
 
 namespace mixbar::ui {
 
-// The card itself: [icon] title over text [glyph]. Without an icon the glyph is in its place.
+// The card itself, in one line: the icon of a program, or else the glyph; what it is about; what happened to it.
 class NoticeView : public Card {
 public:
+    static constexpr float kPicture = 28;  // the icon's size
+
     NoticeView();
     void Set(const Notice& notice);
 
 private:
-    class Badge : public View {
+    // Both side by side. Where there is no room for both, the title is cut short first, but not below half of the room.
+    class Words : public View {
     public:
-        void Set(wchar_t glyph, Notice::Tone tone);
+        Words();
+        Label* title;
+        Label* text;
 
     protected:
-        void Paint(Canvas& canvas) override;
-
-    private:
-        wchar_t glyph_ = 0;
-        Notice::Tone tone_ = Notice::Tone::Plain;
+        Size OnMeasure(Size available) override;
+        void OnLayout() override;
     };
 
     Picture* icon_;
-    Badge* lead_;  // the glyph when there is no icon
-    Label* title_;
-    Label* text_;
-    Badge* badge_;
+    Icon* glyph_;
+    Words* words_;
 };
 
 class NoticeCard : public Notices {

@@ -7,7 +7,6 @@
 #include <utility>
 
 #include "core/log.h"
-#include "ui/canvas.h"
 
 namespace mixbar::ui {
 
@@ -20,61 +19,53 @@ constexpr float kMinHold = 1.4f, kMaxHold = 2.6f;
 // DIPs.
 constexpr float kAboveTaskbar = 48;
 constexpr float kRise = 12;  // how far below its place it starts
-constexpr float kHeight = 64;
-constexpr float kMinWidth = 232;
-constexpr float kMaxWidth = 480;  // "Steam Streaming Speakers (Steam Streaming Speakers)" fits: device names say things twice
-constexpr float kPicture = 36;
-constexpr float kRadius = 16;
+constexpr float kHeight = 48;
+constexpr float kMaxWidth = 480;
+constexpr float kGlyphSize = 20;
+constexpr float kBetween = 10;  // the title and the text
 
 }  // namespace
 
-NoticeView::NoticeView() : Card(theme::kBody, kRadius, theme::kNoticeShadow) {
+NoticeView::NoticeView() : Card(theme::kBody, theme::kRadiusPanel, theme::kNoticeShadow) {
     SetHeight(kHeight);
-    SetMinWidth(kMinWidth);
     SetMaxWidth(kMaxWidth);
     auto& row = Add<Row>(12.0f);
-    row.SetPadding({14, 0, 14, 0});
+    row.SetPadding({12, 0, 18, 0});
     row.SetGrow(1);
     icon_ = &row.Add<Picture>();
     icon_->SetSize(kPicture, kPicture);
-    lead_ = &row.Add<Badge>();
-    lead_->SetSize(kPicture, kPicture);
-    auto& words = row.Add<Column>(1.0f);
-    words.SetGrow(1);
-    title_ = &words.Add<Label>(L"", TextStyle::Title);
-    text_ = &words.Add<Label>(L"", TextStyle::Body);
-    text_->SetColor(White(0.66f));
-    badge_ = &row.Add<Badge>();
-    badge_->SetSize(kPicture, kPicture);
-    badge_->SetMargin({6, 0, 0, 0});
+    glyph_ = &row.Add<Icon>(L'\0', kGlyphSize);
+    glyph_->SetMargin({2, 0, 0, 0});  // it is as far from the side as from the top
+    words_ = &row.Add<Words>();
+    words_->SetGrow(1);
 }
 
 void NoticeView::Set(const Notice& n) {
-    const bool icon = !n.iconPath.empty();
+    const bool icon = !n.iconPath.empty(), off = n.tone == Notice::Tone::Off;
     icon_->SetVisible(icon);
     icon_->SetProgram(n.iconPath);
-    lead_->SetVisible(!icon && n.glyph);
-    badge_->SetVisible(icon && n.glyph);
-    lead_->Set(n.glyph, n.tone);
-    badge_->Set(n.glyph, n.tone);
-    title_->SetText(n.title);
-    text_->SetText(n.text);
-    text_->SetVisible(!n.text.empty());
+    glyph_->SetVisible(!icon && n.glyph);
+    glyph_->SetGlyph(n.glyph);
+    glyph_->SetColor(off ? theme::kOff : n.tone == Notice::Tone::Quiet ? theme::kTextDim : theme::kText);
+    words_->title->SetText(n.title);
+    words_->text->SetText(n.text);
+    words_->text->SetVisible(!n.text.empty());
+    words_->text->SetColor(off ? theme::kOff : theme::kTextDim);
 }
 
-void NoticeView::Badge::Set(wchar_t glyph, Notice::Tone tone) {
-    if (glyph == glyph_ && tone == tone_) return;
-    glyph_ = glyph;
-    tone_ = tone;
-    Invalidate();
+NoticeView::Words::Words() : title(&Add<Label>(L"", TextStyle::Strong)), text(&Add<Label>(L"", TextStyle::Body)) {}
+
+Size NoticeView::Words::OnMeasure(Size available) {
+    const Size a = title->Measure({kUnbounded, available.h}), b = text->Measure({kUnbounded, available.h});
+    return {std::min(available.w, a.w + (text->Visible() ? kBetween + b.w : 0)), std::max(a.h, b.h)};
 }
 
-void NoticeView::Badge::Paint(Canvas& canvas) {
-    const Rect r = LocalBounds();
-    const bool quiet = tone_ == Notice::Tone::Quiet;
-    const Color ink = quiet ? White(0.62f) : tone_ == Notice::Tone::Off ? theme::kOff : theme::Accent().bright;
-    canvas.Circle(r.Center(), r.w / 2, quiet ? White(0.08f) : ink.Alpha(0.17f));
-    canvas.GlyphInTheMiddle(glyph_, r, 18, ink);
+void NoticeView::Words::OnLayout() {
+    const Size size = GetSize(), a = title->Measure({kUnbounded, size.h}), b = text->Measure({kUnbounded, size.h});
+    const float rest = text->Visible() ? kBetween + b.w : 0;
+    const float width = std::min(a.w, std::max(size.w - rest, text->Visible() ? size.w / 2 : size.w));
+    title->Arrange({0, (size.h - a.h) / 2, width, a.h});
+    if (text->Visible()) text->Arrange({width + kBetween, (size.h - b.h) / 2, std::max(0.0f, size.w - width - kBetween), b.h});
 }
 
 float NoticeCard::Hold(const Notice& n) {

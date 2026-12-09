@@ -150,6 +150,7 @@ TEST(UiNeighboursTouchAtEveryScale) {
     }
 }
 
+// In one line, at any width: nothing on anything else, and what does not fit is cut short, the title first.
 TEST(UiNoticeCardFitsWhatItSays) {
     const auto fits = [](float scale, float most, const Notice& notice) {
         Stage s(scale, {640, 120});
@@ -157,18 +158,34 @@ TEST(UiNoticeCardFitsWhatItSays) {
         auto& view = layer.SetRoot<NoticeView>();
         view.Set(notice);
         const Size size = layer.Measure({most, 100});
-        CHECK(size.w >= 200 && size.w <= std::min(most, 480.0f) && size.h == 64);
+        CHECK(size.w <= std::min(most, 480.0f) && size.h == 48);
         layer.SetBounds({0, 0, size.w, size.h});
         s.scene.Layout();
-        // Nothing in the row sticks out of the card, at either end.
         const View& row = *view.Children()[0];
-        for (auto& c : row.Children())
-            if (c->Visible()) CHECK(c->Bounds().x >= 13 && c->Bounds().Right() <= size.w - 13);
+        CHECK(row.Children()[0]->Visible() == !notice.iconPath.empty() && row.Children()[1]->Visible() == notice.iconPath.empty());
+        float end = 0;
+        for (auto& c : row.Children()) {
+            if (!c->Visible()) continue;
+            CHECK(c->Bounds().x >= end + 12 - 1 / scale && c->Bounds().Right() <= size.w - 18 + 1 / scale);  // edges are on pixels
+            CHECK(Near(c->Bounds().Center().y, 24, 1));
+            end = c->Bounds().Right();
+        }
+        const View& words = *row.Children()[2];
+        const View &title = *words.Children()[0], &text = *words.Children()[1];
+        const float room = words.GetSize().w, whole = words.Children()[0]->Measure({kUnbounded, 48}).w, rest = words.Children()[1]->Measure({kUnbounded, 48}).w;
+        CHECK(text.Visible() == !notice.text.empty() && title.Bounds().x == 0 && title.Bounds().Right() <= room + 0.5f);
+        CHECK(title.GetSize().w >= std::min(whole, room / 2) - 0.5f);
+        if (!text.Visible()) return;
+        CHECK(text.Bounds().x >= title.Bounds().Right() + 9.5f && text.Bounds().Right() <= room + 0.5f);
+        // The title gives way to the text as long as it keeps its half.
+        if (title.GetSize().w > room / 2 + 0.5f) CHECK(text.GetSize().w >= rest - 0.5f);
+        // Where both fit, neither is cut. (Rounding to pixels may take less than one, which a text does not mind.)
+        if (whole + 10 + rest <= room) CHECK(title.GetSize().w > whole - 1 && text.GetSize().w > rest - 1);
     };
-    for (const float scale : {1.0f, 1.5f, 2.0f})
-        for (const float most : {640.0f, 300.0f})
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.0f})
+        for (const float most : {640.0f, 480.0f, 300.0f, 160.0f})
             for (const std::wstring& title : kNames)
-                for (const std::wstring& text : {std::wstring(L"已静音"), kNames[3], std::wstring()})
+                for (const std::wstring& text : {std::wstring(L"已静音"), std::wstring(L"已取消静音"), kNames[3], std::wstring()})
                     for (const wchar_t* icon : {L"C:\\no-such-program.exe", L""})
                         fits(scale, most, {title, text, icon, 0xE74F, Notice::Tone::Off});
 }
