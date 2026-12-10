@@ -7,9 +7,15 @@
 //
 // The window waits for the elevated part, shows what came of it, and is the one that starts Mixbar afterwards, so
 // that Mixbar is started as the user. UAC declined: the window stays, and says so in one line.
+//
+// Settings > Apps asks for administrator rights itself before it starts an uninstaller of the whole machine, so the
+// uninstalling window is often elevated already. Elevated, the window writes nothing into the user's folders with its
+// own rights: no log, its copy in a folder only administrators can write to, and the user's settings removed with the
+// user's own token.
 
 #include <windows.h>
 #include <objbase.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 
@@ -75,6 +81,72 @@ bool IsUninstallCopy(const std::wstring& path) {
     return name.starts_with(L"MixbarSetup-") && name.ends_with(L".exe");
 }
 
+bool Elevated() { return logon_task::OwnToken() == logon_task::Token::Elevated; }
+
+std::wstring WindowsTemp() {
+    wchar_t windows[MAX_PATH];
+    const UINT n = GetWindowsDirectoryW(windows, MAX_PATH);
+    return n && n < MAX_PATH ? std::wstring(windows, n) + L"\\Temp" : std::wstring();
+}
+
+// Where an elevated uninstalling window puts its copy: a new folder in Windows' own temp folder that only SYSTEM and
+// administrators can write to. In the user's temp folder, something running as the user could swap the copy before
+// it is started elevated.
+std::wstring NewAdminFolder() {
+    const std::wstring temp = WindowsTemp();
+    GUID id;
+    wchar_t name[40];
+    if (temp.empty() || FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, name, 40)) return {};
+    const std::wstring folder = temp + L"\\Mixbar-" + name;
+    SECURITY_ATTRIBUTES sa{sizeof(sa)};
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)",
+                                                              SDDL_REVISION_1, &sa.lpSecurityDescriptor, nullptr))
+        return {};
+    const bool made = CreateDirectoryW(folder.c_str(), &sa) != 0;  // fails if anything has that name already
+    LocalFree(sa.lpSecurityDescriptor);
+    return made ? folder : std::wstring();
+}
+
+bool IsAdminFolder(const std::wstring& folder) {
+    const std::wstring name = folder.substr(folder.find_last_of(L'\\') + 1);
+    return name.starts_with(L"Mixbar-{") && Inside(folder, WindowsTemp());
+}
+
+// The string form of the user a token is for.
+std::wstring SidOf(HANDLE token) {
+    BYTE buffer[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+    DWORD size = 0;
+    std::wstring out;
+    PWSTR text = nullptr;
+    if (GetTokenInformation(token, TokenUser, buffer, sizeof(buffer), &size) &&
+        ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buffer)->User.Sid, &text)) {
+        out = text;
+        LocalFree(text);
+    }
+    return out;
+}
+
+// The user's own token without elevation, for this thread to act with: that of the shell on this desktop, if it runs
+// as the same user and is not elevated. Null when there is none.
+HANDLE ShellToken() {
+    DWORD pid = 0;
+    const HWND shell = GetShellWindow();
+    if (!shell || !GetWindowThreadProcessId(shell, &pid) || !pid) return nullptr;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return nullptr;
+    HANDLE token = nullptr, out = nullptr;
+    if (OpenProcessToken(process, TOKEN_QUERY | TOKEN_DUPLICATE, &token)) {
+        TOKEN_ELEVATION elevation{};
+        DWORD size = 0;
+        const bool plain = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size) && !elevation.TokenIsElevated;
+        if (plain && SidOf(token) == logon_task::OwnSid())
+            DuplicateTokenEx(token, TOKEN_IMPERSONATE | TOKEN_QUERY, nullptr, SecurityImpersonation, TokenImpersonation, &out);
+        CloseHandle(token);
+    }
+    CloseHandle(process);
+    return out;
+}
+
 // ---- the elevated part
 
 int RunElevated(const Request& request) {
@@ -89,19 +161,32 @@ int RunElevated(const Request& request) {
     const Places places = RealPlaces();
     outcome = request.what == Request::What::Install ? Install(*machine, *tasks, places, request, kVersion)
                                                      : Uninstall(*machine, *tasks, places);
-    // The copy this runs from is gone at the next restart; while the window that started it is open it cannot go.
+    // The copy this runs from is gone at the next restart, and the folder only administrators could write to with it;
+    // while the window that started it is open it cannot go.
     const std::wstring self = logon_task::OwnPath();
-    if (request.what == Request::What::Uninstall && IsUninstallCopy(self) && !Inside(self, places.folder))
+    if (request.what == Request::What::Uninstall && IsUninstallCopy(self) && !Inside(self, places.folder)) {
         MoveFileExW(self.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+        const std::wstring parent = self.substr(0, self.find_last_of(L'\\'));
+        if (IsAdminFolder(parent)) MoveFileExW(parent.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT);
+    }
     return static_cast<int>(ExitCode(outcome));
 }
 
 // The uninstaller in the install folder hands over to a copy of itself elsewhere, and ends.
 bool HandOverToCopy() {
     const std::wstring self = logon_task::OwnPath();
-    const std::wstring copy = TempFolder() + L"MixbarSetup-" + std::to_wstring(GetCurrentProcessId()) + L".exe";
-    if (!CopyFileW(self.c_str(), copy.c_str(), FALSE)) {
+    const bool elevated = Elevated();
+    std::wstring folder = elevated ? NewAdminFolder() : TempFolder();
+    if (!folder.empty() && folder.back() == L'\\') folder.pop_back();
+    if (folder.empty()) {
+        Log(L"setup: no folder for a copy of itself");
+        return false;
+    }
+    const std::wstring copy = folder + L"\\MixbarSetup-" + std::to_wstring(GetCurrentProcessId()) + L".exe";
+    // In the user's temp folder a copy left from before the last restart may have the name.
+    if (!CopyFileW(self.c_str(), copy.c_str(), elevated)) {
         Log(L"setup: could not copy itself to %ls (%u)", copy.c_str(), GetLastError());
+        if (elevated) RemoveDirectoryW(folder.c_str());
         return false;
     }
     std::wstring line = L"\"" + copy + L"\" --uninstall";
@@ -110,6 +195,7 @@ bool HandOverToCopy() {
     if (!CreateProcessW(copy.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
         Log(L"setup: could not start %ls (%u)", copy.c_str(), GetLastError());
         DeleteFileW(copy.c_str());
+        if (elevated) RemoveDirectoryW(folder.c_str());
         return false;
     }
     CloseHandle(pi.hThread);
@@ -218,42 +304,72 @@ private:
         request.user = user_;
         request.atLogon = state_.uninstall || state_.choice;
         Show(Phase::Working);
-        window_.Prepare();  // drawn before the prompt comes, which holds this thread until it is answered
 
-        const std::wstring self = logon_task::OwnPath(), arguments = CommandLine(request);
-        SHELLEXECUTEINFOW info{sizeof(info)};
-        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-        info.hwnd = window_.Handle();
-        info.lpVerb = L"runas";
-        info.lpFile = self.c_str();
-        info.lpParameters = arguments.c_str();
-        info.nShow = SW_HIDE;
+        // The prompt is asked for, and the elevated part waited for, on another thread: this one keeps drawing and
+        // answering, so that the window is never "not responding" while the prompt is up. The answer is handed back.
+        const HWND owner = window_.Handle();
+        const std::wstring arguments = CommandLine(request);
         Log(L"setup: asking for administrator rights: %ls", arguments.c_str());
-        if (!ShellExecuteExW(&info) || !info.hProcess) {
-            const DWORD e = GetLastError();
-            Log(L"setup: %ls (%u)", e == ERROR_CANCELLED ? L"the prompt was declined" : L"the elevated part did not start", e);
-            if (e == ERROR_CANCELLED) return Show(Phase::Declined);
-            state_.outcome = {};
-            state_.outcome.failed = Outcome::Step::None;
-            state_.outcome.error = HRESULT_FROM_WIN32(e ? e : ERROR_GEN_FAILURE);
-            return Show(Phase::Failed);
-        }
-        // The answer comes on another thread, and is handed back.
-        const HANDLE process = info.hProcess;
-        std::thread([this, process] {
-            WaitForSingleObject(process, INFINITE);
+        std::thread([this, owner, arguments] {
+            CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            const std::wstring self = logon_task::OwnPath();
+            SHELLEXECUTEINFOW info{sizeof(info)};
+            info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+            info.hwnd = owner;
+            info.lpVerb = L"runas";
+            info.lpFile = self.c_str();
+            info.lpParameters = arguments.c_str();
+            info.nShow = SW_HIDE;
+            const bool started = ShellExecuteExW(&info) && info.hProcess;
+            const DWORD error = started ? 0 : GetLastError();
             DWORD code = 0;
-            GetExitCodeProcess(process, &code);
-            CloseHandle(process);
-            ui_thread::Post([this, code] { Finished(code); });
+            if (started) {
+                WaitForSingleObject(info.hProcess, INFINITE);
+                GetExitCodeProcess(info.hProcess, &code);
+                CloseHandle(info.hProcess);
+            }
+            CoUninitialize();
+            ui_thread::Post([this, started, error, code] { started ? Finished(code) : NotStarted(error); });
         }).detach();
+    }
+
+    // When the prompt has gone, Windows may give the front to another window: the answer is shown in this one.
+    void ToFront() {
+        const bool front = SetForegroundWindow(window_.Handle()) != 0;
+        Log(L"setup: the window %ls", front ? L"is in front again" : L"could not take the front back");
+    }
+
+    void NotStarted(DWORD error) {
+        Log(L"setup: %ls (%u)", error == ERROR_CANCELLED ? L"the prompt was declined" : L"the elevated part did not start", error);
+        ToFront();
+        if (error == ERROR_CANCELLED) return Show(Phase::Declined);
+        state_.outcome = {};
+        state_.outcome.failed = Outcome::Step::None;
+        state_.outcome.error = HRESULT_FROM_WIN32(error ? error : ERROR_GEN_FAILURE);
+        Show(Phase::Failed);
+    }
+
+    // As the user who runs the window. Elevated, with the user's own token: the user could have made something in the
+    // folder a link to a place only administrators may change.
+    HRESULT RemoveUserDataAsUser() {
+        if (!Elevated()) return RemoveUserData(*machine_, LocalAppData());
+        const HANDLE token = ShellToken();
+        if (!token) return E_ACCESSDENIED;
+        HRESULT hr = E_ACCESSDENIED;
+        if (SetThreadToken(nullptr, token)) {
+            hr = RemoveUserData(*machine_, LocalAppData());
+            RevertToSelf();
+        }
+        CloseHandle(token);
+        return hr;
     }
 
     void Finished(DWORD code) {
         Outcome outcome = FromExitCode(code);
         Log(L"setup: the elevated part ended with 0x%08X", code);
+        ToFront();
         if (state_.uninstall && outcome.Ok() && state_.choice) {
-            const HRESULT hr = RemoveUserData(*machine_, LocalAppData());
+            const HRESULT hr = RemoveUserDataAsUser();
             Log(L"setup: removing the settings and the layout: 0x%08X", static_cast<unsigned>(hr));
             if (FAILED(hr)) outcome.failed = Outcome::Step::UserData, outcome.error = hr;
         }
@@ -393,7 +509,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     } else if (const std::wstring* folder = Arg(args, L"--render")) {
         rc = Render(*folder);
     } else {
-        LogInit(TempFolder() + L"MixbarSetup.log");
+        // Elevated, no log: the user's temp folder is the user's to point elsewhere.
+        if (!Elevated()) LogInit(TempFolder() + L"MixbarSetup.log");
         const bool uninstall = Flag(args, L"--uninstall");
         if (uninstall && Inside(logon_task::OwnPath(), RealPlaces().folder) && HandOverToCopy()) {
             rc = 0;
