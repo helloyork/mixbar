@@ -456,6 +456,14 @@ bool Window::Impl::Handle(UINT msg, WPARAM wp, LPARAM lp, LRESULT* result) {
     case WM_CLOSE:
         if (owner) Call(owner->onCloseAsked);
         return true;
+    case WM_NCHITTEST: {
+        if (!options.standalone || !owner || !owner->captionAt) return false;
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ScreenToClient(hwnd, &p);
+        if (!owner->captionAt({p.x / scene.Scale(), p.y / scene.Scale()})) return false;
+        *result = HTCAPTION;  // Windows moves it, as it moves any window by its title bar
+        return true;
+    }
     case WM_SETCURSOR:
         if (LOWORD(lp) != HTCLIENT) return false;
         SetCursor(SystemCursor(scene.CurrentCursor()));
@@ -586,8 +594,13 @@ bool Window::Create(const WindowOptions& options) {
     wc.hInstance = instance;
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);  // fails from the second window on, and that is fine
-    const DWORD ex = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | (options.activates ? 0 : WS_EX_NOACTIVATE);
-    w.hwnd = CreateWindowExW(ex, kClassName, options.title, WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance, &w);
+    if (options.standalone) w.options.activates = true;
+    const DWORD ex = WS_EX_NOREDIRECTIONBITMAP | (options.standalone ? WS_EX_APPWINDOW
+                                                                      : WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+                                                                            (options.activates ? 0 : WS_EX_NOACTIVATE));
+    // The system menu and the minimise box give it what the taskbar offers any window: minimise, restore, close.
+    const DWORD style = WS_POPUP | (options.standalone ? WS_SYSMENU | WS_MINIMIZEBOX : 0);
+    w.hwnd = CreateWindowExW(ex, kClassName, options.title, style, 0, 0, 0, 0, nullptr, nullptr, instance, &w);
     if (!w.hwnd) {
         Log(L"ui: no window (%u)", GetLastError());
         return false;
@@ -633,7 +646,7 @@ void Window::Show() {
     if (!w.shown && w.device) ++g_shown[w.device.get()];
     w.shown = w.device != nullptr;
     if (ok)
-        SetWindowPos(w.hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+        SetWindowPos(w.hwnd, w.options.standalone ? HWND_TOP : HWND_TOPMOST, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | (w.options.activates ? 0 : SWP_NOACTIVATE));
     w.Settle();
 }

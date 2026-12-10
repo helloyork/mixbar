@@ -32,6 +32,9 @@ struct WindowOptions {
     Renderer renderer = Renderer::Software;
     bool mouseThrough = false;  // the mouse goes to the windows below, as if this one were not there
     bool activates = false;     // takes the focus when shown or clicked
+    // A program's own window rather than something over everything: in the taskbar and Alt+Tab, among the other
+    // windows instead of above them, and taking the focus. Dragged by what `captionAt` says (MixbarSetup.exe).
+    bool standalone = false;
     const wchar_t* title = L"Mixbar";
 };
 
@@ -76,6 +79,8 @@ public:
     std::function<void()> onActivating;
     // Alt+F4, or somebody else asks it to close. It stays: hide it, or do not.
     std::function<void()> onCloseAsked;
+    // For a standalone window: whether the window is moved by pressing here, in DIPs from its top left.
+    std::function<bool(Point at)> captionAt;
 
 private:
     struct Impl;
