@@ -653,6 +653,7 @@ TEST(VolumePanelStartsMovesAndEndsSolo) {
         std::wstring all;
         for (const std::wstring& key : {kChat, kMusic, kGame, std::wstring(L"system")}) {
             ui::View& strip = b.Strip(key);
+            CHECK(b.Solo(strip).IconText() == kSoloIcon);  // on, off, and on a strip that Solo has silenced
             all += b.Solo(strip).Filled() ? L'S' : b.Fader(strip).Muted() ? L'm' : L'-';
         }
         return all;

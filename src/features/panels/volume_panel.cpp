@@ -18,7 +18,7 @@ namespace {
 
 using namespace ui;
 
-constexpr wchar_t kEqualizer = 0xE9E9, kHeadphone = 0xE7F6, kBell = 0xEA8F, kSpeakers = 0xE7F5;
+constexpr wchar_t kEqualizer = 0xE9E9, kBell = 0xEA8F, kSpeakers = 0xE7F5;
 
 constexpr wchar_t kSounds = 0xE995, kMuted = 0xE74F;
 
@@ -165,7 +165,7 @@ public:
 
     ProgramStrip() {
         solo_ = &AddButton();
-        solo_->SetGlyph(kHeadphone);
+        solo_->SetIconText(kSoloIcon);
         solo_->onClick = [this] { Call(onSolo, !solo_->Filled()); };
     }
 

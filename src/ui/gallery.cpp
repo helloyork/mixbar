@@ -123,8 +123,10 @@ std::unique_ptr<IconButton> MakePlayButton() {
     return b;
 }
 
+// As Solo's button is while it is on: a letter in place of the glyph.
 std::unique_ptr<IconButton> MakeFilledButton() {
-    auto b = std::make_unique<IconButton>(wchar_t(0xE7F6));
+    auto b = std::make_unique<IconButton>();
+    b->SetIconText(L"S");
     b->SetFilled(true);
     return b;
 }

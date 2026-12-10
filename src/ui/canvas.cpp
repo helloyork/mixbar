@@ -164,6 +164,15 @@ void Canvas::Glyph(wchar_t glyph, const Rect& box, float size, Color c) {
     dc_->DrawTextW(&glyph, 1, format, {x, y, x + size, y + size}, Brush(c));
 }
 
+void Canvas::IconText(const std::wstring& text, const Rect& box, float size, Color c) {
+    const IconTextLook look = IconTextFor(text, size);
+    if (!look.format) return;
+    const Point pen = IconTextPen(box, look.advance, look.cap, scale_);
+    // The format's line is as high as the type and has the baseline at its bottom.
+    dc_->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), look.format,
+                   {pen.x, pen.y - look.type, pen.x + look.advance + look.type, pen.y}, Brush(c));
+}
+
 void Canvas::Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity, float radius) {
     Image(device_.Bitmap(dc_, pixels), r, opacity, radius);
 }

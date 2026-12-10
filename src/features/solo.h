@@ -20,6 +20,10 @@
 
 namespace mixbar {
 
+// What stands for Solo wherever it is shown, in place of an icon: the letter S, as on the solo buttons of mixing desks
+// and audio software. The headphones glyph means a device of that kind.
+inline constexpr wchar_t kSoloIcon[] = L"S";
+
 // Whether Solo is on and for whom, and ways to start and to end it, for whoever shows it. It may outlive the sector, and
 // then Solo is off. UI thread only.
 class SoloStatus {

@@ -54,6 +54,8 @@ public:
     // The same, with what is drawn in the middle instead of its square. The speakers keep to the left of
     // theirs so that they stay put while the waves come and go; alone in a circle that looks like a mistake.
     void GlyphInTheMiddle(wchar_t glyph, const Rect& box, float size, Color c);
+    // A letter or two in place of a glyph of `size` (see IconTextFor), centred in the box as that glyph would be.
+    void IconText(const std::wstring& text, const Rect& box, float size, Color c);
     void Image(const std::shared_ptr<const Pixels>& pixels, const Rect& r, float opacity = 1, float radius = 0);
     // One that the view keeps itself, because it is another each time (a waveform). Made with D2D(), for its device.
     void Image(ID2D1Bitmap1* bitmap, const Rect& r, float opacity = 1, float radius = 0);

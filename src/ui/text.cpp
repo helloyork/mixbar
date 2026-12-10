@@ -1,6 +1,7 @@
 #include "ui/text.h"
 
 #include <map>
+#include <utility>
 
 namespace mixbar::ui {
 
@@ -30,8 +31,11 @@ struct Fonts {
     ComPtr<IDWriteFactory2> factory;
     ComPtr<IDWriteFontFallback> fallback;
     const wchar_t* icons = L"Segoe MDL2 Assets";
+    float capShare = 0.7f;  // how high the capitals of Segoe UI Semibold are, in parts of the type size
     std::map<int, ComPtr<IDWriteTextFormat>> text;    // by TextStyle
     std::map<float, ComPtr<IDWriteTextFormat>> glyph;  // by size
+    std::map<float, ComPtr<IDWriteTextFormat>> iconText;  // by the size of the glyph it stands in for
+    std::map<std::pair<std::wstring, float>, float> iconTextAdvance;
 
     Fonts() {
         if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory2),
@@ -43,6 +47,16 @@ struct Fonts {
         if (SUCCEEDED(factory->GetSystemFontCollection(&fonts)) &&
             SUCCEEDED(fonts->FindFamilyName(L"Segoe Fluent Icons", &index, &exists)) && exists)
             icons = L"Segoe Fluent Icons";
+        ComPtr<IDWriteFontFamily> segoe;
+        ComPtr<IDWriteFont> semibold;
+        if (fonts && SUCCEEDED(fonts->FindFamilyName(L"Segoe UI", &index, &exists)) && exists &&
+            SUCCEEDED(fonts->GetFontFamily(index, &segoe)) &&
+            SUCCEEDED(segoe->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STRETCH_NORMAL,
+                                                  DWRITE_FONT_STYLE_NORMAL, &semibold))) {
+            DWRITE_FONT_METRICS m{};
+            semibold->GetMetrics(&m);
+            if (m.designUnitsPerEm && m.capHeight > 0) capShare = static_cast<float>(m.capHeight) / m.designUnitsPerEm;
+        }
 
         // Han, with the punctuation and full-width forms that go with it, always from YaHei UI. Left to
         // itself the system chooses by the user's language list, and an English Windows may take a
@@ -117,6 +131,36 @@ Point GlyphOffset(wchar_t glyph, float size) {
         FAILED(layout->GetOverhangMetrics(&over)))
         return {};
     return {(over.left - over.right) / 2, (over.top - over.bottom) / 2};
+}
+
+IconTextLook IconTextFor(const std::wstring& text, float size) {
+    Fonts& fonts = GetFonts();
+    IconTextLook look;
+    look.cap = kIconTextCap * size;
+    look.type = look.cap / fonts.capShare;
+    if (text.empty()) return look;
+    auto& f = fonts.iconText[size];
+    if (!f) f = fonts.Make(L"Segoe UI", look.type, look.type, look.type, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    look.format = f.Get();
+    if (!f) return look;
+    // Measured once for each text and size: it is drawn whenever its button is.
+    const std::pair<std::wstring, float> key{text, size};
+    if (const auto known = fonts.iconTextAdvance.find(key); known != fonts.iconTextAdvance.end()) {
+        look.advance = known->second;
+        return look;
+    }
+    ComPtr<IDWriteTextLayout> layout;
+    DWRITE_TEXT_METRICS m{};
+    if (SUCCEEDED(fonts.factory->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), f.Get(), kUnbounded,
+                                                  kUnbounded, &layout)) &&
+        SUCCEEDED(layout->GetMetrics(&m)))
+        look.advance = fonts.iconTextAdvance[key] = m.widthIncludingTrailingWhitespace;
+    return look;
+}
+
+Point IconTextPen(const Rect& box, float advance, float cap, float scale) {
+    const Point middle = box.Center();
+    return {SnapToPixel(middle.x - advance / 2, scale), SnapToPixel(middle.y + cap / 2, scale)};
 }
 
 bool TextBlock::SetText(std::wstring text) {

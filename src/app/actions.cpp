@@ -1,5 +1,7 @@
 #include "app/actions.h"
 
+#include "features/solo.h"
+
 namespace mixbar {
 
 namespace {
@@ -17,7 +19,7 @@ struct Plain {
 const Plain kDefaults[] = {
     {L"output", {L"输出设备", 0xE7F5}},           // Speakers
     {L"media.play_pause", {L"播放/暂停", 0xE768}},  // Play
-    {L"solo", {L"Solo", 0xE7F6}},                 // Headphone
+    {L"solo", {.label = L"Solo", .iconText = kSoloIcon}},
     {L"mute.foreground", {L"静音应用", 0xE74F}},   // Mute
     {L"widgets", {L"隐藏挂件", 0xE77A}},           // Unpin
     {L"replay.save", {L"保存回放", 0xE7C8}},       // Record

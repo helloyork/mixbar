@@ -105,6 +105,12 @@ void Icon::SetGlyph(wchar_t glyph) {
     Invalidate();
 }
 
+void Icon::SetIconText(std::wstring text) {
+    if (text == text_) return;
+    text_ = std::move(text);
+    Invalidate();
+}
+
 void Icon::SetColor(Color color) {
     if (color == color_) return;
     color_ = color;
@@ -112,7 +118,8 @@ void Icon::SetColor(Color color) {
 }
 
 void Icon::Paint(Canvas& canvas) {
-    canvas.Glyph(glyph_, LocalBounds(), size_, color_);
+    if (!text_.empty()) canvas.IconText(text_, LocalBounds(), size_, color_);
+    else canvas.Glyph(glyph_, LocalBounds(), size_, color_);
 }
 
 // ---- Pressable
@@ -170,6 +177,12 @@ void IconButton::SetGlyph(wchar_t glyph) {
     Invalidate();
 }
 
+void IconButton::SetIconText(std::wstring text) {
+    if (text == text_) return;
+    text_ = std::move(text);
+    Invalidate();
+}
+
 void IconButton::SetTint(std::optional<Color> tint) {
     if (tint == tint_) return;
     tint_ = tint;
@@ -210,8 +223,7 @@ void IconButton::Paint(Canvas& canvas) {
         Color ink = Enabled() ? accent.onFill : theme::kText;
         if (Down()) ink.a *= 0.72f;
         // Alone in a circle, a glyph that is off the middle of its square looks like a mistake.
-        if (round_) canvas.GlyphInTheMiddle(glyph_, r, glyphSize_, ink);
-        else canvas.Glyph(glyph_, r, glyphSize_, ink);
+        PaintIcon(canvas, r, ink, round_);
         return;
     }
     const Color fill = tint_  ? Surface(tint_->Alpha(0.15f), tint_->Alpha(0.24f), tint_->Alpha(0.11f))
@@ -221,7 +233,13 @@ void IconButton::Paint(Canvas& canvas) {
     const Color icon = tint_  ? *tint_
                        : ink_ ? Mix(ink_->Alpha(0.8f * ink_->a), *ink_, Light())
                               : Mix(quiet_ ? theme::kTextFaint : White(0.78f), White(1), Light());
-    canvas.Glyph(glyph_, r, glyphSize_, Down() ? icon.Alpha(icon.a * 0.7f) : icon);
+    PaintIcon(canvas, r, Down() ? icon.Alpha(icon.a * 0.7f) : icon, false);
+}
+
+void IconButton::PaintIcon(Canvas& canvas, const Rect& r, Color c, bool inTheMiddle) {
+    if (!text_.empty()) canvas.IconText(text_, r, glyphSize_, c);
+    else if (inTheMiddle) canvas.GlyphInTheMiddle(glyph_, r, glyphSize_, c);
+    else canvas.Glyph(glyph_, r, glyphSize_, c);
 }
 
 // ---- Button
