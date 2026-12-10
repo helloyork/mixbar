@@ -39,12 +39,29 @@ ui::Notice NotSaved(Kept what, unsigned long error) {
     return Say(what == Kept::Settings ? L"设置保存失败" : L"布局保存失败", std::move(why));
 }
 
-ui::Notice HotkeyInvalid(const std::wstring& text, const std::wstring& used) {
-    return Say(L"叠层热键「" + text + L"」无效", L"使用 " + used);
+namespace {
+
+// What holds the keys, as the tray's tip and the notices call it.
+const wchar_t* NameOf(Hotkey h) {
+    switch (h) {
+    case Hotkey::Wheel: return L"轮盘";
+    case Hotkey::Overlay: return L"叠层";
+    case Hotkey::Mute: return L"静音应用";
+    }
+    return L"";
 }
 
-ui::Notice HotkeyTaken() {
-    return Say(L"叠层热键与轮盘相同", L"叠层热键未启用");
+}  // namespace
+
+ui::Notice HotkeyInvalid(Hotkey which, const std::wstring& text, const std::wstring& used) {
+    const std::wstring name = NameOf(which);
+    return Say(name + L"热键「" + text + L"」无效", used.empty() ? name + L"热键未启用" : L"使用 " + used);
+}
+
+ui::Notice HotkeyTaken(Hotkey which, Hotkey holder) {
+    const std::wstring name = NameOf(which);
+    const std::wstring other = holder == Hotkey::Wheel ? std::wstring(NameOf(holder)) : NameOf(holder) + std::wstring(L"热键");
+    return Say(name + L"热键与" + other + L"相同", name + L"热键未启用");
 }
 
 ui::Notice NoSuchSector(const std::wstring& id) {
@@ -64,14 +81,19 @@ std::vector<ui::Notice> All() {
             NotSaved(Kept::Settings, ERROR_DISK_FULL),
             NotSaved(Kept::Layout, ERROR_ACCESS_DENIED),
             NotSaved(Kept::Layout, ERROR_SHARING_VIOLATION),
-            HotkeyInvalid(L"shift+m", L"Win+Shift+X"),
-            HotkeyTaken(),
+            HotkeyInvalid(Hotkey::Overlay, L"shift+m", L"Win+Shift+X"),
+            HotkeyInvalid(Hotkey::Mute, L"m", L""),
+            HotkeyTaken(Hotkey::Overlay, Hotkey::Wheel),
+            HotkeyTaken(Hotkey::Mute, Hotkey::Overlay),
             NoSuchSector(L"output.next"),
             AtLogonNotChanged()};
 }
 
-std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay) {
-    return L"Mixbar\n轮盘  " + wheel + (overlay.empty() ? L"" : L"\n叠层  " + overlay);
+std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay, const std::wstring& mute) {
+    std::wstring tip = L"Mixbar";
+    for (const auto& [which, keys] : {std::pair<Hotkey, const std::wstring&>{Hotkey::Wheel, wheel}, {Hotkey::Overlay, overlay}, {Hotkey::Mute, mute}})
+        if (!keys.empty()) tip += L"\n" + std::wstring(NameOf(which)) + L"  " + keys;
+    return tip;
 }
 
 std::wstring CannotStart(const std::wstring& log) {

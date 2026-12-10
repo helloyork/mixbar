@@ -1,7 +1,7 @@
 // Mixbar: a hotkey-summoned sound wheel for Windows.
 //
 // This file ties the pieces together: the keyboard hook reports the hotkeys, the host window turns
-// them into calls of the wheel and the overlay on the UI thread, and the wheel's choices become actions.
+// them into calls of the wheel, the overlay and the mute on the UI thread, and the wheel's choices become actions.
 // Between uses the process does nothing but wait in GetMessage: no timers, no polling, nothing bound.
 // Only the features of open panels and the widgets that are shown run on.
 
@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/actions.h"
+#include "app/hotkeys.h"
 #include "app/tray.h"
 #include "app/words.h"
 #include "audio/master_volume.h"
@@ -51,7 +52,7 @@ namespace {
 
 constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
-constexpr wchar_t kDefaultOverlayHotkey[] = L"win+shift+x";
+constexpr wchar_t kMuteAction[] = L"mute.foreground";  // what the mute hotkey runs, as the wheel's sector does
 constexpr UINT kMsgHook = WM_APP + 10;  // from the keyboard hook, see hook.h
 constexpr wchar_t kSingleton[] = L"Local\\Mixbar.Singleton";
 
@@ -90,6 +91,7 @@ struct App {
     wheel::Wheel wheel;
     wheel::KeyboardHook hook;
     wheel::Chord chord;
+    Hotkeys hotkeys;                    // the hook's other hotkeys, and what each does
     std::vector<std::wstring> sectors;  // action ids, clockwise from the top
     audio::MasterVolume volume;
     HWND foreground = nullptr;  // in front when the wheel was summoned
@@ -184,7 +186,18 @@ void OnSelect(App& app) {
     RefreshCenter(app);
 }
 
-void OnHookEvent(App& app, wheel::Event event, LPARAM lp) {
+// The mute hotkey: what the sector 静音应用 does when the wheel is let go on it, at once and without the wheel. For the
+// window that was in front when the keys went down, or the one behind the overlay if that was the overlay, so the same
+// program as the sector's; the same notice when it is done, or when there is nothing to mute.
+void MuteFront(App& app, HWND front) {
+    const HWND meant = app.overlay->Meant(front);
+    SectorAction* mute = app.actions.Find(kMuteAction);
+    Log(L"mute hotkey for %ls%ls", DescribeWindow(meant).c_str(), mute ? L"" : L": there is nothing to run");
+    if (mute) mute->Run(meant);
+}
+
+// `hotkey` is the hotkey's place in app.hotkeys, with Event::Hotkey.
+void OnHookEvent(App& app, wheel::Event event, int hotkey, LPARAM lp) {
     switch (event) {
     case wheel::Event::Open: {
         // The wheel comes first and fills in as the answers arrive. Finding the output device and its volume
@@ -225,8 +238,12 @@ void OnHookEvent(App& app, wheel::Event event, LPARAM lp) {
         app.wheel.Close(false);
         app.volume.Release();
         break;
-    case wheel::Event::Hotkey:  // there is one
-        app.overlay->Toggle(reinterpret_cast<HWND>(lp));
+    case wheel::Event::Hotkey:
+        switch (app.hotkeys.Use(hotkey)) {
+        case Hotkey::Overlay: app.overlay->Toggle(reinterpret_cast<HWND>(lp)); break;
+        case Hotkey::Mute: MuteFront(app, reinterpret_cast<HWND>(lp)); break;
+        case Hotkey::Wheel: break;  // no such place
+        }
         break;
     case wheel::Event::Escape:
         app.overlay->Escape();
@@ -262,7 +279,7 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     switch (msg) {
     case kMsgHook:
-        if (app) OnHookEvent(*app, static_cast<wheel::Event>(LOWORD(wp)), lp);
+        if (app) OnHookEvent(*app, static_cast<wheel::Event>(LOWORD(wp)), HIWORD(wp), lp);
         return 0;
     case Tray::kCallback:
         if (!app) return 0;
@@ -456,7 +473,7 @@ void TimeWheel(App& app, int n) {
     Pump(500);
     for (int i = 0; i < n; ++i) {
         const double start = now();
-        OnHookEvent(app, wheel::Event::Open, 0);
+        OnHookEvent(app, wheel::Event::Open, 0, 0);
         visible.push_back(now() - start);
         // Not Pump, whose clock moves in steps of 16 ms.
         MSG msg;
@@ -464,7 +481,7 @@ void TimeWheel(App& app, int n) {
             while (!app.volume.Known() && PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
         filled.push_back(now() - start);
         Pump(150);
-        OnHookEvent(app, wheel::Event::Cancel, 0);
+        OnHookEvent(app, wheel::Event::Cancel, 0, 0);
         Pump(200);  // the fade, and whatever was started in the background
     }
     for (auto& [what, times] : {std::pair<const wchar_t*, std::vector<double>&>{L"visible", visible}, {L"volume shown", filled}}) {
@@ -500,27 +517,6 @@ struct Checks {
     bool samplePanels = false;  // --sample-panels, and whenever the overlay is measured
     std::optional<overlay::Screen> screen;  // --screen WxH@DPI: the overlay takes every monitor for this one
 };
-
-// The overlay's hotkey from settings.json: "overlay": { "hotkey": "win+shift+x" }, or "none" for none. When what it
-// says cannot be used, `wrong` becomes what to tell the user.
-std::vector<wheel::Chord> OverlayHotkey(const Store& settings, const wheel::Chord& wheelChord, ui::Notice* wrong) {
-    const std::wstring text = settings.Root()[L"overlay"][L"hotkey"].AsString(kDefaultOverlayHotkey);
-    if (text == L"none") return {};
-    wheel::Chord chord;
-    // A letter or a digit that is also typed could not be typed any more.
-    const auto typed = [](const wheel::Chord& c) { return !(c.mods & ~wheel::kModShift) && (c.vk < VK_F1 || c.vk > VK_F24); };
-    if (!wheel::ParseChord(text, &chord) || typed(chord)) {
-        Log(L"settings: %ls cannot be the overlay's hotkey; it stays %ls", text.c_str(), kDefaultOverlayHotkey);
-        wheel::ParseChord(kDefaultOverlayHotkey, &chord);
-        *wrong = words::HotkeyInvalid(text, wheel::FormatChord(chord));
-    }
-    if (chord == wheelChord) {
-        Log(L"settings: the overlay's hotkey is the wheel's, and the wheel keeps it");
-        *wrong = words::HotkeyTaken();
-        return {};
-    }
-    return {chord};
-}
 
 // Somebody has pressed a key and is waiting, often while a game or a build takes every processor. Mixbar has only
 // milliseconds of work to do then, but at the usual priority it queues for them with everybody else, and twice: what
@@ -613,25 +609,29 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     app.wheel.onSelect = [&app](int) { OnSelect(app); };
     app.wheel.onScroll = [&app](int delta) { OnScroll(app, delta); };
 
-    const std::wstring chordText = wheel::FormatChord(app.chord);
-    ui::Notice wrongHotkey;
-    const std::vector<wheel::Chord> hotkeys = OverlayHotkey(app.settings, app.chord, &wrongHotkey);
-    const std::wstring overlayText = hotkeys.empty() ? L"" : wheel::FormatChord(hotkeys[0]);
-    if (!app.hook.Start(app.chord, app.host, kMsgHook, {}, hotkeys)) {
+    app.hotkeys = ReadHotkeys(app.settings, app.chord);
+    const auto keysOf = [&app](Hotkey use) {
+        const wheel::Chord* chord = app.hotkeys.Of(use);
+        return chord ? wheel::FormatChord(*chord) : std::wstring();
+    };
+    const std::wstring chordText = wheel::FormatChord(app.chord), overlayText = keysOf(Hotkey::Overlay), muteText = keysOf(Hotkey::Mute);
+    if (!app.hook.Start(app.chord, app.host, kMsgHook, {}, app.hotkeys.chords)) {
         Log(L"keyboard hook failed (%u)", GetLastError());
         MessageBoxW(nullptr, words::kNoHotkeys, L"Mixbar", MB_OK | MB_ICONWARNING);
     }
-    app.tray.Add(app.host, words::TrayTip(chordText, overlayText));
-    Log(L"Mixbar %hs started %ls; wheel on %ls, overlay on %ls; command line %ls", MIXBAR_VERSION,
+    app.tray.Add(app.host, words::TrayTip(chordText, overlayText, muteText));
+    Log(L"Mixbar %hs started %ls; wheel on %ls, overlay on %ls, mute on %ls; command line %ls", MIXBAR_VERSION,
         logon_task::OwnToken() == logon_task::Token::Elevated ? L"with full rights" : L"without full rights", chordText.c_str(),
-        hotkeys.empty() ? L"no hotkey" : overlayText.c_str(), GetCommandLineW());
+        overlayText.empty() ? L"no hotkey" : overlayText.c_str(), muteText.empty() ? L"no hotkey" : muteText.c_str(),
+        GetCommandLineW());
     app.settings.OnLost([&app](unsigned long error) { app.notices.Show(words::NotSaved(words::Kept::Settings, error)); });
     app.state.OnLost([&app](unsigned long error) { app.notices.Show(words::NotSaved(words::Kept::Layout, error)); });
     app.overlay->StartPanels();
     app.widgets->Start();
-    if (ui::Notice n = words::Files(app.settings.Found(), app.settings.BrokenLine(), app.state.Found());
-        !n.title.empty() || !(n = wrongHotkey).title.empty())
-        app.notices.Show(n);
+    // One notice: the files first, then the first hotkey that could not be had. The log has all of them.
+    ui::Notice trouble = words::Files(app.settings.Found(), app.settings.BrokenLine(), app.state.Found());
+    if (trouble.title.empty() && !app.hotkeys.wrong.empty()) trouble = app.hotkeys.wrong.front();
+    if (!trouble.title.empty()) app.notices.Show(trouble);
     if (checks.openings > 0) TimeWheel(app, checks.openings);
     if (checks.overlayOpenings > 0) overlay::TimeOverlay(*app.overlay, app.panels, checks.overlayOpenings);
     if (checks.openings > 0 || checks.overlayOpenings > 0) DestroyWindow(app.host);

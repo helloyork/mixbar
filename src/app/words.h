@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "app/hotkeys.h"
 #include "core/store.h"
 #include "ui/notice.h"
 
@@ -18,10 +19,10 @@ ui::Notice Files(Store::Trouble settings, int line, Store::Trouble state);
 enum class Kept { Settings, Layout };
 ui::Notice NotSaved(Kept what, unsigned long error);
 
-// The overlay's hotkey as it stands in settings.json cannot be one, and `used` is used instead.
-ui::Notice HotkeyInvalid(const std::wstring& text, const std::wstring& used);
-// It is the wheel's, which keeps it.
-ui::Notice HotkeyTaken();
+// A hotkey as it stands in settings.json cannot be one, and `used` is used instead; nothing is when `used` is empty.
+ui::Notice HotkeyInvalid(Hotkey which, const std::wstring& text, const std::wstring& used);
+// It has the keys of `holder`, which keeps them, and there is none.
+ui::Notice HotkeyTaken(Hotkey which, Hotkey holder);
 // "wheel.sectors" in settings.json names something that there is not.
 ui::Notice NoSuchSector(const std::wstring& id);
 // The tray's 登录时启动 was chosen, and the task could not be changed.
@@ -30,8 +31,8 @@ ui::Notice AtLogonNotChanged();
 // Each of the above, for looking at them.
 std::vector<ui::Notice> All();
 
-// Beside the tray icon. `overlay` is empty when the overlay has no hotkey.
-std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay);
+// Beside the tray icon. `overlay` and `mute` are empty when there is no such hotkey.
+std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay, const std::wstring& mute);
 
 // In message boxes.
 inline constexpr wchar_t kNoHotkeys[] = L"无法安装键盘钩子，热键不可用";

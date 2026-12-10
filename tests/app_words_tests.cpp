@@ -48,21 +48,30 @@ TEST(AppSaysWhatWasNotSavedAndWhy) {
 }
 
 TEST(AppSaysWhatIsWrongInTheSettings) {
-    CHECK(Is(words::HotkeyInvalid(L"shift+m", L"Win+Shift+X"), L"叠层热键「shift+m」无效", L"使用 Win+Shift+X"));
-    CHECK(Is(words::HotkeyTaken(), L"叠层热键与轮盘相同", L"叠层热键未启用"));
+    CHECK(Is(words::HotkeyInvalid(Hotkey::Overlay, L"shift+m", L"Win+Shift+X"), L"叠层热键「shift+m」无效", L"使用 Win+Shift+X"));
+    CHECK(Is(words::HotkeyTaken(Hotkey::Overlay, Hotkey::Wheel), L"叠层热键与轮盘相同", L"叠层热键未启用"));
+    CHECK(Is(words::HotkeyInvalid(Hotkey::Mute, L"m", L"Win+Shift+M"), L"静音应用热键「m」无效", L"使用 Win+Shift+M"));
+    CHECK(Is(words::HotkeyInvalid(Hotkey::Mute, L"m", L""), L"静音应用热键「m」无效", L"静音应用热键未启用"));
+    CHECK(Is(words::HotkeyTaken(Hotkey::Mute, Hotkey::Wheel), L"静音应用热键与轮盘相同", L"静音应用热键未启用"));
+    CHECK(Is(words::HotkeyTaken(Hotkey::Mute, Hotkey::Overlay), L"静音应用热键与叠层热键相同", L"静音应用热键未启用"));
     CHECK(Is(words::NoSuchSector(L"output.next"), L"未知扇区「output.next」", L"settings.json 的 wheel.sectors"));
 }
 
 TEST(AppTrayTipNamesTheHotkeys) {
-    CHECK(words::TrayTip(L"Win+Shift+Z", L"Win+Shift+X") == L"Mixbar\n轮盘  Win+Shift+Z\n叠层  Win+Shift+X");
-    CHECK(words::TrayTip(L"Win+Shift+Z", L"") == L"Mixbar\n轮盘  Win+Shift+Z");
+    CHECK(words::TrayTip(L"Win+Shift+Z", L"Win+Shift+X", L"Win+Shift+M") ==
+          L"Mixbar\n轮盘  Win+Shift+Z\n叠层  Win+Shift+X\n静音应用  Win+Shift+M");
+    CHECK(words::TrayTip(L"Win+Shift+Z", L"", L"Win+Shift+M") == L"Mixbar\n轮盘  Win+Shift+Z\n静音应用  Win+Shift+M");
+    CHECK(words::TrayTip(L"Win+Shift+Z", L"Win+Shift+X", L"") == L"Mixbar\n轮盘  Win+Shift+Z\n叠层  Win+Shift+X");
+    CHECK(words::TrayTip(L"Win+Shift+Z", L"", L"") == L"Mixbar\n轮盘  Win+Shift+Z");
+    // The tray cuts a tip at 127 characters; the longest hotkeys there can be fit with room to spare.
+    CHECK(words::TrayTip(L"Win+Shift+Z", L"Win+Ctrl+Alt+Shift+F24", L"Win+Ctrl+Alt+Shift+F23").size() < 128);
 }
 
 TEST(AppSpeaksInTheHouseStyle) {
     const std::vector<ui::Notice> all = words::All();
     CHECK(all.size() >= 10);
     for (const ui::Notice& n : all) CHECK(!n.title.empty() && !n.text.empty() && InTheHouseStyle(n.title) && InTheHouseStyle(n.text));
-    CHECK(InTheHouseStyle(words::kNoHotkeys) && InTheHouseStyle(words::TrayTip(L"A", L"B")));
+    CHECK(InTheHouseStyle(words::kNoHotkeys) && InTheHouseStyle(words::TrayTip(L"A", L"B", L"C")));
     CHECK(Is(words::AtLogonNotChanged(), L"登录时启动", L"更改失败"));
     // A box that stays until it is answered may say it in a sentence, and says where to look.
     CHECK(words::CannotStart(L"D:\\x\\mixbar.log").find(L"D:\\x\\mixbar.log") != std::wstring::npos);
