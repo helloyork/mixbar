@@ -3,6 +3,9 @@
 #include <winver.h>
 #include "mixbar/version.h"
 
+// Mixbar's mark, drawn by tools/icon. The tray, Start and Settings > Apps show it.
+1 ICON "mixbar.ico"
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    MIXBAR_VERSION_MAJOR, MIXBAR_VERSION_MINOR, MIXBAR_VERSION_PATCH, MIXBAR_BUILD
  PRODUCTVERSION MIXBAR_VERSION_MAJOR, MIXBAR_VERSION_MINOR, MIXBAR_VERSION_PATCH, 0
