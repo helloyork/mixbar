@@ -6,13 +6,25 @@ Windows 上的「声音 Game Bar」。按住热键呼出轮盘，指向一个方
 
 ## 快速开始
 
-运行 `mixbar.exe`，只有这一个文件，无需安装。没有主窗口，只在任务栏右下角显示托盘图标。
+运行 `MixbarSetup.exe`，点「安装」，在管理员权限提示中选「是」，完成后点「启动 Mixbar」（详见[安装](#安装)）。Mixbar 没有主窗口，只在任务栏右下角显示托盘图标。
 
 - 按住 **Win+Shift+Z** 呼出轮盘，用鼠标指向一个扇区，或者按 I / J / K / L（上 / 左 / 下 / 右，相邻两个同时按为斜向），松开热键执行。按 Esc 或未选择时松开则取消。
 - 按住热键并滚动滚轮，调节主音量，每格 1%。
 - **Win+Shift+X** 或单击托盘图标打开叠层。再按一次、按 Esc 或点击空白处收起。
 
-退出：右键单击托盘图标，选「退出」。Mixbar 不随 Windows 启动。
+退出：右键单击托盘图标，选「退出」。
+
+## 安装
+
+`MixbarSetup.exe` 一个文件，内含 Mixbar，x64 和 ARM64 各一个。
+
+- 文件装在 `%ProgramFiles%\Mixbar`，开始菜单和「设置 → 应用」中出现 Mixbar。
+- 安装时为当前用户建立计划任务「Mixbar」，以管理员权限启动 Mixbar，不弹提示：登录时自动启动，从开始菜单启动也一样。因此以管理员身份运行的应用在前台时，热键照样可用。
+- 登录时是否启动：安装窗口的「登录时启动」，或者右键单击托盘图标，勾选「登录时启动」。计划任务一直保留，只是不在登录时运行。
+- 更新：运行新版本的 `MixbarSetup.exe`，点「更新」。正在运行的 Mixbar 先退出，更新后重新启动；设置、布局和「登录时启动」不变。
+- 卸载：在「设置 → 应用」中卸载 Mixbar。「设置」先弹出管理员权限提示，选「是」，再在卸载窗口中点「卸载」。勾选「同时删除设置和布局」时才删除 `%LOCALAPPDATA%\Mixbar`；保存的回放从不删除。
+
+计划任务只属于安装它的用户。其他用户、标准用户账户启动的 Mixbar 不以管理员权限运行，以管理员身份运行的应用在前台时热键不起作用。不安装、直接运行 `mixbar.exe` 也可以，同样不以管理员权限运行，也不随 Windows 启动。
 
 ## 轮盘
 
@@ -72,7 +84,7 @@ Mixbar 退出、Solo 的应用退出或 Windows 注销时，Solo 自动恢复；
 
 ## 已知限制
 
-- 以管理员身份运行的应用在前台时，热键不起作用。这是 Windows 的限制。
+- 没有安装、或者不是安装它的用户时，以管理员身份运行的应用在前台，热键不起作用。这是 Windows 的限制，安装后的计划任务正是为此。
 - Mixbar 不拦截鼠标。在游戏中按住热键移动鼠标或滚动滚轮，游戏也会收到。
 - 应用以独占方式使用输出设备时，「发声记录」「实时声源」和「回放缓冲」无法获取它的声音。
 - 挂件只有波形一种；不支持按应用自动切换、自动静音等规则；不控制麦克风。
@@ -90,7 +102,7 @@ cmake --build build\x64 --config Release
 build\x64\bin\Release\mixbar_tests.exe
 ```
 
-生成 `build\x64\bin\Release\mixbar.exe`。Mixbar 正在运行时，先用 `mixbar.exe --quit` 退出再编译。
+生成 `build\x64\bin\Release\mixbar.exe` 和内含它的安装程序 `MixbarSetup.exe`；ARM64 用 `cmake --preset arm64`。Mixbar 正在运行时，先用 `mixbar.exe --quit` 退出再编译。
 
 - 策划：[docs/design.md](docs/design.md)
 - 技术方案，包括检查用的命令行和脚本：[docs/architecture.md](docs/architecture.md)
