@@ -128,13 +128,6 @@ private:
     ui::Label* text_;
 };
 
-// The sign for "this is being recorded".
-class RecordingDot : public ui::View {
-protected:
-    ui::Size OnMeasure(ui::Size) override { return {15, 15}; }
-    void Paint(ui::Canvas& canvas) override;
-};
-
 // The button a panel is for, where its words say what it would do now and so change.
 class SayingButton : public ui::Button {
 public:

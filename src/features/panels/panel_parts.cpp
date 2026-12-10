@@ -187,13 +187,6 @@ void StateWords::Paint(Canvas& canvas) {
     canvas.Fill(canvas.Snap(Rect{t.x - 10, t.y - 4, t.w + 20, t.h + 8}), theme::kRadiusSmall, theme::kBody);
 }
 
-void RecordingDot::Paint(Canvas& canvas) {
-    const Rect r = LocalBounds();
-    // Clear of the sound behind it, which can have the same colour.
-    canvas.Circle(r.Center(), r.w / 2, theme::kBody);
-    canvas.Circle(r.Center(), 4.5f, Rgb(0xFF5C68));
-}
-
 void SayingButton::Say(const std::wstring& words) {
     says_ = words;
     SetText(words);

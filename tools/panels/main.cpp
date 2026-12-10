@@ -1,4 +1,4 @@
-// panels: draws the control panels of the overlay into PNGs, with made-up data.
+// panels: draws the control panels of the overlay, 「回放缓冲」 and 「设置」 into PNGs, with made-up data.
 //
 //   panels <folder> [name]
 //
@@ -23,9 +23,11 @@
 #include "core/ui_thread.h"
 #include "fake_outputs.h"
 #include "fake_players.h"
+#include "fake_replay.h"
 #include "fake_volume.h"
 #include "features/panels/media_panel.h"
 #include "features/panels/output_panel.h"
+#include "features/panels/replay_panel.h"
 #include "features/panels/settings_panel.h"
 #include "features/panels/volume_panel.h"
 #include "panel_stage.h"
@@ -480,18 +482,136 @@ std::vector<Shot> MediaShots() {
     return shots;
 }
 
+// ---- 回放缓冲
+
+constexpr double kClock = 1796106401;  // a day in December 2026
+
+// Somebody speaking over music, so that it looks like sound: loud and quiet in phrases, with pauses.
+float Speech(double ago) {
+    const double phrase = std::fmod(ago, 4.3), word = std::fmod(ago, 0.41) / 0.41;
+    const double loud = phrase < 3.2 ? 0.32 * std::pow(std::sin(3.14159 * word), 2) * (0.6 + 0.4 * std::sin(ago * 2.1)) : 0.0;
+    return static_cast<float>((0.04 + loud) * std::sin(ago * 2000));
+}
+
+void AddFile(json::Value& files, const wchar_t* what, double seconds, double ago, bool silent = false) {
+    json::Value f = json::Value::Object();
+    f.Set(L"path", Fmt(L"D:\\%ls %.0f.wav", what, ago));
+    f.Set(L"what", what);
+    f.Set(L"seconds", seconds);
+    f.Set(L"at", kClock - ago);
+    f.Set(L"silent", silent);
+    files.Append(std::move(f));
+}
+
+struct Recorded {
+    std::wstring name;
+    double held = 30;  // seconds of sound, put in once the panel is there
+    float gain = 1;
+    int files = 3;          // saved before
+    std::wstring program;   // recorded instead of everything
+    // After the sound is there. May move the clock on.
+    std::function<void(FakeReplay&, double& clock)> then = {};
+};
+
+// The made-up world of the panel being drawn. Draw makes the panels one after the other, so one at a time.
+struct ReplayWorld {
+    std::shared_ptr<FakeSessions> sessions;
+    std::shared_ptr<FakeReplay> replay;
+    double clock = kClock;
+};
+
+Shot ReplayShot(const Recorded& r) {
+    const auto world = std::make_shared<std::shared_ptr<ReplayWorld>>();
+    Shot shot;
+    shot.name = L"replay-" + r.name;
+    shot.large = {760, 560};
+    shot.make = [r, world](Surroundings& around) {
+        auto w = std::make_shared<ReplayWorld>();
+        w->sessions = std::make_shared<FakeSessions>();
+        DWORD pid = 100;
+        for (const wchar_t* n : {L"Microsoft Edge", L"Windows Media Player", kLongName}) w->sessions->Play(n, ++pid).muted = n[0] == L'W';
+        around.settings.Section(L"replay").Set(L"seconds", 30);
+        json::Value& mine = around.state.Section(L"panels").At(L"replay");
+        mine = json::Value::Object();
+        if (r.files) {
+            json::Value files = json::Value::Array();
+            AddFile(files, L"整台电脑", 30, 340);
+            if (r.files > 1) AddFile(files, L"Microsoft Edge", 30, 2700);
+            if (r.files > 2) AddFile(files, L"整台电脑", 12.4, 3000, true);
+            mine.Set(L"files", std::move(files));
+        }
+        if (!r.program.empty()) {
+            json::Value program = json::Value::Object();
+            program.Set(L"key", r.program);
+            program.Set(L"name", r.program);
+            mine.Set(L"program", std::move(program));
+        }
+        w->replay = std::make_shared<FakeReplay>(around.settings);
+        ReplayOutside outside;
+        outside.find = [](const std::wstring&, std::function<void(bool)> done) { done(true); };
+        outside.reveal = [](const std::wstring&) {};  // nothing is clicked here, and Explorer is never to open
+        outside.after = [](double, std::function<void()>) { return std::make_unique<audio::Subscription>(); };
+        outside.clock = [w] { return w->clock; };
+        *world = w;
+        return MakeReplayPanel(around.services, w->replay, w->sessions, outside);
+    };
+    shot.run = [world] {
+        if (*world) (*world)->sessions->Pump();
+    };
+    shot.pose = [r, world](PanelStage&) {
+        ReplayWorld& w = **world;
+        FakeReplay& replay = *w.replay;
+        if (r.held > 0) {
+            if (replay.state.waiting) replay.Start({audio::CaptureSource::Kind::Program, {}, 7}, r.program, false);
+            replay.Hold(r.held, [&](double ago) { return r.gain * Speech(ago); });
+        }
+        if (r.then) r.then(replay, w.clock);
+        replay.Tell();
+    };
+    return shot;
+}
+
+// While it records, as it opens, after saving, when saving failed, when the program is not running, and after another
+// source was chosen.
+std::vector<Shot> ReplayShots() {
+    const auto save = [](const SavedReplay& s, double later) {
+        return [=](FakeReplay& r, double& clock) {
+            r.Save({});
+            r.EndSave(s);
+            clock += later;  // so many seconds have passed since
+        };
+    };
+    const SavedReplay saved{SavedReplay::Outcome::Done, L"D:\\回放.wav", L"D:\\", 30};
+    const SavedReplay full{SavedReplay::Outcome::Failed, {}, L"C:\\Users\\someone\\Music\\Mixbar", 0, false, ERROR_DISK_FULL};
+    std::vector<Shot> shots;
+    for (const Recorded& r : std::vector<Recorded>{
+             {L"recording"},
+             {L"quiet", 8, 0},
+             {L"saved", 30, 1, 3, {}, save(saved, 2)},
+             {L"diskfull", 30, 1, 3, {}, save(full, 0)},
+             {L"waiting", 0, 1, 3, L"没在运行的游戏"},
+             {L"changed", 7, 1, 2, L"Microsoft Edge", [](FakeReplay& r, double&) { r.state.leftover = Replay::Leftover{L"", 30}; }},
+             {L"first", 0.3, 1, 0},
+         })
+        shots.push_back(ReplayShot(r));
+    return shots;
+}
+
 // ---- 设置
 
-// The blur chosen or not, and the question that comes first where there is no discrete GPU.
+// The blur chosen or not, the question that comes first where there is no discrete GPU, and a length of the replay
+// buffer from settings.json that is none of those offered, with the list of them open.
 std::vector<Shot> SettingsShots() {
-    const auto make = [](const wchar_t* name, const wchar_t* background, bool discrete) {
+    const auto make = [](const wchar_t* name, const wchar_t* background, bool discrete, int seconds = 0) {
         Shot shot;
         shot.name = std::wstring(L"settings-") + name;
         shot.large = {520, 420};
-        shot.make = [background, discrete](Surroundings& around) {
+        shot.make = [background, discrete, seconds](Surroundings& around) {
             static std::deque<overlay::BackgroundChoice> chosen;  // for as long as the panels that tell them
             if (background) around.settings.Section(L"overlay").Set(L"background", background);
-            return MakeSettingsPanel(around.services, chosen.emplace_back(), [discrete] { return discrete; });
+            if (seconds) around.settings.Section(L"replay").Set(L"seconds", seconds);
+            return MakeSettingsPanel(around.services, chosen.emplace_back(), std::make_shared<FakeReplay>(around.settings),
+                                     [discrete] { return discrete; });
         };
         return shot;
     };
@@ -500,6 +620,8 @@ std::vector<Shot> SettingsShots() {
         const ui::Rect r = FindView<ui::Segmented>(*stage.content)->WindowBounds();
         stage.Click({r.x + r.w * 0.75f, r.Center().y});
     };
+    shots.push_back(make(L"length", nullptr, false, 45));
+    shots.back().pose = [](PanelStage& stage) { stage.Click(*FindView<ui::DropDown>(*stage.content)); };
     return shots;
 }
 
@@ -508,7 +630,7 @@ int Render(const std::wstring& folder, const std::wstring& only) {
     if (!GetFullPathNameW(folder.c_str(), MAX_PATH, full, nullptr)) return 1;
     SHCreateDirectoryExW(nullptr, full, nullptr);
     int failed = 0, drawn = 0;
-    for (const auto& shots : {VolumeShots, OutputShots, MediaShots, SettingsShots}) {
+    for (const auto& shots : {VolumeShots, OutputShots, MediaShots, ReplayShots, SettingsShots}) {
         for (const Shot& shot : shots()) {
             if (!only.empty() && shot.name.find(only) == std::wstring::npos) continue;
             for (const int dpi : {96, 144, 192}) {

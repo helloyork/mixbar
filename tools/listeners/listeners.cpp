@@ -8,11 +8,13 @@
 //       The real panel (`who`, `noise` or `replay`) in a window of its own for so long. Prints what it shows when
 //       that changes, after the time (QueryPerformanceCounter, in ms): every text but the title, what the large
 //       button says in [], and in () what is only drawn: before the name of a source (bar 21%), (accent bar 21%) or
-//       (no bar), and (recording) for the red dot. --do has things done so many seconds after the start:
+//       (no bar), and (recording) while the line along the wave has the accent colour. --do has things done so many
+//       seconds after the start:
 //         save          presses the large button
 //         leftover      presses the button that saves what another source has left over
+//         file          presses the line of the file saved last; prints `reveal <path>` instead of opening Explorer
 //         mute <name>   presses the button in the row of a program
-//         length <n>    chooses the n-th of the lengths
+//         length <n>    chooses the n-th of the lengths, as 「设置」 does
 //         source <n>    chooses the n-th of the sources
 //         about <name>  prints the tip of the last sound on the track of a program
 //         away, look   puts the panel out of sight, and shows it again
@@ -104,6 +106,14 @@ void Each(ui::View& v, const F& f) {
 ui::ListRow* RowOf(ui::View& in, const std::wstring& name) {
     ui::ListRow* found = nullptr;
     Each<ui::ListRow>(in, [&](ui::ListRow& row) { Each<ui::Label>(row, [&](ui::Label& l) { found = l.Text() == name ? &row : found; }); });
+    return found;
+}
+// The row with a text that begins so, or null.
+ui::ListRow* RowStarting(ui::View& in, const std::wstring& start) {
+    ui::ListRow* found = nullptr;
+    Each<ui::ListRow>(in, [&](ui::ListRow& row) {
+        Each<ui::Label>(row, [&](ui::Label& l) { found = l.Text().starts_with(start) ? &row : found; });
+    });
     return found;
 }
 
@@ -578,14 +588,20 @@ public:
         if (verb == L"mute")
             if (ui::ListRow* row = RowOf(layer_->Root(), object)) Each<MuteButton>(*row, [&](MuteButton& b) { target = &b; });
         if (verb == L"leftover")
-            if (ui::ListRow* row = RowOf(layer_->Root(), L"未保存")) Each<ui::IconButton>(*row, [&](ui::IconButton& b) { target = &b; });
-        std::vector<ui::DropDown*> choices;  // the sources, and the lengths
+            if (ui::ListRow* row = RowStarting(layer_->Root(), L"切换前的")) Each<ui::IconButton>(*row, [&](ui::IconButton& b) { target = &b; });
+        if (verb == L"file") target = RowStarting(layer_->Root(), L"已保存");
+        if (verb == L"length" && replay_) {
+            // As the line in 「设置」 does it: that panel is not shown here.
+            const std::vector<int> lengths = ReplayLengths(static_cast<int>(std::lround(replay_->Now().seconds)));
+            const size_t n = static_cast<size_t>(_wtoi(object.c_str())) - 1;
+            if (n < lengths.size()) SetReplayLength(settings_, *replay_, lengths[n]);
+        }
+        std::vector<ui::DropDown*> choices;  // the sources
         Each<ui::DropDown>(layer_->Root(), [&](ui::DropDown& d) { choices.push_back(&d); });
-        if (verb == L"source" && choices.size() == 2) target = choices[0];
-        if (verb == L"length" && choices.size() == 2) target = choices[1];
+        if (verb == L"source" && choices.size() == 1) target = choices[0];
         if (verb == L"about") Print(Fmt(L"%.0f * tip: %ls", Ms(), PointAtLastSound(scene, layer_->Root(), object).c_str()));
         if (target) Press(scene, *target);
-        if ((verb == L"length" || verb == L"source") && scene.Popup()) {
+        if (verb == L"source" && scene.Popup()) {
             Pump(300);
             ui::ScrollView* list = nullptr;
             Each<ui::ScrollView>(scene.Popup()->Root(), [&](ui::ScrollView& v) { list = &v; });
@@ -598,6 +614,7 @@ public:
     // What has changed since the last call.
     void Report() {
         std::vector<std::wstring> texts;
+        if (layer_ && replay_ && ShowsRecording(layer_->Root())) texts.push_back(L"(recording)");
         if (layer_)
             Each<ui::View>(layer_->Root(), [&](ui::View& v) {
                 if (const auto* label = dynamic_cast<ui::Label*>(&v)) texts.push_back(label->Text());
@@ -605,7 +622,6 @@ public:
                     texts.push_back(row->Share() <= 0 ? std::wstring(L"(no bar)")
                                                       : Fmt(L"(%lsbar %.0f%%)", row->Steady() ? L"accent " : L"", row->Share() * 100));
                 if (const auto* button = dynamic_cast<SayingButton*>(&v)) texts.push_back(L"[" + button->Says() + L"]");
-                if (dynamic_cast<RecordingDot*>(&v)) texts.push_back(L"(recording)");
             });
         std::erase(texts, panel_->Info().title);
         if (texts == said_) return;
@@ -632,13 +648,20 @@ private:
         const auto listening = std::make_shared<Listening>(sessions);
         if (g_args[1] == L"who") panel_ = MakeWhoPanel(services_, listening);
         if (g_args[1] == L"noise") panel_ = MakeNoisePanel(services_, listening);
-        if (g_args[1] == L"replay") panel_ = MakeReplayPanel(services_, std::make_shared<Replay>(settings_), sessions);
+        if (g_args[1] == L"replay") {
+            replay_ = std::make_shared<Replay>(settings_);
+            ReplayOutside outside = ReplayOutside::Real();
+            // Explorer would open on the desktop people look at, not on this one.
+            outside.reveal = [](const std::wstring& path) { Print(Fmt(L"%.0f * reveal %ls", Ms(), path.c_str())); };
+            panel_ = MakeReplayPanel(services_, replay_, sessions, outside);
+        }
     }
 
     Store settings_, state_;
     FakeNotices notices_;
     FakeShell shell_;
     Services services_{settings_, state_, notices_, shell_};
+    std::shared_ptr<Replay> replay_;  // for 「回放缓冲」
     std::unique_ptr<Panel> panel_;
     ui::Window window_;
     ui::Layer* layer_ = nullptr;

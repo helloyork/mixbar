@@ -4,6 +4,8 @@
 #include "fake_replay.h"
 #include "features/panels/panel_parts.h"
 #include "features/panels/replay_panel.h"
+#include "features/panels/settings_panel.h"
+#include "features/panels/time_words.h"
 #include "panel_bench.h"
 
 using namespace mixbar;
@@ -13,6 +15,11 @@ using Outcome = SavedReplay::Outcome;
 namespace {
 
 constexpr double kNow = 1'796'000'000;  // a day in 2026
+
+// That moment on the clock, as the panel writes it for a file saved then: in the time zone of this computer.
+std::wstring At() {
+    return OnTheClock(ClockAt(kNow), ClockAt(kNow), true);
+}
 
 Replay::State Recording(double held, double seconds = 30, const std::wstring& program = {}) {
     Replay::State s;
@@ -69,23 +76,9 @@ struct Bench : PanelWorld {
         sessions->Pump();
         stage->Run(0.15);
     }
-    // Chooses the n-th entry of the source list, or of that of lengths.
-    void ChooseSource(size_t n) { Choose(*stage->Get<ui::DropDown>(0), n); }
-    void ChooseLength(size_t n) { Choose(*stage->Get<ui::DropDown>(1), n); }
-    void Choose(const ui::DropDown& from, size_t n) {
-        stage->Click(from);
-        const ui::Layer* popup = stage->Scene().scene.Popup();
-        CHECK(popup != nullptr);
-        if (!popup) return;
-        stage->Run(0.3);
-        const auto* list = dynamic_cast<const ui::ScrollView*>(popup->Root().Children().front().get());
-        for (const ui::View* v = &popup->Root(); !list && v && !v->Children().empty();) {
-            v = v->Children().front().get();
-            list = dynamic_cast<const ui::ScrollView*>(v);
-        }
-        CHECK(list && n < list->Content().Children().size());
-        if (list && n < list->Content().Children().size()) stage->Click(*list->Content().Children()[n]);
-        stage->Run(0.3);
+    // Chooses the n-th entry of the source list.
+    void ChooseSource(size_t n) {
+        Choose(*stage, *stage->Get<ui::DropDown>(0), n);
         sessions->Pump();
     }
     void SetProgram(const std::wstring& name) {
@@ -99,7 +92,48 @@ struct Bench : PanelWorld {
         const SayingButton* save = stage->Get<SayingButton>();
         return save->Says() == words && save->Enabled() == enabled;
     }
+    // The line along the wave has the accent colour.
+    bool Records() const { return ShowsRecording(*stage->Get<ui::View>()); }
+    // What the line under the button says, or nothing while it is not there.
+    std::vector<std::wstring> Line() const {
+        std::vector<std::wstring> words;
+        if (const ui::ListRow* line = stage->Get<ui::ListRow>())
+            for (const ui::View* v : Visible(*line))
+                if (const auto* label = dynamic_cast<const ui::Label*>(v); label && !label->Text().empty()) words.push_back(label->Text());
+        return words;
+    }
+    bool Lit() const { return stage->Get<ui::ListRow>() && stage->Get<ui::ListRow>()->Current(); }
     DWORD RecordedPid() const { return replay->state.running ? replay->state.source.pid : 0; }
+
+    // Chooses the n-th entry of a drop-down list on a panel.
+    static void Choose(PanelBench& on, const ui::DropDown& from, size_t n) {
+        on.Click(from);
+        const ui::Layer* popup = on.Scene().scene.Popup();
+        CHECK(popup != nullptr);
+        if (!popup) return;
+        on.Run(0.3);
+        ui::ScrollView* list = nullptr;
+        for (ui::View* v = &popup->Root(); !list && v && !v->Children().empty();) {
+            v = v->Children().front().get();
+            list = dynamic_cast<ui::ScrollView*>(v);
+        }
+        CHECK(list && n < list->Content().Children().size());
+        if (!list || n >= list->Content().Children().size()) return;
+        // A panel on its own has little room below it: the list may have to be scrolled to the entry.
+        ui::View& entry = *list->Content().Children()[n];
+        list->ScrollIntoView(entry);
+        on.Run(0.3);
+        on.Click(entry);
+        on.Run(0.3);
+    }
+    static std::vector<const ui::View*> Visible(const ui::View& in) {
+        std::vector<const ui::View*> all;
+        if (!in.Visible()) return all;
+        all.push_back(&in);
+        for (const auto& child : in.Children())
+            for (const ui::View* v : Visible(*child)) all.push_back(v);
+        return all;
+    }
 };
 
 }  // namespace
@@ -125,9 +159,10 @@ TEST(ReplaySaysWhyItDoesNotRecordAndElseNothing) {
     failed.capture.error = static_cast<HRESULT>(0x88890008);
     CHECK(says(failed, false, L"录制出错") && WhatReplayDoes(failed, nullptr, false).tip == L"错误 0x88890008");
 
+    // It is recorded on: what it started may still play, and it may come back.
     Replay::State ended = Recording(12, 30, L"Spotify");
     ended.capture.ended = true;
-    CHECK(says(ended, false, L"Spotify 已退出"));
+    CHECK(says(ended, true, L"Spotify 已退出"));
     Replay::State waiting;
     waiting.waiting = true;
     waiting.program = L"Spotify";
@@ -162,26 +197,31 @@ TEST(TheButtonSaysWhatItWouldSave) {
     CHECK(offers(Recording(120, 120), true, true, L"保存最近 2 分钟"));  // silence, if that is what was played
     CHECK(offers(Recording(0.5), false, false, L"保存"));
     CHECK(offers({}, false, false, L"保存"));
-    // What was recorded before something went wrong can still be saved.
-    Replay::State s = Recording(24.5);
-    s.capture.kind = Kind::NoDevice;
-    CHECK(offers(s, false, true, L"保存最近 24 秒"));
-    CHECK(offers(s, true, false, L"保存"));
+    // A program that has exited is recorded on, and what it played can be saved; the silence after it cannot.
     Replay::State ended = Recording(30, 30, L"Spotify");
     ended.capture.ended = true;
     CHECK(offers(ended, false, true, L"保存最近 30 秒"));
+    CHECK(offers(ended, true, false, L"保存"));
 }
 
-TEST(TheWaveAndTheListShareTheHeight) {
-    constexpr float kUsual = 288, kLeast = 168;  // the panel without its title and its edge
-    const ReplayPlaces usual = PlaceReplay(kUsual, 5);
-    CHECK(usual.rows == 3 && usual.wave == 104 && usual.button == 116 && usual.list == 172);
-    CHECK(usual.list + 3 * 36 + 8 == kUsual);
-    // Without files there is more to see of the wave, and one that comes has its place.
-    CHECK(PlaceReplay(kUsual, 0).rows == 1 && PlaceReplay(kUsual, 1).rows == 2 && PlaceReplay(kUsual, 0).wave == 176);
-    const ReplayPlaces least = PlaceReplay(kLeast, 5);
-    CHECK(least.rows == 1 && least.wave >= 48 && least.list + 36 <= kLeast);
-    CHECK(PlaceReplay(900, 5).rows == 5 && PlaceReplay(900, 5).wave > 500);
+// The button and the wave agree: grey together, with the reason on the wave, whenever nothing can be recorded, also
+// when something was held before that.
+TEST(TheButtonIsGreyExactlyWhenNothingCanBeRecorded) {
+    for (const Kind kind : {Kind::Starting, Kind::Recording, Kind::NoDevice, Kind::InUse, Kind::Unsupported, Kind::Failed}) {
+        Replay::State s = Recording(24.5);
+        s.capture.kind = kind;
+        for (const bool silent : {false, true}) {
+            const bool records = WhatReplayDoes(s, nullptr, silent).recording;
+            CHECK(records == (kind == Kind::Recording));
+            CHECK(WhatCanBeSaved(s, silent).possible == records);
+            CHECK(records || WhatCanBeSaved(s, silent).text == L"保存");
+        }
+    }
+    Replay::State waiting;
+    waiting.waiting = true;
+    waiting.program = L"Spotify";
+    CHECK(!WhatReplayDoes(waiting, nullptr, false).recording && !WhatCanBeSaved(waiting, false).possible);
+    CHECK(!WhatReplayDoes({}, nullptr, false).recording && !WhatCanBeSaved({}, false).possible);
 }
 
 TEST(LengthsToChooseFromIncludeTheOneInUse) {
@@ -212,7 +252,11 @@ TEST(OpenMeansRecordingAndClosedMeansNot) {
     CHECK(b.replay->starts.size() == 1 && b.replay->starts[0].source == audio::CaptureSource{});
     CHECK(b.sessions->Subscribers() == 0);
     b.Look();
-    CHECK(b.stage->Get<RecordingDot>() && b.stage->Texts().empty());
+    CHECK(!b.Records() && b.stage->Texts().empty() && b.Line().empty());  // nothing has been recorded yet, and nothing happened
+    // In silence too, the line along the wave says that it records.
+    b.replay->Hold(5, [](double) { return 0.0f; });
+    b.stage->Run(0.15);
+    CHECK(b.Records() && b.stage->Texts().empty() && b.Offers(L"保存最近 5 秒"));
     b.stage->Away();
     CHECK(b.replay->state.running && b.sessions->Subscribers() == 0 && b.stage->Scene().Still());
     b.stage->Close();
@@ -233,11 +277,11 @@ TEST(TheWaveIsDrawnWhenItChanges) {
     CHECK(b.stage->Drawn());
 }
 
-TEST(SavingIsToldAndTheFileIsListed) {
+TEST(SavingIsToldOnTheLineUnderTheButton) {
     Bench b;
     b.Open();
     b.Look();
-    CHECK(b.Offers(L"保存", false) && !b.stage->Get<ui::ListRow>());
+    CHECK(b.Offers(L"保存", false) && b.Line().empty());
     b.replay->Hold(30, Tone);
     b.stage->Run(0.15);
     CHECK(b.Offers(L"保存最近 30 秒"));
@@ -248,46 +292,82 @@ TEST(SavingIsToldAndTheFileIsListed) {
     CHECK(b.Offers(L"正在保存", false));  // unless the disk is asleep
     b.replay->EndSave(Saved(L"D:\\one.wav"));
     CHECK(b.Offers(L"保存最近 30 秒"));
-    CHECK(b.stage->Says(L"30 秒") && b.stage->Says(L"系统音频") && b.stage->HasTip(L"D:\\one.wav"));
-    CHECK(b.stage->Get<ui::ListRow>()->Current());
-    b.stage->Run(7);
-    CHECK(!b.stage->Get<ui::ListRow>()->Current());
-    // The button has not moved away from under the pointer, and makes room for the next file when that has gone.
+    // When, and how long: whose it is goes without saying while that is what is recorded.
+    CHECK(b.Line() == (std::vector<std::wstring>{L"已保存", At(), L"30 秒"}) && b.stage->HasTip(L"D:\\one.wav"));
+    // Lit for six seconds.
+    CHECK(b.Lit());
+    b.stage->Run(5.5);
+    CHECK(b.Lit());
+    b.stage->Run(1);
+    CHECK(!b.Lit());
+    // The line had its room before there was anything on it: the button has not moved.
     CHECK(b.stage->Get<ui::Button>()->WindowBounds() == button);
     b.stage->Scene().scene.PointerLeave();
     b.stage->Run(0.1);
-    CHECK(b.stage->Get<ui::Button>()->WindowBounds().y < button.y);
+    CHECK(b.stage->Get<ui::Button>()->WindowBounds() == button);
 }
 
-TEST(FilesSavedFromTheWheelAreListedToo) {
+TEST(TheLineShowsTheFileSavedLastAlsoFromTheWheel) {
     Bench b;
     b.Open();
     for (int i = 0; i < 7; ++i) {
         b.replay->Save({});
         b.replay->EndSave(Saved(L"D:\\" + std::to_wstring(i) + L".wav", 10 + i));
     }
-    // Also after Mixbar was started anew.
+    // Also after Mixbar was started anew. Saved while nobody looked, it is not lit.
     b.Make();
     b.Open();
     b.Look();
-    CHECK(b.stage->Get<ui::ListRow>(4) && !b.stage->Get<ui::ListRow>(5));
-    CHECK(b.stage->Says(L"16 秒") && b.stage->Says(L"12 秒") && !b.stage->Says(L"11 秒"));
-    CHECK(b.stage->Says(L"系统音频"));
-    // As it was always written, whatever the interface calls it.
-    CHECK(b.state.Root()[L"panels"][L"replay"][L"files"].Items()[0][L"what"].AsString() == L"整台电脑");
+    CHECK(b.Line() == (std::vector<std::wstring>{L"已保存", At(), L"16 秒"}) && !b.Lit());
+    CHECK(b.stage->HasTip(L"D:\\6.wav"));
+    // Only that one is remembered, as it was always written, whatever the interface calls it.
+    const json::Value& files = b.state.Root()[L"panels"][L"replay"][L"files"];
+    CHECK(files.Items().size() == 1 && files.Items()[0][L"what"].AsString() == L"整台电脑");
+    // Of another source than the one recorded now, it says whose.
+    b.sessions->Play(L"game", 7);
+    b.sessions->Pump();
+    b.ChooseSource(1);
+    CHECK(b.Line() == (std::vector<std::wstring>{L"已保存", At(), L"16 秒 · 系统音频"}));
 }
 
-TEST(AFileIsShownInItsFolder) {
+TEST(TheLineSaysOnlyTheLatestThing) {
+    Bench b;
+    b.sessions->Play(L"game", 7);
+    b.Open();
+    b.Look();
+    b.replay->Hold(24, Tone);
+    b.stage->Run(0.15);
+    b.stage->Click(*b.stage->Get<ui::Button>());
+    b.replay->EndSave(Saved(L"D:\\one.wav"));
+    CHECK(b.Line().front() == L"已保存");
+    // What the source before left over comes before the file saved last, and a failure before both.
+    b.ChooseSource(1);
+    CHECK(b.Line() == (std::vector<std::wstring>{L"切换前的 24 秒", L"系统音频"}) && !b.Lit());
+    b.replay->Save({});  // from the wheel
+    b.replay->EndSave(Failed(ERROR_DISK_FULL));
+    CHECK(b.Line() == (std::vector<std::wstring>{L"保存失败", L"磁盘空间不足"}) && b.Lit());
+    CHECK(!b.stage->Get<ui::IconButton>());  // there is nothing to do about it here
+    // Once seen, the failure is over.
+    b.stage->Away();
+    b.Look();
+    CHECK(b.Line().front() == L"切换前的 24 秒");
+    b.timers.back().second();  // what was left over is dropped after a while
+    CHECK(b.Line().front() == L"已保存" && b.stage->HasTip(L"D:\\one.wav"));
+}
+
+TEST(TheLineOfAFileOpensItsFolderWithTheFileSelected) {
     Bench b;
     b.Open();
     b.replay->Save({});
     b.replay->EndSave(Saved(L"D:\\one.wav"));
+    b.replay->Save({});
+    b.replay->EndSave(Saved(L"D:\\two.wav"));
     b.Look();
     b.stage->Click(*b.stage->Get<ui::IconButton>());
-    CHECK(b.revealed == std::vector<std::wstring>{L"D:\\one.wav"});
+    CHECK(b.looked == std::vector<std::wstring>{L"D:\\two.wav"} && b.revealed == std::vector<std::wstring>{L"D:\\two.wav"});
     CHECK(b.shell.toggled == 1);  // the overlay is put away, or it would be in front of the folder
-    b.stage->Click(*b.stage->Get<ui::ListRow>());  // the row does what its button does
-    CHECK(b.revealed.size() == 2 && b.shell.toggled == 2);
+    b.stage->Click(*b.stage->Get<ui::ListRow>());  // the line does what its button does
+    CHECK(b.revealed.size() == 2 && b.revealed[1] == L"D:\\two.wav" && b.shell.toggled == 2);
 }
 
 TEST(AFileThatIsGoneIsSaidToBe) {
@@ -299,7 +379,7 @@ TEST(AFileThatIsGoneIsSaidToBe) {
     b.there = false;
     b.stage->Click(*b.stage->Get<ui::IconButton>());
     CHECK(b.revealed.empty() && b.shell.toggled == 0);
-    CHECK(b.stage->Says(L"文件不存在") && !b.stage->Get<ui::IconButton>()->Enabled() && !b.stage->Get<ui::ListRow>()->onClick);
+    CHECK(b.stage->Says(L"30 秒 · 文件不存在") && !b.stage->Get<ui::IconButton>()->Enabled() && !b.stage->Get<ui::ListRow>()->onClick);
 }
 
 TEST(AFailureToSaveStaysUntilItWasSeenOrIsOver) {
@@ -311,21 +391,22 @@ TEST(AFailureToSaveStaysUntilItWasSeenOrIsOver) {
     b.Look();
     CHECK(b.stage->Texts() == (std::vector<std::wstring>{L"保存失败", L"磁盘空间不足"}) && b.stage->HasTip(L"D:\\Music\\Mixbar"));
     b.stage->Run(10);
-    CHECK(b.stage->Says(L"磁盘空间不足"));
+    CHECK(b.stage->Says(L"磁盘空间不足") && b.Lit());
     const ui::Rect button = b.stage->Get<ui::Button>()->WindowBounds();
     b.stage->Click(*b.stage->Get<ui::Button>());
     CHECK(!b.stage->Says(L"磁盘空间不足"));
-    CHECK(b.stage->Get<ui::Button>()->WindowBounds().y == button.y);  // it can be pressed again where it was
+    CHECK(b.stage->Get<ui::Button>()->WindowBounds() == button);  // it can be pressed again where it was
     b.replay->EndSave(Saved(L"D:\\one.wav"));
-    CHECK(!b.stage->Says(L"保存失败") && b.stage->Get<ui::ListRow>());
+    CHECK(!b.stage->Says(L"保存失败") && b.Line().front() == L"已保存");
     b.replay->Save({});
     b.replay->EndSave(Failed(ERROR_PATH_NOT_FOUND));
-    CHECK(b.stage->Says(L"保存失败") && b.stage->Says(L"文件夹不存在"));
+    CHECK(b.Line() == (std::vector<std::wstring>{L"保存失败", L"文件夹不存在"}));
     b.stage->Away();
     b.Look();
-    CHECK(!b.stage->Says(L"保存失败"));
+    CHECK(b.Line().front() == L"已保存");
 }
 
+// 「设置」 changes the length; the panel has no choice of its own for it any more.
 TEST(AnotherLengthKeepsTheSourceAndWhatIsHeld) {
     Bench b;
     b.sessions->Play(L"game", 7);
@@ -334,21 +415,41 @@ TEST(AnotherLengthKeepsTheSourceAndWhatIsHeld) {
     CHECK(b.RecordedPid() == 7);
     b.replay->Hold(30, Tone);
     b.Look();
-    b.ChooseLength(2);
+    CHECK(b.stage->Get<ui::DropDown>(0) && !b.stage->Get<ui::DropDown>(1));  // the source, and nothing else
+    SetReplayLength(b.settings, *b.replay, 60);
     CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 60);
     const FakeReplay::Started& last = b.replay->starts.back();
-    CHECK(last.seconds == 60 && last.source.pid == 7 && last.program == L"game");
-    CHECK(b.replay->state.held == 30 && b.Offers(L"保存最近 30 秒"));
+    CHECK(last.seconds == 60 && last.source.pid == 7 && last.program == L"game" && b.replay->starts.size() == 2);
+    b.stage->Run(0.15);
+    CHECK(b.replay->state.held == 30 && b.Offers(L"保存最近 30 秒") && b.Records());
+    SetReplayLength(b.settings, *b.replay, 15);
+    b.stage->Run(0.15);
+    CHECK(b.replay->state.held == 15 && b.Offers(L"保存最近 15 秒") && b.Records());
 }
 
-TEST(ALengthFromTheSettingsFileIsOffered) {
+// The line in 「设置」 while the panel is open and recording: its button says the new length, and it records on.
+TEST(ALengthChosenInTheSettingsIsFollowedByTheOpenPanel) {
     Bench b;
-    b.settings.Section(L"replay").Set(L"seconds", 45);
     b.Open();
     b.Look();
-    CHECK(b.stage->Get<ui::DropDown>(1)->Selected() == 2);
-    b.ChooseLength(0);
-    CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 15 && b.stage->Get<ui::DropDown>(1)->Selected() == 0);
+    b.replay->Hold(30, Tone);
+    b.stage->Run(0.15);
+    CHECK(b.Offers(L"保存最近 30 秒") && b.Records());
+    overlay::BackgroundChoice background;
+    const std::unique_ptr<Panel> settings = MakeSettingsPanel(b.services, background, b.replay, [] { return true; });
+    PanelBench shown(*settings);
+    shown.Look();
+    CHECK(shown.Get<ui::DropDown>()->Text() == L"30 秒");
+    Bench::Choose(shown, *shown.Get<ui::DropDown>(), 0);  // 15 秒
+    b.stage->Run(0.15);
+    CHECK(b.settings.Root()[L"replay"][L"seconds"].AsInt() == 15 && shown.Get<ui::DropDown>()->Text() == L"15 秒");
+    CHECK(b.replay->starts.size() == 2 && b.replay->starts.back().source == audio::CaptureSource{} && b.replay->stops == 0);
+    CHECK(b.Offers(L"保存最近 15 秒") && b.Records());
+    Bench::Choose(shown, *shown.Get<ui::DropDown>(), 3);  // 2 分钟: what is held stays, and grows from there
+    b.stage->Run(0.15);
+    CHECK(b.replay->state.seconds == 120 && b.replay->state.held == 15);
+    CHECK(b.Offers(L"保存最近 15 秒"));
+    CHECK(b.Records());
 }
 
 TEST(AnotherSourceIsRecordedFromTheStartAndRemembered) {
@@ -386,25 +487,35 @@ TEST(WhatAnotherSourceLeftOverCanStillBeSaved) {
     b.replay->Hold(24, Tone);
     b.stage->Run(0.15);
     b.ChooseSource(1);
-    CHECK(b.stage->Texts() == (std::vector<std::wstring>{L"未保存", L"24 秒", L"系统音频"}));
+    CHECK(b.stage->Texts() == (std::vector<std::wstring>{L"切换前的 24 秒", L"系统音频"}));
+    CHECK(b.stage->Get<ui::IconButton>()->Tip() == L"保存");
     CHECK(b.timers.size() == 1 && b.timers[0].first == 60);
     b.stage->Click(*b.stage->Get<ui::IconButton>());
-    CHECK(b.replay->leftoversSaved == 1 && b.replay->saves == 0 && !b.stage->Says(L"未保存"));
+    CHECK(b.replay->leftoversSaved == 1 && b.replay->saves == 0 && !b.stage->Says(L"切换前的"));
     b.replay->EndSave(Saved(L"D:\\one.wav", 24));
-    CHECK(b.stage->Says(L"24 秒") && b.stage->Says(L"系统音频") && !b.stage->Says(L"game"));  // whose it was
+    CHECK(b.Line() == (std::vector<std::wstring>{L"已保存", At(), L"24 秒 · 系统音频"}) && b.Lit());  // whose it was
 
     // It does not stay for ever: it takes as much memory as the buffer.
     b.replay->Hold(30, Tone);
     b.stage->Run(0.15);
     b.ChooseSource(0);
-    CHECK(b.stage->Says(L"未保存") && b.timers.size() == 2);
-    b.timers[1].second();
-    CHECK(b.replay->leftoversDropped == 1 && !b.stage->Says(L"未保存"));
+    CHECK(b.Line() == (std::vector<std::wstring>{L"切换前的 30 秒", L"game"}) && b.timers.size() == 2);
+    b.stage->Click(*b.stage->Get<ui::ListRow>());  // the line does what its button does
+    CHECK(b.replay->leftoversSaved == 2);
+    b.replay->EndSave(Failed(ERROR_DISK_FULL));
+    b.replay->state.leftover = Replay::Leftover{L"game", 30};  // back, as Replay does when that failed, for another while
+    b.replay->Tell();
+    CHECK(b.Line().front() == L"保存失败" && b.timers.size() == 3);
+    b.stage->Away();
+    b.Look();
+    CHECK(b.Line().front() == L"切换前的 30 秒");
+    b.timers.back().second();
+    CHECK(b.replay->leftoversDropped == 1 && !b.stage->Says(L"切换前的"));
     // Silence is nothing to keep.
     b.replay->Hold(30, [](double) { return 0.0f; });
     b.stage->Run(0.15);
     b.ChooseSource(1);
-    CHECK(!b.stage->Says(L"未保存") && b.timers.size() == 2);
+    CHECK(!b.stage->Says(L"切换前的") && b.timers.size() == 3);
 }
 
 TEST(AProgramThatIsNotThereIsWaitedFor) {
@@ -413,8 +524,8 @@ TEST(AProgramThatIsNotThereIsWaitedFor) {
     b.Open();
     CHECK(b.replay->state.waiting && b.replay->starts.empty() && b.sessions->Subscribers() == 1);
     b.Look();
-    CHECK(b.stage->Says(L"等待 game 播放") && !b.stage->Get<ui::Button>()->Enabled());
-    b.ChooseLength(0);
+    CHECK(b.stage->Says(L"等待 game 播放") && !b.stage->Get<ui::Button>()->Enabled() && !b.Records());
+    SetReplayLength(b.settings, *b.replay, 15);
     CHECK(b.replay->state.waiting && b.replay->state.seconds == 15);
     b.stage->Away();
     CHECK(b.sessions->Subscribers() == 1);
@@ -437,7 +548,7 @@ TEST(AProgramThatStartsAgainIsRecordedOn) {
     b.sessions->Quit(7);
     b.sessions->Pump();
     b.Look();
-    CHECK(b.stage->Says(L"game 已退出") && b.stage->Get<ui::Button>()->Enabled());
+    CHECK(b.stage->Says(L"game 已退出") && b.stage->Get<ui::Button>()->Enabled() && b.Records());
     b.stage->Away();
     b.sessions->Play(L"game", 8);
     b.sessions->Pump();
@@ -480,21 +591,28 @@ TEST(TheSourceListStaysOpenWhileProgramsComeAndGo) {
     CHECK(b.stage->Get<ui::DropDown>()->IsOpen());
 }
 
+// Why it does not record is written on the wave, and the button is grey with it, even with something held from before.
 TEST(EveryFailureOfReplayIsSaidInThePanel) {
     Bench b;
     b.Open();
     b.Look();
-    const auto says = [&](Kind kind, const std::vector<std::wstring>& words, bool dot) {
+    b.replay->Hold(24, Tone);
+    const auto says = [&](Kind kind, const std::vector<std::wstring>& words, bool records) {
         b.replay->state.capture.kind = kind;
         b.replay->Tell();
-        return b.stage->Texts() == words && (b.stage->Get<RecordingDot>() != nullptr) == dot;
+        b.stage->Run(0.1);
+        return b.stage->Texts() == words && b.Records() == records && b.stage->Get<SayingButton>()->Enabled() == records;
     };
-    CHECK(says(Kind::NoDevice, {L"无输出设备"}, false));
+    CHECK(says(Kind::Recording, {}, true) && b.Offers(L"保存最近 24 秒"));
+    CHECK(says(Kind::NoDevice, {L"无输出设备"}, false) && b.Offers(L"保存", false));
     CHECK(says(Kind::InUse, {L"输出设备被独占"}, false));
     CHECK(says(Kind::Unsupported, {L"此版本 Windows 不支持录制单个应用"}, false));
     b.replay->state.capture.error = static_cast<HRESULT>(0x88890008);
     CHECK(says(Kind::Failed, {L"录制出错"}, false) && b.stage->HasTip(L"错误 0x88890008"));
+    CHECK(says(Kind::Starting, {}, false));
     CHECK(says(Kind::Recording, {}, true) && !b.stage->HasTip(L"错误 0x88890008"));
+    // Recording, it can only not hear anything: silence is saved if that is what was played.
+    b.replay->Hold(24, [](double) { return 0.0f; });
     b.replay->state.capture.silenced = true;
-    CHECK(says(Kind::Recording, {L"录制被其他应用静音"}, true));
+    CHECK(says(Kind::Recording, {L"录制被其他应用静音"}, true) && b.Offers(L"保存最近 24 秒"));
 }

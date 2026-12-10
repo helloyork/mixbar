@@ -28,12 +28,11 @@ constexpr wchar_t kEverything[] = L"系统音频";
 // What state.json calls it. Not shown, and not to be changed: files from before would be those of a program of that name.
 constexpr wchar_t kEverythingStored[] = L"整台电脑";
 
-constexpr size_t kFiles = 5;      // how many of those saved are listed
-constexpr double kHighlight = 6;  // seconds for which a new one is
+constexpr double kHighlight = 6;  // seconds for which the line of a file just saved is lit
 constexpr double kSlow = 0.4;     // seconds after which saving is worth a word
 constexpr double kLeftover = 60;  // seconds at least for which what another source left over can be saved
 
-constexpr float kFileRow = 36;
+constexpr float kLine = 36;  // the height of the line under the button
 
 // The name of a program inside a Chinese sentence: spaces go between Chinese and Latin letters only.
 std::wstring Within(const std::wstring& name) {
@@ -58,7 +57,9 @@ ReplayStatus WhatReplayDoes(const Replay::State& state, const audio::Program* pr
     case CaptureState::Kind::Failed: return {false, L"录制出错", Fmt(L"错误 0x%08X", static_cast<unsigned>(state.capture.error))};
     case CaptureState::Kind::Recording: break;
     }
-    if (state.capture.ended) return {false, first + L"已退出"};
+    // The program has gone, but it is recorded on: what it started may go on playing, and when it plays again the
+    // panel goes on with the same buffer. Only once nothing but silence is held does it stop and wait.
+    if (state.capture.ended) return {true, first + L"已退出"};
     // As long as there is something to hear, what is wrong can be seen from the wave.
     if (silent && state.capture.silenced) return {true, L"录制被其他应用静音"};
     if (silent && program && program->muted) return {true, first + L"已静音"};
@@ -66,9 +67,10 @@ ReplayStatus WhatReplayDoes(const Replay::State& state, const audio::Program* pr
 }
 
 SaveOffer WhatCanBeSaved(const Replay::State& state, bool silent) {
-    const bool recording = state.capture.kind == CaptureState::Kind::Recording && !state.capture.ended;
-    // Silence is worth a file only if it is what was played.
-    if (!state.running || state.held < 1 || (silent && !recording)) return {false, L"保存"};
+    // While nothing can be recorded the button is grey, also if something was held before: the wave, grey too, says why.
+    if (!state.running || state.capture.kind != CaptureState::Kind::Recording || state.held < 1) return {false, L"保存"};
+    // Silence is worth a file only if it is what was played, not what came after the program had gone.
+    if (silent && state.capture.ended) return {false, L"保存"};
     return {true, L"保存最近 " + LastedSoFar(state.held * 1000)};
 }
 
@@ -78,16 +80,13 @@ std::vector<int> ReplayLengths(int now) {
     return all;
 }
 
-ReplayPlaces PlaceReplay(float height, int files) {
-    constexpr float kWave = 104, kLeast = 48;  // the height of the wave before the list gets more than one row
-    constexpr float kAbove = 12, kBelow = 8;   // the button
-    const float room = height - kAbove - theme::kMainHeight - 2 * kBelow;
-    ReplayPlaces p;
-    p.rows = std::clamp(static_cast<int>((room - kWave) / kFileRow), 1, std::clamp(files + 1, 1, static_cast<int>(kFiles)));
-    p.wave = std::max(room - p.rows * kFileRow, kLeast);
-    p.button = p.wave + kAbove;
-    p.list = p.button + theme::kMainHeight + kBelow;
-    return p;
+void SetReplayLength(Store& settings, Replay& replay, int seconds) {
+    settings.Section(L"replay").Set(L"seconds", seconds);
+    settings.SaveSoon();
+    // Started again with the same source, the buffer keeps what it holds, as much of it as fits.
+    const Replay::State state = replay.Now();
+    if (state.waiting) replay.Wait(state.program);
+    else if (state.running) replay.Start(state.source, state.program);
 }
 
 // ---------------------------------------------------------------- Windows
@@ -156,7 +155,9 @@ ReplayOutside ReplayOutside::Real() {
 
 namespace {
 
-// What is held, as a waveform: as wide as the buffer is long, the newest at the right.
+// What is held, as a waveform: as wide as the buffer is long, the newest at the right. A thin line every few pixels,
+// no higher than it has to be to be read, and nothing where nothing has been recorded yet. While it records, the line
+// along the middle has the accent colour: that is the sign that it records, also in silence.
 class Wave : public View {
 public:
     // `sound` is null when nothing is held.
@@ -189,10 +190,12 @@ public:
                 bars.back().peak = std::max({bars.back().peak, -c.low.left, -c.low.right, c.high.left, c.high.right});
                 bars.back().to = i + 1;
             }
+            // On a large panel the wave does not become a wall of colour.
+            const float most = std::max(std::min(Bounds().h / 2 - kClear, std::max(kHalf, Bounds().h * 0.2f)), 1.0f);
             for (Bar& b : bars) {
                 peak_ = std::max(peak_, b.peak);
                 // Heights are whole pixels, so that nothing is drawn again for less.
-                b.half = b.peak > 0 ? std::max(1, static_cast<int>(std::lround(Bounds().h / 2 * Scale() * MeterLength(b.peak)))) : 0;
+                b.half = b.peak > 0 ? std::max(1, static_cast<int>(std::lround(most * Scale() * MeterLength(b.peak)))) : 0;
                 b.peak = 0;
             }
             std::erase_if(bars, [](const Bar& b) { return !b.half; });
@@ -205,6 +208,8 @@ public:
     }
 
     bool Silent() const { return peak_ <= 0; }
+    // The line along the middle is drawn, in the accent colour.
+    bool ShowsRecording() const { return recording_ && known_ > 0; }
     // Seconds until there is something new to see. Silence does not move, but a sound that begins is to show at once.
     double UntilItMoves() const {
         const float pixels = Bounds().w * Scale();
@@ -216,16 +221,17 @@ protected:
     bool TakesPointer() const override { return true; }  // for its tip
 
     void Paint(Canvas& canvas) override {
-        const float px = canvas.Pixel(), w = Bounds().w, start = w - std::max(known_, 0) * px, middle = canvas.Snap(Bounds().h / 2);
-        PaintUnknown(canvas, {0, 0, start, Bounds().h});
         if (known_ <= 0) return;
-        canvas.Fill({start, middle - px, w - start, 2 * px}, 0, White(0.16f));
-        const int width = Pitch() - std::max(1, Pitch() / 3);
+        const float px = canvas.Pixel(), w = Bounds().w, start = w - known_ * px, middle = canvas.Snap(Bounds().h / 2);
         // What is only what is left of a recording is not what the panel is at.
-        const Color color = recording_ ? theme::Accent().bright : White(0.34f);
+        const Color line = recording_ ? theme::Accent().bright.Alpha(0.6f) : White(0.16f);
+        const Color color = recording_ ? theme::Accent().bright : White(0.30f);
+        canvas.Fill({start, middle - px, w - start, 2 * px}, 0, line);
+        // Thin lines with more room between them than they take: a third of the area at most is coloured.
+        const int thin = Thin();
         canvas.PushClip({start, 0, w - start, Bounds().h});
         for (const Bar& b : bars_)
-            canvas.Fill({b.from * px, middle - b.half * px, std::min(width, b.to - b.from) * px, 2 * b.half * px}, width * px / 2, color);
+            canvas.Fill({b.from * px, middle - b.half * px, std::min(thin, b.to - b.from) * px, 2 * b.half * px}, thin * px / 2, color);
         canvas.PopClip();
     }
 
@@ -236,8 +242,11 @@ private:
         int half = 0;  // half its height, in pixels
         bool operator==(const Bar&) const = default;
     };
-    // Pixels from one bar to the next.
+    static constexpr float kHalf = 44;  // DIPs: the most the wave reaches from its middle, unless the panel is large
+    static constexpr float kClear = 6;  // DIPs it keeps from the top and the bottom
+    // Pixels from one bar to the next, and the width of one.
     int Pitch() const { return std::max(3, static_cast<int>(std::lround(3 * Scale()))); }
+    int Thin() const { return std::max(1, static_cast<int>(std::lround(Scale()))); }
 
     double seconds_ = 30;
     std::vector<audio::Column> columns_;
@@ -247,55 +256,93 @@ private:
     float peak_ = 0;
 };
 
-// The wave with what is to be said about it, the button, and the list.
+// What the line under the button says: the latest thing that happened, and what can be done about it.
+struct Line {
+    enum class Kind {
+        None,      // nothing has happened yet
+        Failure,   // a file could not be saved
+        Leftover,  // what the source before this one left over can still be saved
+        Saved,     // the file saved last
+    } kind = Kind::None;
+    std::wstring first;          // in the colour of text
+    std::wstring second, third;  // dimmer; the second only if there is one, the third takes the rest of the line
+    std::wstring tip;
+    std::wstring path;  // of the file
+    bool lit = false, missing = false;
+
+    bool operator==(const Line&) const = default;
+};
+
+class LastLine : public ListRow {
+public:
+    LastLine() : ListRow(12) {
+        SetPadding({theme::kPadding - 8, 0, 4, 0});
+        first_ = &Add<Label>();
+        second_ = &Add<Label>();
+        second_->SetColor(theme::kTextDim);
+        third_ = &Add<Label>();
+        third_->SetColor(theme::kTextDim);
+        third_->SetGrow(1);
+        button_ = &Add<IconButton>(kFolder);
+        button_->SetQuiet(true);
+        button_->onClick = [this] { Call(onClick); };
+        SetVisible(false);
+    }
+
+    void Bind(const Line& line, std::function<void()> act) {
+        const bool leftover = line.kind == Line::Kind::Leftover;
+        SetVisible(line.kind != Line::Kind::None);
+        first_->SetText(line.first);
+        first_->SetColor(line.missing ? theme::kTextDim : theme::kText);
+        second_->SetText(line.second);
+        second_->SetVisible(!line.second.empty());
+        third_->SetText(line.third);
+        button_->SetGlyph(leftover ? kSave : kFolder);
+        button_->SetTip(leftover ? L"保存" : L"打开文件夹");
+        button_->SetEnabled(!line.missing);
+        button_->SetVisible(line.kind == Line::Kind::Leftover || line.kind == Line::Kind::Saved);
+        SetTip(line.tip);
+        SetCurrent(line.lit);
+        onClick = line.missing ? nullptr : std::move(act);
+    }
+
+private:
+    Label* first_;
+    Label* second_;
+    Label* third_;
+    IconButton* button_;
+};
+
+// The wave with what is to be said about it, the button, and the line under the button. The button never moves: the
+// line has its room also while there is nothing to say.
 class Recorder : public View {
 public:
     Recorder() {
         wave = &Add<Wave>();
         words = &Add<StateWords>();
-        dot = &Add<RecordingDot>();
         save = &Add<SayingButton>(L"保存", Button::Kind::Main, kSave);
-        list = &Add<List>();
-        list->Content().SetPadding({8, 0, 8, 8});
-    }
-    void SetFiles(int files) {
-        if (files == files_) return;
-        files_ = files;
-        Settle();
+        last = &Add<LastLine>();
     }
 
     Wave* wave;
     StateWords* words;
-    RecordingDot* dot;
     SayingButton* save;
-    List* list;
+    LastLine* last;
 
 protected:
     Size OnMeasure(Size available) override { return available; }
-    bool TakesPointer() const override { return true; }
-    void OnHoverChanged() override { Settle(); }
     void OnLayout() override {
+        constexpr float kAbove = 12, kBelow = 8;  // round the button
         const float w = Bounds().w, h = Bounds().h;
-        const ReplayPlaces p = PlaceReplay(h, room_);
-        const Size sign = dot->Measure({w, h});
-        wave->Arrange({1, 0, std::max(0.0f, w - 2), p.wave});  // not over the edge of the panel
-        words->Arrange({0, 0, w, p.wave});
-        dot->Arrange({w - theme::kPadding - sign.w + 3, 3, sign.w, sign.h});
-        save->Arrange({theme::kPadding, p.button, w - 2 * theme::kPadding, theme::kMainHeight});
-        list->Arrange({0, p.list, w, std::max(0.0f, h - p.list)});
+        const float line = h - kBelow - kLine, button = line - kBelow - theme::kMainHeight, room = std::max(0.0f, button - kAbove);
+        wave->Arrange({1, 0, std::max(0.0f, w - 2), room});  // not over the edge of the panel
+        words->Arrange({0, 0, w, room});
+        save->Arrange({theme::kPadding, button, w - 2 * theme::kPadding, theme::kMainHeight});
+        last->Arrange({8, line, std::max(0.0f, w - 16), kLine});
     }
-
-private:
-    // Makes room for the files there are. Not while the pointer is here: the button would move away from under it.
-    void Settle() {
-        if (Hovered() || room_ == files_) return;
-        room_ = files_;
-        InvalidateLayout();
-    }
-    int files_ = 0, room_ = 0;
 };
 
-// One that was saved.
+// The file saved last.
 struct File {
     std::wstring path;
     std::wstring what;   // whose sound it is
@@ -303,69 +350,7 @@ struct File {
     double at = 0;       // when, in seconds since 1970
     bool silent = false;
     bool missing = false;  // was looked for and not found
-
-    bool operator==(const File&) const = default;
 };
-
-// A line below the button.
-struct Entry {
-    enum class Kind {
-        Saved,
-        Leftover,  // can still be saved
-        Failure,   // could not be
-    } kind = Kind::Saved;
-    std::wstring key, first, length, about, tip;
-    bool current = false, missing = false;
-
-    bool operator==(const Entry&) const = default;
-};
-
-class EntryRow : public ListRow {
-public:
-    EntryRow() : ListRow(12) {
-        SetHeight(kFileRow);
-        SetPadding({theme::kPadding - 8, 0, 4, 0});
-        first_ = &Add<Label>();
-        length_ = &Add<Label>();
-        length_->SetColor(theme::kTextDim);
-        about_ = &Add<Label>();
-        about_->SetColor(theme::kTextDim);
-        about_->SetGrow(1);
-        button_ = &Add<IconButton>(kFolder);
-        button_->SetQuiet(true);
-        button_->onClick = [this] { Call(onClick); };
-    }
-
-    // The columns of all rows are as wide as these.
-    void Bind(const Entry& e, float firstWidth, float lengthWidth, std::function<void()> act) {
-        const bool leftover = e.kind == Entry::Kind::Leftover;
-        first_->SetText(e.first);
-        first_->SetColor(e.missing ? theme::kTextDim : theme::kText);
-        first_->SetWidth(firstWidth);
-        length_->SetText(e.length);
-        length_->SetWidth(lengthWidth);
-        length_->SetVisible(e.kind != Entry::Kind::Failure);
-        about_->SetText(e.about);
-        button_->SetGlyph(leftover ? kSave : kFolder);
-        button_->SetTip(leftover ? L"保存" : L"打开文件夹");
-        button_->SetEnabled(!e.missing);
-        button_->SetVisible(e.kind != Entry::Kind::Failure);
-        SetTip(e.tip);
-        SetCurrent(e.current);
-        onClick = e.missing ? nullptr : std::move(act);
-    }
-
-private:
-    Label* first_;
-    Label* length_;
-    Label* about_;
-    IconButton* button_;
-};
-
-float WidthOf(const std::wstring& text) {
-    Label label(text);
-    return std::ceil(label.Measure({kUnbounded, kUnbounded}).w);
-}
 
 // ---------------------------------------------------------------- the panel
 
@@ -376,8 +361,8 @@ public:
                            .title = L"回放缓冲",
                            .glyph = kRecord,
                            .intent = Intent::Capture,
-                           .size = {380, 329},
-                           .least = {310, 209}}),
+                           .size = {380, 300},
+                           .least = {280, 200}}),
           replay_(std::move(replay)),
           sessions_(std::move(sessions)),
           outside_(std::move(outside)) {}
@@ -414,10 +399,9 @@ public:
             failed_.reset();
             replay_->Save();
         };
-        lengths_.clear();
         sources_.clear();
         choices_.clear();
-        entries_.reset();
+        line_.reset();
         Follow();
         return root;
     }
@@ -428,10 +412,6 @@ public:
         view_.source->SetMaxWidth(160);
         view_.source->SetGrow(1);  // where there is little room, it is the one that gives way
         view_.source->onSelect = [this](int i) { ChooseSource(sources_[static_cast<size_t>(i)]); };
-        view_.length = &bar->Add<DropDown>();
-        view_.length->SetCompact(true);
-        view_.length->SetTip(L"缓冲时长");
-        view_.length->onSelect = [this](int i) { ChooseLength(lengths_[static_cast<size_t>(i)]); };
         return bar;
     }
     void DestroyView() override {
@@ -453,7 +433,6 @@ public:
         const ReplayStatus does = WhatReplayDoes(state, Chosen(), r.wave->Silent());
         r.words->Set(does.text);
         r.wave->SetTip(does.tip);
-        r.dot->SetVisible(does.recording);
 
         if (!state.saving) savingSince_ = SceneTime();
         const bool slow = state.saving && SceneTime() - savingSince_ > kSlow;
@@ -461,9 +440,8 @@ public:
         r.save->Say(slow ? L"正在保存" : offer.text);
         r.save->SetEnabled(offer.possible && !slow);
 
-        ShowLengths(static_cast<int>(std::lround(state.seconds)));
         ShowSources();
-        ShowEntries(state);
+        ShowLine(state);
     }
 
 private:
@@ -557,15 +535,6 @@ private:
 
     // ---- What the user does
 
-    void ChooseLength(int seconds) {
-        services_.settings.Section(L"replay").Set(L"seconds", seconds);
-        services_.settings.SaveSoon();
-        const Replay::State state = replay_->Now();
-        if (state.waiting) replay_->Wait(state.program);
-        else if (state.running) replay_->Start(state.source, state.program);
-        Show();
-    }
-
     void ChooseSource(const Source& source) {
         if (source == source_) return;
         if (source.key.empty()) {
@@ -589,32 +558,28 @@ private:
         highlightUntil_ = 0;
         if (saved.outcome != Outcome::Done) return;
         if (view_.wave) highlightUntil_ = SceneTime() + kHighlight;
-        std::vector<File> files = Files();
-        files.insert(files.begin(), {saved.path, saved.program.empty() ? kEverythingStored : saved.program, saved.seconds, outside_.clock(), saved.silent});
-        if (files.size() > kFiles) files.resize(kFiles);
-        json::Value all = json::Value::Array();
-        for (const File& f : files) {
-            json::Value file = json::Value::Object();
-            file.Set(L"path", f.path);
-            file.Set(L"what", f.what);
-            file.Set(L"seconds", f.seconds);
-            file.Set(L"at", f.at);
-            if (f.silent) file.Set(L"silent", true);
-            all.Append(std::move(file));
-        }
-        Settings().Set(L"files", std::move(all));
+        // Only the newest is shown; those before it are next to it in its folder. A list of one, as it always was.
+        json::Value file = json::Value::Object();
+        file.Set(L"path", saved.path);
+        file.Set(L"what", saved.program.empty() ? kEverythingStored : saved.program);
+        file.Set(L"seconds", saved.seconds);
+        file.Set(L"at", outside_.clock());
+        if (saved.silent) file.Set(L"silent", true);
+        json::Value files = json::Value::Array();
+        files.Append(std::move(file));
+        Settings().Set(L"files", std::move(files));
         SaveSettings();
     }
 
-    std::vector<File> Files() {
-        std::vector<File> files;
+    // The file saved last, if any.
+    std::optional<File> Newest() {
         for (const json::Value& f : Settings()[L"files"].Items()) {
             const std::wstring path = f[L"path"].AsString();
-            if (path.empty() || files.size() == kFiles) continue;
-            files.push_back({path, f[L"what"].AsString(kEverythingStored), f[L"seconds"].AsNumber(), f[L"at"].AsNumber(), f[L"silent"].AsBool(),
-                             std::ranges::find(missing_, path) != missing_.end()});
+            if (path.empty()) continue;
+            return File{path, f[L"what"].AsString(kEverythingStored), f[L"seconds"].AsNumber(), f[L"at"].AsNumber(), f[L"silent"].AsBool(),
+                        std::ranges::find(missing_, path) != missing_.end()};
         }
-        return files;
+        return std::nullopt;
     }
 
     void Open(const std::wstring& path) {
@@ -639,16 +604,6 @@ private:
     }
     void Show() {
         if (view_.ticker) view_.ticker->Soon();
-    }
-
-    void ShowLengths(int now) {
-        if (std::vector<int> lengths = ReplayLengths(now); lengths != lengths_) {
-            lengths_ = std::move(lengths);
-            std::vector<Choice> choices;
-            for (int s : lengths_) choices.push_back({LastedSoFar(s * 1000.0)});
-            view_.length->SetChoices(std::move(choices));
-        }
-        view_.length->SetSelected(static_cast<int>(std::ranges::find(lengths_, now) - lengths_.begin()));
     }
 
     void ShowSources() {
@@ -682,43 +637,48 @@ private:
         view_.source->SetTip(L"来源：" + choices_[static_cast<size_t>(selected)].text);
     }
 
-    void ShowEntries(const Replay::State& state) {
-        std::vector<Entry> entries;
-        if (failed_) entries.push_back({Entry::Kind::Failure, L"failure", L"保存失败", L"", ReplayNotice(*failed_).text, failed_->folder, true});
-        if (state.leftover)
-            entries.push_back({Entry::Kind::Leftover, L"leftover", L"未保存", ReplayLength(state.leftover->seconds),
-                               state.leftover->program.empty() ? kEverything : state.leftover->program});
-        const std::vector<File> files = Files();
-        const SYSTEMTIME now = ClockAt(outside_.clock());
-        for (const File& f : files) {
-            const SYSTEMTIME at = ClockAt(f.at);
-            const bool today = at.wDay == now.wDay && at.wMonth == now.wMonth && at.wYear == now.wYear;
-            entries.push_back({Entry::Kind::Saved, f.path, today ? OnTheClock(at, now, true) : Fmt(L"%d 月 %d 日", at.wMonth, at.wDay),
-                               ReplayLength(f.seconds),
-                               f.missing                        ? L"文件不存在"
-                               : f.silent                       ? L"无声"
-                               : f.what == kEverythingStored ? kEverything
-                                                                : f.what,
-                               f.path, &f == &files.front() && SceneTime() < highlightUntil_, f.missing});
+    // The line under the button: what could not be saved, else what the source before left over while it can still be
+    // saved, else the file saved last. Before any of that, nothing.
+    Line WhatHappenedLast(const Replay::State& state) {
+        Line line;
+        if (failed_) {
+            line = {Line::Kind::Failure, L"保存失败", L"", ReplayNotice(*failed_).text, failed_->folder};
+            line.lit = true;
+            return line;
         }
-        if (entries == entries_) return;
-        float first = 0, length = 0;
-        for (const Entry& e : entries) {
-            first = std::max(first, WidthOf(e.first));
-            length = std::max(length, WidthOf(e.length));
+        if (state.leftover) {
+            const std::wstring whose = state.leftover->program.empty() ? kEverything : state.leftover->program;
+            return {Line::Kind::Leftover, L"切换前的 " + ReplayLength(state.leftover->seconds), L"", whose};
         }
-        view_.recorder->SetFiles(static_cast<int>(entries.size()));
-        view_.recorder->list->Sync<EntryRow>(entries, [](const Entry& e) { return e.key; }, [&](EntryRow& row, const Entry& e) {
-            std::function<void()> act;
-            if (e.kind == Entry::Kind::Saved) act = [this, path = e.key] { Open(path); };
-            if (e.kind == Entry::Kind::Leftover)
-                act = [this] {
-                    failed_.reset();
-                    replay_->SaveLeftover();
-                };
-            row.Bind(e, first, length, std::move(act));
-        });
-        entries_ = std::move(entries);
+        const std::optional<File> f = Newest();
+        if (!f) return line;
+        const SYSTEMTIME at = ClockAt(f->at), now = ClockAt(outside_.clock());
+        const bool today = at.wDay == now.wDay && at.wMonth == now.wMonth && at.wYear == now.wYear;
+        // Whose it is only if that is not what is being recorded now.
+        const std::wstring whose = f->what == kEverythingStored ? kEverything : f->what;
+        const std::wstring about = f->missing ? L"文件不存在"
+                                   : f->silent ? L"无声"
+                                   : whose != (state.program.empty() ? kEverything : state.program) ? whose
+                                                                                                     : L"";
+        line = {Line::Kind::Saved, L"已保存", today ? OnTheClock(at, now, true) : Fmt(L"%d 月 %d 日", at.wMonth, at.wDay),
+                ReplayLength(f->seconds) + (about.empty() ? L"" : L" · " + about), f->path, f->path};
+        line.lit = SceneTime() < highlightUntil_;
+        line.missing = f->missing;
+        return line;
+    }
+
+    void ShowLine(const Replay::State& state) {
+        Line line = WhatHappenedLast(state);
+        if (line == line_) return;
+        std::function<void()> act;
+        if (line.kind == Line::Kind::Saved) act = [this, path = line.path] { Open(path); };
+        if (line.kind == Line::Kind::Leftover)
+            act = [this] {
+                failed_.reset();
+                replay_->SaveLeftover();
+            };
+        view_.recorder->last->Bind(line, std::move(act));
+        line_ = std::move(line);
     }
 
     const std::shared_ptr<Replay> replay_;
@@ -739,16 +699,21 @@ private:
         Recorder* recorder = nullptr;
         Wave* wave = nullptr;  // in it; null while there is nothing to be seen
         DropDown* source = nullptr;
-        DropDown* length = nullptr;
     } view_;
     double highlightUntil_ = 0, savingSince_ = 0;  // on the scene's clock
-    std::vector<int> lengths_;                     // what view_.length offers
-    std::vector<Source> sources_;                  // and view_.source
+    std::vector<Source> sources_;                  // what view_.source offers
     std::vector<Choice> choices_;
-    std::optional<std::vector<Entry>> entries_;  // what is in the list
+    std::optional<Line> line_;  // what the line under the button says
 };
 
 }  // namespace
+
+bool ShowsRecording(View& view) {
+    if (const auto* wave = dynamic_cast<const Wave*>(&view)) return view.Visible() && wave->ShowsRecording();
+    for (const auto& child : view.Children())
+        if (child->Visible() && ShowsRecording(*child)) return true;
+    return false;
+}
 
 std::unique_ptr<Panel> MakeReplayPanel(Services& services, std::shared_ptr<Replay> replay, std::shared_ptr<audio::Sessions> sessions,
                                        ReplayOutside outside) {

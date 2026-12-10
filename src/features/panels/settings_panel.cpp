@@ -2,11 +2,16 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "core/gpu.h"
 #include "core/log.h"
+#include "features/panels/replay_panel.h"
+#include "features/panels/time_words.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
 #include "ui/scroll.h"
@@ -20,8 +25,29 @@ using overlay::Background;
 
 constexpr wchar_t kGear = 0xE713;  // Settings
 
+constexpr wchar_t kBackgroundName[] = L"叠层背景", kLengthName[] = L"回放缓冲时长";
+
 // The names line up: as wide as the longest of them.
-constexpr float kName = 72;
+float NameWidth() {
+    float widest = 0;
+    for (const wchar_t* name : {kBackgroundName, kLengthName}) {
+        Label label(name);
+        widest = std::max(widest, std::ceil(label.Measure({kUnbounded, kUnbounded}).w));
+    }
+    return widest;
+}
+
+// A line: the name on the left, in grey, and what is chosen on the right.
+template <class Choosing>
+Choosing& AddLine(Column& lines, const wchar_t* text, float names) {
+    auto& line = lines.Add<Row>(12.0f);
+    line.SetHeight(theme::kControlHeight);
+    auto& name = line.Add<Label>(text);
+    name.SetColor(theme::kTextDim);
+    name.SetWidth(names);
+    line.Add<Spacer>();
+    return line.Add<Choosing>();
+}
 
 // Asks DXGI, and says in the log what it found. A few milliseconds, once for each time 模糊 is chosen.
 bool AskDxgi() {
@@ -40,7 +66,8 @@ bool AskDxgi() {
 
 class SettingsPanel : public Panel {
 public:
-    SettingsPanel(Services& services, overlay::BackgroundChoice& background, std::function<bool()> hasDiscreteGpu)
+    SettingsPanel(Services& services, overlay::BackgroundChoice& background, std::shared_ptr<Replay> replay,
+                  std::function<bool()> hasDiscreteGpu)
         : Panel(services, {.id = L"settings",
                            .title = L"设置",
                            .glyph = kGear,
@@ -48,6 +75,7 @@ public:
                            .size = {380, 240},    // a few lines, for when there are more
                            .least = {280, 196}}),  // the question, with its line wrapped
           background_(background),
+          replay_(std::move(replay)),
           hasDiscreteGpu_(hasDiscreteGpu ? std::move(hasDiscreteGpu) : std::function<bool()>(AskDxgi)) {
         background_.Set(overlay::ReadBackground(services.settings.Root()));
     }
@@ -57,14 +85,10 @@ public:
         Column& lines = scroll->Content();
         lines.SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding});
         lines.SetGap(theme::kGap);
+        const float names = NameWidth();
 
-        auto& line = lines.Add<Row>(12.0f);
-        line.SetHeight(theme::kControlHeight);
-        auto& name = line.Add<Label>(L"叠层背景");
-        name.SetColor(theme::kTextDim);
-        name.SetWidth(kName);
-        line.Add<Spacer>();
-        choice_ = &line.Add<Segmented>(std::vector<Choice>{{L"变暗"}, {L"模糊"}});
+        choice_ = &AddLine<Segmented>(lines, kBackgroundName, names);
+        choice_->SetChoices({{L"变暗"}, {L"模糊"}});
         choice_->onSelect = [this](int selected) { Choose(selected == 1 ? Background::Blur : Background::Dim); };
 
         // Asked in the line itself, under it, only while it is asked.
@@ -81,6 +105,10 @@ public:
             asking_ = false;
             Refresh();
         };
+
+        length_ = &AddLine<DropDown>(lines, kLengthName, names);
+        length_->onSelect = [this](int selected) { ChooseLength(lengths_[static_cast<size_t>(selected)]); };
+        lengths_.clear();
         return scroll;
     }
 
@@ -89,15 +117,37 @@ public:
         asking_ = false;
         choice_ = nullptr;
         question_ = nullptr;
+        length_ = nullptr;
     }
 
     void Refresh() override {
         if (!choice_) return;
         choice_->SetSelected(asking_ || background_.Get() == Background::Blur ? 1 : 0);
         question_->SetVisible(asking_);
+        ShowLength();
     }
 
 private:
+    // What the buffer keeps, also when settings.json says something none of the choices is: that is one of them then.
+    void ShowLength() {
+        const int now = static_cast<int>(std::lround(ReplaySeconds(services_.settings)));
+        if (std::vector<int> lengths = ReplayLengths(now); lengths != lengths_) {
+            lengths_ = std::move(lengths);
+            std::vector<Choice> choices;
+            for (int s : lengths_) choices.push_back({LastedSoFar(s * 1000.0)});
+            length_->SetChoices(std::move(choices));
+        }
+        length_->SetSelected(static_cast<int>(std::ranges::find(lengths_, now) - lengths_.begin()));
+    }
+
+    void ChooseLength(int seconds) {
+        if (seconds != static_cast<int>(std::lround(ReplaySeconds(services_.settings)))) {
+            SetReplayLength(services_.settings, *replay_, seconds);
+            Log(L"settings: the replay buffer keeps %d s", seconds);
+        }
+        Refresh();
+    }
+
     void Choose(Background background) {
         asking_ = false;
         // DXGI is asked only about a background that needs the GPU.
@@ -121,18 +171,22 @@ private:
     }
 
     overlay::BackgroundChoice& background_;
+    const std::shared_ptr<Replay> replay_;
     const std::function<bool()> hasDiscreteGpu_;
 
     // Only with a view.
     bool asking_ = false;  // whether 模糊 may keep the GPU busy
     Segmented* choice_ = nullptr;
     Column* question_ = nullptr;
+    DropDown* length_ = nullptr;
+    std::vector<int> lengths_;  // what length_ offers, in seconds
 };
 
 }  // namespace
 
-std::unique_ptr<Panel> MakeSettingsPanel(Services& services, overlay::BackgroundChoice& background, std::function<bool()> hasDiscreteGpu) {
-    return std::make_unique<SettingsPanel>(services, background, std::move(hasDiscreteGpu));
+std::unique_ptr<Panel> MakeSettingsPanel(Services& services, overlay::BackgroundChoice& background, std::shared_ptr<Replay> replay,
+                                         std::function<bool()> hasDiscreteGpu) {
+    return std::make_unique<SettingsPanel>(services, background, std::move(replay), std::move(hasDiscreteGpu));
 }
 
 }  // namespace mixbar

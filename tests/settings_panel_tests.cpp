@@ -1,9 +1,11 @@
 #include "features/panels/settings_panel.h"
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
 
 #include "check.h"
+#include "fake_replay.h"
 #include "panel_stage.h"
 
 using namespace mixbar;
@@ -21,7 +23,8 @@ struct Bench {
         else DeleteFileW(file);
         around.settings.Load(path);
         background.onChanged = [this] { ++told; };
-        panel = MakeSettingsPanel(around.services, background, [this, discrete] {
+        replay = std::make_shared<FakeReplay>(around.settings);
+        panel = MakeSettingsPanel(around.services, background, replay, [this, discrete] {
             ++asked;
             return discrete;
         });
@@ -48,6 +51,30 @@ struct Bench {
         stage->Click(*Answers()[yes ? 0 : 1]);
         stage->Run(0.3);
     }
+    ui::DropDown& Length() { return *FindView<ui::DropDown>(*stage->content); }
+    // How many lengths the list offers, after opening it; it is closed again.
+    size_t Lengths() {
+        size_t n = 0;
+        stage->Click(Length());
+        stage->Run(0.3);
+        if (const ui::Layer* popup = stage->scene.Popup())
+            if (const auto* list = FindView<ui::ScrollView>(popup->Root())) n = list->Content().Children().size();
+        stage->scene.ClosePopup();
+        stage->Run(0.3);
+        return n;
+    }
+    // Chooses the n-th length from the list.
+    void ChooseLength(size_t n) {
+        stage->Click(Length());
+        stage->Run(0.3);
+        const ui::Layer* popup = stage->scene.Popup();
+        CHECK(popup != nullptr);
+        if (!popup) return;
+        const auto* list = FindView<ui::ScrollView>(popup->Root());
+        CHECK(list && n < list->Content().Children().size());
+        if (list && n < list->Content().Children().size()) stage->Click(*list->Content().Children()[n]);
+        stage->Run(0.3);
+    }
     std::string File() {
         around.settings.Finish();
         std::ifstream in(path, std::ios::binary);
@@ -58,6 +85,7 @@ struct Bench {
 
     Surroundings around;
     overlay::BackgroundChoice background;
+    std::shared_ptr<FakeReplay> replay;
     std::unique_ptr<Panel> panel;
     std::unique_ptr<PanelStage> stage;
     std::wstring path;
@@ -163,4 +191,72 @@ TEST(SettingsPanelTheQuestionFitsTheLeastSize) {
         CHECK(answers[0]->WindowBounds().Bottom() <= panel.Bottom() - ui::theme::kPadding + 0.5f);
         CHECK(answers[1]->WindowBounds().Right() <= panel.Right() - ui::theme::kPadding + 0.5f);
     }
+}
+
+// ---- 回放缓冲时长
+
+// The second line: the four lengths the replay panel offered, and 30 秒 without a word about it in the file.
+TEST(SettingsPanelHasTheLengthOfTheReplayBuffer) {
+    for (const float scale : {1.0f, 1.5f, 2.0f}) {
+        Bench b;
+        b.stage = std::make_unique<PanelStage>(*b.panel, b.panel->Info().least, scale);
+        CHECK(Says(*b.stage->content, L"回放缓冲时长") && b.Length().Text() == L"30 秒");
+        // Both lines fit the least size, the names lined up and the choices at the right edge.
+        const ui::Rect panel = b.stage->content->WindowBounds(), length = b.Length().WindowBounds(), choice = b.Choice().WindowBounds();
+        CHECK(length.Bottom() <= panel.Bottom() - ui::theme::kPadding + 0.5f && length.y >= choice.Bottom());
+        CHECK(std::abs(length.Right() - (panel.Right() - ui::theme::kPadding)) < 0.5f && std::abs(choice.Right() - length.Right()) < 0.5f);
+        std::vector<ui::Rect> names;
+        for (ui::Label* l : FindViews<ui::Label>(*b.stage->content))
+            if (l->Text() == L"叠层背景" || l->Text() == L"回放缓冲时长") names.push_back(l->WindowBounds());
+        CHECK(names.size() == 2 && names[0].x == names[1].x && names[0].w == names[1].w && names[1].w + 12 + length.w <= panel.w);
+    }
+    Bench b;
+    b.Open();
+    CHECK(b.Lengths() == 4);
+    const std::vector<std::wstring> words{L"15 秒", L"30 秒", L"1 分钟", L"2 分钟"};
+    for (size_t i = 0; i < words.size(); ++i) {
+        b.ChooseLength(i);
+        CHECK(b.Length().Text() == words[i] && b.Length().Selected() == static_cast<int>(i));
+    }
+    CHECK(b.around.settings.Root()[L"replay"][L"seconds"].AsInt() == 120 && b.File().find("\"seconds\": 120") != std::string::npos);
+}
+
+// A length written into settings.json that is none of them is shown as it is, among them, until another is chosen.
+TEST(SettingsPanelShowsALengthFromTheFileThatIsNoneOfTheChoices) {
+    Bench b(false, R"({"replay": {"seconds": 45}})");
+    b.Open();
+    CHECK(b.Length().Text() == L"45 秒" && b.Length().Selected() == 2 && b.Lengths() == 5);
+    CHECK(b.replay->starts.empty());  // nothing is recorded because of a look at the settings
+    b.ChooseLength(0);
+    CHECK(b.Length().Text() == L"15 秒" && b.Lengths() == 4);
+    CHECK(b.File().find("\"seconds\": 15") != std::string::npos);
+    // Beyond what the buffer can keep, it is what the buffer keeps.
+    Bench most(false, R"({"replay": {"seconds": 1000}})");
+    most.Open();
+    CHECK(most.Length().Text() == L"5 分钟");
+}
+
+// A buffer that records follows the new length at once and keeps what it holds; one that waits for its program too.
+TEST(SettingsPanelANewLengthIsFollowedByTheReplay) {
+    Bench b;
+    b.replay->Start({audio::CaptureSource::Kind::Program, {}, 7}, L"game", false);
+    b.replay->Hold(30, [](double) { return 0.1f; });
+    b.Open();
+    b.ChooseLength(2);  // 1 分钟
+    CHECK(b.replay->starts.size() == 2 && b.replay->stops == 0);
+    const FakeReplay::Started& last = b.replay->starts.back();
+    CHECK(last.seconds == 60 && last.source.pid == 7 && last.program == L"game" && !last.sameProgram);
+    CHECK(b.replay->state.held == 30);
+    b.ChooseLength(2);  // the same again: nothing happens
+    CHECK(b.replay->starts.size() == 2);
+    b.ChooseLength(0);
+    CHECK(b.replay->state.seconds == 15 && b.replay->state.held == 15);
+    b.replay->Wait(L"game");
+    b.ChooseLength(1);
+    CHECK(b.replay->state.waiting && b.replay->state.seconds == 30 && b.replay->starts.size() == 3);
+    // And one that is off stays off: it reads the length when its panel starts it.
+    b.replay->Stop();
+    b.ChooseLength(3);
+    CHECK(!b.replay->state.running && !b.replay->state.waiting && b.replay->starts.size() == 3);
+    CHECK(b.around.settings.Root()[L"replay"][L"seconds"].AsInt() == 120);
 }

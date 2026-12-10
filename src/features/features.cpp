@@ -61,7 +61,7 @@ void RegisterFeatures(Services& services, Actions& actions, Panels& panels, cons
     RegisterWho(services, actions, panels, listening);
     RegisterNoise(services, panels, listening);
     RegisterReplayPanel(services, panels, replay, sessions);
-    panels.Add(MakeSettingsPanel(services, panels.ChosenBackground()));
+    panels.Add(MakeSettingsPanel(services, panels.ChosenBackground(), replay));
 }
 
 }  // namespace mixbar
