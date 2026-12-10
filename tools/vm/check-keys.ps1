@@ -1,5 +1,7 @@
 # The hotkeys on a real desktop: who has the keyboard before, during and after, and what happens when a UAC prompt or the
-# lock screen comes while the wheel is held. For a virtual machine (see desk.ps1).
+# lock screen comes while the wheel is held. Then Win+Shift+M, which mutes the program in front without the wheel and is
+# also Windows' own "restore minimized windows": with mute.hotkey "none" Windows gets it back. For a virtual machine (see
+# desk.ps1). Mutes are read by sessions.exe; the sound is the test program's own, 60 dB below full scale.
 #
 #   check-keys.ps1 -Bin <programs> -Out <folder> [-Secure]
 #
@@ -7,6 +9,8 @@
 # appears, let go of the keys there (release-keys.ps1 as SYSTEM on winsta0\winlogon), then press Esc or sign in.
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [switch]$Secure)
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
+$VK.M = 0x4D
+Add-Type -Namespace Keys -Name Win -MemberDefinition '[DllImport("user32")] public static extern bool IsIconic(IntPtr h);'
 try {
     $null = Stop-Mixbar
     Set-Panels @('volume', 'output') @{ volume = 100, 360, 560, 400; output = 520, 60, 344, 244 }
@@ -74,6 +78,93 @@ try {
     Note "after a click beside the panels, on the editor: overlay $(Test-Overlay), in front $(Get-Front)"
     $null = Hide-Overlay
     Check 'no key is held' (-not (Get-KeysDown)) (Get-KeysDown)
+
+    # ---- Win+Shift+M: the program in front is muted at once, without the wheel
+    function Press-Mute { [Desk]::Down($VK.Win); [Desk]::Down($VK.Shift); Start-Sleep -Milliseconds 25; [Desk]::Tap($VK.M); [Desk]::Up($VK.Shift); [Desk]::Up($VK.Win) }
+    # The Start menu and search, on Windows 10 and 11.
+    function Test-Start { (Get-Front) -match '^(StartMenuExperienceHost|SearchHost|SearchApp|SearchUI|ShellExperienceHost) ' }
+    function Wait-Session([string]$wanted) { $null = Wait-For { (Get-Session $loud.Id) -eq $wanted } 4000; Get-Session $loud.Id }
+    $loud = Start-Program 'loud' '--hz 700 --at 1100,560 --title Loud'
+    $inFront = { [Desk]::GetForegroundWindow() -eq $loud.MainWindowHandle }
+    $now = Wait-Session '1.000'
+    Check 'a program that plays a quiet sound is in front' (($now -eq '1.000') -and (& $inFront)) "$now; $(Get-Front)"
+    $null = Get-NewLog
+    Press-Mute
+    $now = Wait-Session '1.000 MUTED'
+    Check 'Win+Shift+M mutes it' ($now -eq '1.000 MUTED') $now
+    Start-Sleep -Milliseconds 300
+    Look 'keys-mute' 'a notice at the bottom: Loud, muted'
+    Check 'the program keeps the front, the Start menu did not open' ((& $inFront) -and -not (Test-Start)) (Get-Front)
+    Check 'no M reached its text box, and no key is held' (((Get-Typed 'loud') -eq '') -and -not (Get-KeysDown)) "typed '$(Get-Typed 'loud')'; held: $(Get-KeysDown)"
+    Press-Mute
+    $now = Wait-Session '1.000'
+    Check 'a second press unmutes it' ($now -eq '1.000') $now
+    Start-Sleep -Milliseconds 300
+    Look 'keys-unmute' 'a notice at the bottom: Loud, unmuted'
+    foreach ($l in (Get-NewLog) -split "`n") { if ($l -match 'mute|notice') { Say "             log  $l" } }
+    Use-Sector 3
+    $now = Wait-Session '1.000 MUTED'
+    Check 'the sector mutes it too' ($now -eq '1.000 MUTED') $now
+    Press-Mute
+    $now = Wait-Session '1.000'
+    Check 'and the hotkey unmutes what the sector muted: one switch' ($now -eq '1.000') $now
+    [Desk]::Tap($VK.M)
+    [Desk]::Down($VK.Shift); [Desk]::Tap($VK.M); [Desk]::Up($VK.Shift)
+    Check 'M and Shift+M still type' ((Get-Typed 'loud') -eq 'mM') "typed '$(Get-Typed 'loud')'"
+    Hold-Wheel
+    Check 'the wheel still opens' (Test-Wheel) ''
+    [Desk]::Tap($VK.Esc); Release-Wheel; Start-Sleep -Milliseconds 300
+    Check 'and closes with Esc' (-not (Test-Wheel) -and (& $inFront)) (Get-Front)
+    Check 'Win+Shift+X still opens the overlay' (Show-Overlay) ''
+    Check 'and Esc puts it away' (Hide-Overlay) ''
+    Check 'the session is as it was' ((Get-Session $loud.Id) -eq '1.000') (Get-Session $loud.Id)
+
+    # ---- Win+M minimizes every window; Mixbar's Win+Shift+M must not bring them back
+    $windows = @($loud.MainWindowHandle, $editor.MainWindowHandle)
+    function Get-Minimized { @($windows | Where-Object { [Keys.Win]::IsIconic($_) }).Count }
+    [Desk]::Down($VK.Win); Start-Sleep -Milliseconds 25; [Desk]::Tap($VK.M); [Desk]::Up($VK.Win)
+    Check 'Win+M minimizes both windows' (Wait-For { (Get-Minimized) -eq 2 } 3000) "$(Get-Minimized) of 2; in front $(Get-Front)"
+    Start-Sleep -Milliseconds 500
+    $null = Get-NewLog
+    Press-Mute
+    Start-Sleep -Milliseconds 1200
+    Check 'Win+Shift+M restores none of them' ((Get-Minimized) -eq 2) "$(Get-Minimized) of 2 minimized"
+    Check 'releasing Win did not open the Start menu, and no key is held' (-not (Test-Start) -and -not (Get-KeysDown)) "$(Get-Front); held: $(Get-KeysDown)"
+    Look 'keys-minimized' 'the desktop with both windows minimized, perhaps a notice about the program in front'
+    $said = (Get-NewLog) -split "`n" | Where-Object { $_ -match 'mute|notice' }
+    foreach ($l in $said) { Say "             log  $l" }
+    # In front was the desktop, which is Explorer's. Should it have had a sound, it is given back.
+    if ($said -match 'mute=1') { Press-Mute; Start-Sleep -Milliseconds 800; foreach ($l in (Get-NewLog) -split "`n") { if ($l -match 'mute=') { Note "unmuted again: $l" } } }
+    Check 'and the program''s session is as it was' ((Get-Session $loud.Id) -eq '1.000') (Get-Session $loud.Id)
+
+    # ---- mute.hotkey "none": Win+Shift+M is Windows' again
+    $null = Stop-Mixbar
+    [IO.File]::WriteAllText("$MixbarData\settings.json", '{ "mute": { "hotkey": "none" } }')
+    Start-Mixbar
+    $started = (Get-NewLog) -split "`n" | Where-Object { $_ -match ' started ' } | Select-Object -Last 1
+    Check 'started again with mute.hotkey none' ($started -match 'mute on no hotkey') $started
+    Press-Mute
+    Check 'with none, Win+Shift+M reaches Windows: the windows come back' (Wait-For { (Get-Minimized) -eq 0 } 4000) "$(Get-Minimized) of 2 still minimized; in front $(Get-Front)"
+    Start-Sleep -Milliseconds 500
+    Check 'releasing Win did not open the Start menu, no key is held' (-not (Test-Start) -and -not (Get-KeysDown)) "$(Get-Front); held: $(Get-KeysDown)"
+    $said = Get-NewLog
+    Check 'and nothing was muted' (((Get-Session $loud.Id) -eq '1.000') -and -not ($said -match 'mute hotkey')) "$(Get-Session $loud.Id); $(($said -split "`n") -match 'mute' -join ' / ')"
+    Look 'keys-none' 'both windows back where they were: Editor and Loud'
+    Set-Front $loud.MainWindowHandle
+    Hold-Wheel
+    Check 'with none the wheel opens' (Test-Wheel) ''
+    [Desk]::Tap($VK.Esc); Release-Wheel; Start-Sleep -Milliseconds 300
+    Check 'and closes' (-not (Test-Wheel)) ''
+    Check 'with none Win+Shift+X opens the overlay' (Show-Overlay) ''
+    Check 'and Esc puts it away' (Hide-Overlay) ''
+    $null = Stop-Mixbar
+    Remove-Item "$MixbarData\settings.json"
+    Start-Mixbar
+    $started = (Get-NewLog) -split "`n" | Where-Object { $_ -match ' started ' } | Select-Object -Last 1
+    Check 'without the entry it is Win+Shift+M again' ($started -match 'mute on Win\+Shift\+M') $started
+    Stop-Process -Id $loud.Id -ErrorAction SilentlyContinue
+    Set-Front $editor.MainWindowHandle
+    Check 'no key is held at the end' (-not (Get-KeysDown)) (Get-KeysDown)
 
     if ($Secure) {
         function Check-After([string]$what) {
