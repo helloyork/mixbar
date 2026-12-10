@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@
 #include "fake_volume.h"
 #include "features/panels/media_panel.h"
 #include "features/panels/output_panel.h"
+#include "features/panels/settings_panel.h"
 #include "features/panels/volume_panel.h"
 #include "panel_stage.h"
 #include "ui/offscreen.h"
@@ -478,12 +480,35 @@ std::vector<Shot> MediaShots() {
     return shots;
 }
 
+// ---- 设置
+
+// The blur chosen or not, and the question that comes first where there is no discrete GPU.
+std::vector<Shot> SettingsShots() {
+    const auto make = [](const wchar_t* name, const wchar_t* background, bool discrete) {
+        Shot shot;
+        shot.name = std::wstring(L"settings-") + name;
+        shot.large = {520, 420};
+        shot.make = [background, discrete](Surroundings& around) {
+            static std::deque<overlay::BackgroundChoice> chosen;  // for as long as the panels that tell them
+            if (background) around.settings.Section(L"overlay").Set(L"background", background);
+            return MakeSettingsPanel(around.services, chosen.emplace_back(), [discrete] { return discrete; });
+        };
+        return shot;
+    };
+    std::vector<Shot> shots{make(L"dim", nullptr, false), make(L"blur", L"blur", false), make(L"ask", nullptr, false)};
+    shots.back().pose = [](PanelStage& stage) {
+        const ui::Rect r = FindView<ui::Segmented>(*stage.content)->WindowBounds();
+        stage.Click({r.x + r.w * 0.75f, r.Center().y});
+    };
+    return shots;
+}
+
 int Render(const std::wstring& folder, const std::wstring& only) {
     wchar_t full[MAX_PATH];
     if (!GetFullPathNameW(folder.c_str(), MAX_PATH, full, nullptr)) return 1;
     SHCreateDirectoryExW(nullptr, full, nullptr);
     int failed = 0, drawn = 0;
-    for (const auto& shots : {VolumeShots, OutputShots, MediaShots}) {
+    for (const auto& shots : {VolumeShots, OutputShots, MediaShots, SettingsShots}) {
         for (const Shot& shot : shots()) {
             if (!only.empty() && shot.name.find(only) == std::wstring::npos) continue;
             for (const int dpi : {96, 144, 192}) {

@@ -8,6 +8,7 @@
 #include "features/panels/noise_panel.h"
 #include "features/panels/output_panel.h"
 #include "features/panels/replay_panel.h"
+#include "features/panels/settings_panel.h"
 #include "features/panels/volume_panel.h"
 #include "features/panels/who_panel.h"
 #include "features/replay.h"
@@ -60,6 +61,7 @@ void RegisterFeatures(Services& services, Actions& actions, Panels& panels, cons
     RegisterWho(services, actions, panels, listening);
     RegisterNoise(services, panels, listening);
     RegisterReplayPanel(services, panels, replay, sessions);
+    panels.Add(MakeSettingsPanel(services, panels.ChosenBackground()));
 }
 
 }  // namespace mixbar
