@@ -64,4 +64,20 @@ IDWriteTextFormat* GlyphFormat(float size);
 // How far to move it, so that what it draws is in the middle of where its square was.
 Point GlyphOffset(wchar_t glyph, float size);
 
+// Text that stands in for a glyph: a letter or two, as mixing desks write S on the solo button. Segoe UI Semibold, with
+// capitals kIconTextCap as high as the glyphs are large: those are outlines that fill most of their square, and a
+// solid letter as tall as they are looks larger than they do.
+inline constexpr float kIconTextCap = 0.75f;
+struct IconTextLook {
+    IDWriteTextFormat* format = nullptr;  // its line is as high as its type, with the baseline at the bottom
+    float type = 0;     // the type size, in DIPs
+    float cap = 0;      // how high its capitals are
+    float advance = 0;  // how wide the text is
+};
+// For a glyph of `size` beside it. Null format for empty text.
+IconTextLook IconTextFor(const std::wstring& text, float size);
+// Where the baseline of such a text begins (its left end) in a box: centred across, with the middle of its capitals
+// on the box's middle, and on whole pixels at this scale, so that what the font puts on pixel edges stays there.
+Point IconTextPen(const Rect& box, float advance, float cap, float scale);
+
 }  // namespace mixbar::ui

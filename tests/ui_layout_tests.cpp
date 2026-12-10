@@ -190,6 +190,21 @@ TEST(UiNoticeCardFitsWhatItSays) {
                         fits(scale, most, {title, text, icon, 0xE74F, Notice::Tone::Off});
 }
 
+// Without a program's picture, a letter stands where the glyph would (Solo's S for the system sounds).
+TEST(UiNoticeCardShowsALetterInPlaceOfTheGlyph) {
+    Stage s(1.5f, {640, 120});
+    Layer& layer = s.Add({0, 0, 400, 48});
+    auto& view = layer.SetRoot<NoticeView>();
+    const View& row = *view.Children()[0];
+    view.Set({L"系统声音", L"Solo", L"", 0, Notice::Tone::Plain, nullptr, L"S"});
+    s.scene.Layout();
+    CHECK(!row.Children()[0]->Visible() && row.Children()[1]->Visible());
+    view.Set({L"系统声音", L"Solo", L"C:\\no-such-program.exe", 0, Notice::Tone::Plain, nullptr, L"S"});
+    CHECK(row.Children()[0]->Visible() && !row.Children()[1]->Visible());  // the picture wins, as over a glyph
+    view.Set({L"无前台应用", L"", L"", 0, Notice::Tone::Quiet});
+    CHECK(!row.Children()[0]->Visible() && !row.Children()[1]->Visible());  // neither a glyph nor a letter
+}
+
 TEST(UiPlaceholderIsInTheMiddle) {
     Stage s(1, {400, 400});
     Layer& layer = s.Add({0, 0, 300, 300});

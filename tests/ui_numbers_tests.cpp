@@ -2,6 +2,7 @@
 #include "check.h"
 #include "ui/dirty.h"
 #include "ui/pixels.h"
+#include "ui/text.h"
 #include "ui_stage.h"
 
 using namespace mixbar::ui;
@@ -50,6 +51,30 @@ TEST(UiPixelsAreRoundedTheSameEverywhere) {
             CHECK(OnPixel(SnapToPixel(v, scale), scale));
             CHECK(std::fabs(SnapToPixel(v, scale) - v) <= 0.501f / scale);
             CHECK(SnapToPixel(v, scale) <= SnapToPixel(v + 0.3f, scale));
+        }
+    }
+}
+
+// A letter in place of a glyph (Solo's S): its capitals as high as the glyph looks, in the middle of where the glyph would
+// be, and on whole pixels, so that what the font puts on pixel edges stays sharp.
+TEST(UiIconTextStandsWhereTheGlyphWould) {
+    for (const float size : {16.0f, 20.0f, 22.0f}) {
+        const IconTextLook s = IconTextFor(L"S", size);
+        CHECK(s.format && Near(s.cap, kIconTextCap * size) && Near(s.cap / s.type, 0.7f, 0.01f));
+        CHECK(s.advance > 0.4f * s.type && s.advance < 0.7f * s.type);  // a letter is narrower than the glyph's square
+        CHECK(IconTextFor(L"SM", size).advance > 1.5f * s.advance);
+        CHECK(IconTextFor(L"S", size).advance == s.advance);  // the same, measured once
+    }
+    CHECK(!IconTextFor(L"", 16).format);
+    for (const float scale : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.5f}) {
+        for (const Rect& box : {Rect{0, 0, 32, 30}, Rect{10, 7, 20, 20}, Rect{3.5f, 4, 28, 28}}) {
+            for (const float advance : {7.7f, 8.3f, 15.1f}) {
+                const float cap = 12;
+                const Point pen = IconTextPen(box, advance, cap, scale);
+                CHECK(OnPixel(pen.x, scale) && OnPixel(pen.y, scale));
+                CHECK(std::fabs(pen.x + advance / 2 - box.Center().x) <= 0.501f / scale);
+                CHECK(std::fabs(pen.y - cap / 2 - box.Center().y) <= 0.501f / scale);
+            }
         }
     }
 }

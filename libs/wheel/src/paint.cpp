@@ -17,6 +17,32 @@ D2D1_POINT_2F Polar(D2D1_POINT_2F c, float r, float degrees) {
 
 D2D1_COLOR_F White(float alpha) { return D2D1::ColorF(1, 1, 1, alpha); }
 
+// The glyphs of the sectors, in DIPs: on the ring, and dark on the bright disc of a switch that is on.
+constexpr float kGlyph = 22.0f, kGlyphOn = 18.0f;
+
+// How high the capitals of a letter that stands in for a glyph are, in parts of the glyph's size. The glyphs are
+// outlines that fill most of their square; a solid letter as tall as they are looks larger than they do.
+constexpr float kIconTextCap = 0.75f;
+
+// How high the capitals of Segoe UI Semibold are, in parts of the type size (0.7).
+float CapShare(IDWriteFactory* dwrite) {
+    ComPtr<IDWriteFontCollection> fonts;
+    ComPtr<IDWriteFontFamily> family;
+    ComPtr<IDWriteFont> font;
+    UINT32 index = 0;
+    BOOL exists = FALSE;
+    if (SUCCEEDED(dwrite->GetSystemFontCollection(&fonts)) &&
+        SUCCEEDED(fonts->FindFamilyName(L"Segoe UI", &index, &exists)) && exists &&
+        SUCCEEDED(fonts->GetFontFamily(index, &family)) &&
+        SUCCEEDED(family->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STRETCH_NORMAL,
+                                               DWRITE_FONT_STYLE_NORMAL, &font))) {
+        DWRITE_FONT_METRICS m{};
+        font->GetMetrics(&m);
+        if (m.designUnitsPerEm && m.capHeight > 0) return static_cast<float>(m.capHeight) / m.designUnitsPerEm;
+    }
+    return 0.7f;
+}
+
 // Segoe Fluent Icons ships with Windows 11; Windows 10 has the older Segoe MDL2 Assets, which uses
 // the same code points for the glyphs the wheel uses.
 const wchar_t* IconFamily(IDWriteFactory* dwrite) {
@@ -66,17 +92,40 @@ D2D1_COLOR_F SystemAccent() {
 
 bool Painter::Init(ID2D1Factory1* factory, IDWriteFactory* dwrite) {
     factory_ = factory;
-    glyph_ = MakeFormat(dwrite, IconFamily(dwrite), 22.0f, DWRITE_FONT_WEIGHT_NORMAL);
-    glyphOn_ = MakeFormat(dwrite, IconFamily(dwrite), 18.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    glyph_ = MakeFormat(dwrite, IconFamily(dwrite), kGlyph, DWRITE_FONT_WEIGHT_NORMAL);
+    glyphOn_ = MakeFormat(dwrite, IconFamily(dwrite), kGlyphOn, DWRITE_FONT_WEIGHT_NORMAL);
     label_ = MakeFormat(dwrite, L"Segoe UI", 12.5f, DWRITE_FONT_WEIGHT_NORMAL);
     detail_ = MakeFormat(dwrite, L"Segoe UI", 10.5f, DWRITE_FONT_WEIGHT_NORMAL);
     value_ = MakeFormat(dwrite, L"Segoe UI", 26.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
     caption_ = MakeFormat(dwrite, L"Segoe UI", 11.5f, DWRITE_FONT_WEIGHT_NORMAL);
-    if (!glyph_ || !glyphOn_ || !label_ || !detail_ || !value_ || !caption_) return false;
+    text_ = MakeIconText(dwrite, kGlyph);
+    textOn_ = MakeIconText(dwrite, kGlyphOn);
+    if (!glyph_ || !glyphOn_ || !label_ || !detail_ || !value_ || !caption_ || !text_.format || !textOn_.format)
+        return false;
     Ellipsis(dwrite, label_.Get());
     Ellipsis(dwrite, detail_.Get());
     Ellipsis(dwrite, caption_.Get());
     return true;
+}
+
+Painter::IconText Painter::MakeIconText(IDWriteFactory* dwrite, float glyphSize) {
+    IconText t;
+    t.cap = kIconTextCap * glyphSize;
+    t.type = t.cap / CapShare(dwrite);
+    t.format = MakeFormat(dwrite, L"Segoe UI", t.type, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (t.format) {
+        t.format->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+        t.format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, t.type, t.type);
+    }
+    return t;
+}
+
+void Painter::PaintIconText(ID2D1RenderTarget* rt, const std::wstring& text, const IconText& how, D2D1_POINT_2F middle,
+                            ID2D1Brush* brush) const {
+    // Direct2D puts the baseline on a whole unit of the target, as it does for the glyphs.
+    const float baseline = middle.y + how.cap / 2;
+    rt->DrawTextW(text.c_str(), static_cast<UINT32>(text.size()), how.format.Get(),
+                  D2D1::RectF(middle.x - 20, baseline - how.type, middle.x + 20, baseline), brush);
 }
 
 ComPtr<ID2D1PathGeometry> Painter::Sector(D2D1_POINT_2F c, float r0, float r1, float a0, float a1) const {
@@ -180,8 +229,10 @@ void Painter::Paint(ID2D1RenderTarget* rt, D2D1_POINT_2F c, const PaintState& s)
             brush->SetColor(White(selected ? 1.0f : 0.90f));
             rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(p.x, middle), 15.0f, 15.0f), brush.Get());
         }
-        if (item.glyph) {
-            brush->SetColor(item.on ? D2D1::ColorF(0.075f, 0.078f, 0.094f) : White(selected ? 1.0f : 0.86f));
+        brush->SetColor(item.on ? D2D1::ColorF(0.075f, 0.078f, 0.094f) : White(selected ? 1.0f : 0.86f));
+        if (!item.iconText.empty()) {
+            PaintIconText(rt, item.iconText, item.on ? textOn_ : text_, D2D1::Point2F(p.x, middle), brush.Get());
+        } else if (item.glyph) {
             const wchar_t g = item.glyph;
             rt->DrawTextW(&g, 1, (item.on ? glyphOn_ : glyph_).Get(),
                           D2D1::RectF(p.x - 20, middle - 13, p.x + 20, middle + 13), brush.Get());

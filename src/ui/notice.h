@@ -21,6 +21,7 @@ struct Notice {
     wchar_t glyph = 0;      // Segoe Fluent Icons code point
     Tone tone = Tone::Plain;
     HWND window = nullptr;   // shown on this window's monitor; null for the cursor's
+    std::wstring iconText;   // a letter or two in place of the glyph (Solo's S); empty for the glyph
 };
 
 class Notices {

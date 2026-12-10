@@ -44,8 +44,9 @@ void NoticeView::Set(const Notice& n) {
     const bool icon = !n.iconPath.empty(), off = n.tone == Notice::Tone::Off;
     icon_->SetVisible(icon);
     icon_->SetProgram(n.iconPath);
-    glyph_->SetVisible(!icon && n.glyph);
+    glyph_->SetVisible(!icon && (n.glyph || !n.iconText.empty()));
     glyph_->SetGlyph(n.glyph);
+    glyph_->SetIconText(n.iconText);
     glyph_->SetColor(off ? theme::kOff : n.tone == Notice::Tone::Quiet ? theme::kTextDim : theme::kText);
     words_->title->SetText(n.title);
     words_->text->SetText(n.text);

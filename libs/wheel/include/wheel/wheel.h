@@ -28,6 +28,9 @@ struct Item {
     wchar_t glyph = 0;  // a code point in Segoe Fluent Icons (Segoe MDL2 Assets on Windows 10); 0 for none
     bool on = false;    // the sector is a switch, and what it switches is on
     std::wstring detail;  // a smaller second line: what the label is about right now; empty for none
+    // A letter or two drawn as the icon in place of the glyph, as mixing desks write S on the solo button. It is set in
+    // Segoe UI Semibold and sized to look as large as the glyphs of the other sectors. Empty for the glyph.
+    std::wstring iconText;
 };
 
 // What the middle of the wheel shows: a large value with a caption under it.

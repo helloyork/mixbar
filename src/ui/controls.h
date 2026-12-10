@@ -51,6 +51,8 @@ class Icon : public View {
 public:
     explicit Icon(wchar_t glyph = 0, float size = theme::kIcon, Color color = theme::kText);
     void SetGlyph(wchar_t glyph);
+    // A letter or two drawn in place of the glyph, as large as the glyph would look (Solo's S). Empty for the glyph.
+    void SetIconText(std::wstring text);
     void SetColor(Color color);
 
 protected:
@@ -59,6 +61,7 @@ protected:
 
 private:
     wchar_t glyph_;
+    std::wstring text_;
     float size_;
     Color color_;
 };
@@ -98,6 +101,9 @@ class IconButton : public Pressable {
 public:
     explicit IconButton(wchar_t glyph = 0, float glyphSize = theme::kIcon);
     void SetGlyph(wchar_t glyph);
+    // A letter or two as the icon, in place of the glyph and as large as it would look (Solo's S). Empty for the glyph.
+    void SetIconText(std::wstring text);
+    const std::wstring& IconText() const { return text_; }
     // For a button that is also a state: something is on (the accent) or silenced (kOff). The icon takes
     // the colour and the button a trace of it. Change the glyph as well, so colour is not all there is.
     void SetTint(std::optional<Color> tint);
@@ -116,7 +122,11 @@ protected:
     void Paint(Canvas& canvas) override;
 
 private:
+    // The glyph or the text. `inTheMiddle`: what the glyph draws, rather than its square, in the middle of r.
+    void PaintIcon(Canvas& canvas, const Rect& r, Color c, bool inTheMiddle);
+
     wchar_t glyph_;
+    std::wstring text_;
     float glyphSize_;
     std::optional<Color> tint_, ink_;
     bool quiet_ = false, filled_ = false, round_ = false;
