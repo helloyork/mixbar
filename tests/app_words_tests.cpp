@@ -7,6 +7,7 @@
 #include "app/actions.h"
 #include "app/words.h"
 #include "check.h"
+#include "features/solo.h"
 
 using namespace mixbar;
 using Trouble = Store::Trouble;
@@ -73,7 +74,10 @@ TEST(AppWheelHasEightSectorsWithShortNames) {
     const std::vector<wheel::Item> items = DescribeSectors(ids, none, nullptr);
     const std::vector<std::wstring> names{L"输出设备", L"播放/暂停", L"Solo", L"静音应用", L"隐藏挂件", L"保存回放", L"叠层", L"发声记录"};
     CHECK(items.size() == names.size());
-    for (size_t i = 0; i < items.size(); ++i) CHECK(items[i].label == names[i] && items[i].glyph && InTheHouseStyle(names[i]));
+    for (size_t i = 0; i < items.size(); ++i)
+        CHECK(items[i].label == names[i] && (items[i].glyph || !items[i].iconText.empty()) && InTheHouseStyle(names[i]));
+    // Solo is written S, as on mixing desks, before the feature is asked as well.
+    CHECK(items[2].iconText == kSoloIcon && !items[2].glyph);
     // One that there is not keeps its place, under the name that the user gave it.
     const std::vector<wheel::Item> other = DescribeSectors({L"media.next", L"nonsense", L"who"}, none, nullptr);
     CHECK(other.size() == 3 && other[0].label == L"下一首" && other[1].label == L"nonsense" && other[1].glyph && other[2].label == L"发声记录");

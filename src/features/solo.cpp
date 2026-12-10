@@ -23,7 +23,7 @@ void SoloStatus::Set(bool on, const audio::Target& target) {
 
 namespace {
 
-constexpr wchar_t kHeadphone = 0xE7F6, kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
+constexpr wchar_t kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
 constexpr wchar_t kSection[] = L"solo";  // in state.json
 constexpr wchar_t kEnded[] = L"Solo 已关闭";
 
@@ -74,8 +74,8 @@ public:
     }
 
     wheel::Item Describe(HWND) override {
-        if (rules_.On()) return {L"Solo", kHeadphone, true, rules_.Target().name};
-        return {L"Solo", kHeadphone};
+        if (rules_.On()) return {.label = L"Solo", .on = true, .detail = rules_.Target().name, .iconText = kSoloIcon};
+        return {.label = L"Solo", .iconText = kSoloIcon};
     }
 
     void Run(HWND foreground) override {
@@ -144,7 +144,12 @@ private:
         news_ = Fmt(L" on for %ls (pid %u);", target.path.empty() ? target.name.c_str() : target.path.c_str(), target.pid);
         if (Act(l, true)) {
             WatchTarget();
-            services_.notices.Show({target.name, L"Solo", target.path, kHeadphone, ui::Notice::Tone::Plain, window});
+            services_.notices.Show({.title = target.name,
+                                    .text = L"Solo",
+                                    .iconPath = target.path,
+                                    .tone = ui::Notice::Tone::Plain,
+                                    .window = window,
+                                    .iconText = kSoloIcon});
         } else {
             // Without a record of what to restore, a crash would leave every program silent.
             targetEnd_.reset();
