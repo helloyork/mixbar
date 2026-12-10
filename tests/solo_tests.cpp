@@ -110,11 +110,15 @@ TEST(TheSectorShowsWhoseSoloItIs) {
     Bench b;
     b.sessions->Play(kGame, 1);
     wheel::Item item = b.Solo().Describe(kWindow);
-    CHECK(!item.on && item.detail.empty());
+    // Solo is written S, as on mixing desks, and not with the headphones, which are a kind of device.
+    CHECK(!item.on && item.detail.empty() && item.iconText == kSoloIcon && !item.glyph);
     b.Press(1, kGame);
     item = b.Solo().Describe(nullptr);
-    CHECK(item.on && item.detail == kGame);
+    CHECK(item.on && item.detail == kGame && item.iconText == kSoloIcon && !item.glyph);
     CHECK(b.sectorsChanged == 1);
+    // The card shows the program's picture, and Solo's letter where there is none.
+    const ui::Notice& card = b.notices.shown.back();
+    CHECK(card.text == L"Solo" && card.iconPath == kGame && card.iconText == kSoloIcon && !card.glyph);
 }
 
 TEST(WhatWasMutedBeforeSoloStaysMuted) {
