@@ -15,12 +15,18 @@ public:
     void Remove();
     // Call when the owner gets the TaskbarCreated message: Explorer restarted and lost the icon.
     void Restore();
+    // The item 登录时启动: whether there is a task that starts Mixbar at sign-in (src/core/logon_task.h), whether signing in
+    // starts it now, and whether this Mixbar may change that (only an elevated one may).
+    struct AtLogon {
+        bool shown = false, on = false, changeable = false;
+    };
+
     // Shows the context menu and returns the chosen command id, or 0.
-    UINT ShowMenu(POINT at);
+    UINT ShowMenu(POINT at, const AtLogon& atLogon);
 
     static UINT TaskbarCreatedMessage();
 
-    enum Command : UINT { kExit = 100 };
+    enum Command : UINT { kExit = 100, kAtLogon = 101 };
 
 private:
     HWND owner_ = nullptr;

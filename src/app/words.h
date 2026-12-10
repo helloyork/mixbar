@@ -24,6 +24,8 @@ ui::Notice HotkeyInvalid(const std::wstring& text, const std::wstring& used);
 ui::Notice HotkeyTaken();
 // "wheel.sectors" in settings.json names something that there is not.
 ui::Notice NoSuchSector(const std::wstring& id);
+// The tray's 登录时启动 was chosen, and the task could not be changed.
+ui::Notice AtLogonNotChanged();
 
 // Each of the above, for looking at them.
 std::vector<ui::Notice> All();
@@ -32,7 +34,6 @@ std::vector<ui::Notice> All();
 std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay);
 
 // In message boxes.
-inline constexpr wchar_t kRunning[] = L"Mixbar 已在运行";
 inline constexpr wchar_t kNoHotkeys[] = L"无法安装键盘钩子，热键不可用";
 std::wstring CannotStart(const std::wstring& log);
 

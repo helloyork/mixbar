@@ -1,85 +1,15 @@
 #include "app/tray.h"
 
-#include <d2d1.h>
-#include <dwrite.h>
 #include <shellapi.h>
-#include <wrl/client.h>
-
-#include <algorithm>
 
 namespace mixbar {
 
-using Microsoft::WRL::ComPtr;
-
 namespace {
 
-// A violet rounded square with a white speaker glyph, drawn at the tray's own size so it is crisp
-// at any scale. No .ico file to keep in step.
-HICON MakeIcon() {
+// Mixbar's mark from the resources (res/mixbar.ico, drawn by tools/icon), at the size the tray wants at this scale.
+HICON LoadMark() {
     const int n = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bi.bmiHeader.biWidth = n;
-    bi.bmiHeader.biHeight = -n;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    bi.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    HDC screen = GetDC(nullptr);
-    HDC dc = CreateCompatibleDC(screen);
-    HBITMAP color = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-    ReleaseDC(nullptr, screen);
-    if (!color) {
-        DeleteDC(dc);
-        return nullptr;
-    }
-    HGDIOBJ old = SelectObject(dc, color);
-
-    ComPtr<ID2D1Factory> d2d;
-    ComPtr<IDWriteFactory> dw;
-    ComPtr<ID2D1DCRenderTarget> rt;
-    const auto props = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-    RECT rc{0, 0, n, n};
-    if (SUCCEEDED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf())) &&
-        SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                      reinterpret_cast<IUnknown**>(dw.GetAddressOf()))) &&
-        SUCCEEDED(d2d->CreateDCRenderTarget(&props, &rt)) && SUCCEEDED(rt->BindDC(dc, &rc))) {
-        rt->BeginDraw();
-        rt->Clear(D2D1::ColorF(0, 0, 0, 0));
-        ComPtr<ID2D1SolidColorBrush> brush;
-        rt->CreateSolidColorBrush(D2D1::ColorF(0x6D5DFC), &brush);
-        const float f = static_cast<float>(n);
-        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, f - 0.5f, f - 0.5f), f * 0.24f, f * 0.24f),
-                                 brush.Get());
-        ComPtr<IDWriteTextFormat> tf;
-        // Segoe MDL2 Assets has the glyph on Windows 10 and 11 alike.
-        dw->CreateTextFormat(L"Segoe MDL2 Assets", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                             DWRITE_FONT_STRETCH_NORMAL, f * 0.62f, L"", &tf);
-        if (tf) {
-            tf->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-            tf->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            brush->SetColor(D2D1::ColorF(1, 1, 1, 1));
-            rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            const wchar_t glyph = 0xE767;  // Volume
-            rt->DrawTextW(&glyph, 1, tf.Get(), D2D1::RectF(0, 0, f, f), brush.Get());
-        }
-        rt->EndDraw();
-    }
-    GdiFlush();
-    // Icons want straight alpha; Direct2D drew premultiplied.
-    auto* px = static_cast<BYTE*>(bits);
-    for (int i = 0; i < n * n; ++i, px += 4)
-        if (px[3] && px[3] < 255)
-            for (int c = 0; c < 3; ++c) px[c] = static_cast<BYTE>(std::min(255, px[c] * 255 / px[3]));
-    SelectObject(dc, old);
-    DeleteDC(dc);
-    HBITMAP mask = CreateBitmap(n, n, 1, 1, nullptr);
-    ICONINFO ii{TRUE, 0, 0, mask, color};
-    HICON icon = CreateIconIndirect(&ii);
-    DeleteObject(mask);
-    DeleteObject(color);
-    return icon;
+    return static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, n, n, LR_DEFAULTCOLOR));
 }
 
 NOTIFYICONDATAW Data(HWND owner) {
@@ -100,7 +30,7 @@ UINT Tray::TaskbarCreatedMessage() {
 bool Tray::Add(HWND owner, const std::wstring& tip) {
     owner_ = owner;
     tip_ = tip;
-    if (!icon_) icon_ = MakeIcon();
+    if (!icon_) icon_ = LoadMark();
     NOTIFYICONDATAW nid = Data(owner_);
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = kCallback;
@@ -125,10 +55,13 @@ void Tray::Remove() {
     owner_ = nullptr;
 }
 
-UINT Tray::ShowMenu(POINT at) {
+UINT Tray::ShowMenu(POINT at, const AtLogon& atLogon) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Mixbar");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (atLogon.shown)
+        AppendMenuW(menu, MF_STRING | (atLogon.on ? MF_CHECKED : MF_UNCHECKED) | (atLogon.changeable ? 0 : MF_GRAYED), kAtLogon,
+                    L"登录时启动");
     AppendMenuW(menu, MF_STRING, kExit, L"退出");
     // The menu only dismisses on an outside click if its owner is in front.
     SetForegroundWindow(owner_);

@@ -7,6 +7,11 @@
 # that somebody is using: it refuses to load anywhere but in a virtual machine.
 #
 # Everything here belongs to the desktop in use, so run the checks as the signed-in user, in their session.
+#
+# Mixbar elevated, as the installed one runs: run the check elevated (a task with the highest run level, the user an
+# administrator). The Mixbar it starts is elevated with it, and its keys and clicks reach windows of every level. The
+# programs it puts in front are started as the user's own are, not elevated (Start-Program). Not elevated, the check
+# drives a Mixbar that is not elevated either, and cannot reach an elevated window.
 # ASCII only: Windows PowerShell reads a file without a byte order mark in the code page of the machine.
 param(
     [Parameter(Mandatory)][string]$Bin,
@@ -18,6 +23,7 @@ if ($model -notmatch 'Virtual|VMware|KVM|QEMU') { throw "this is $model, not a v
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition ([IO.File]::ReadAllText("$PSScriptRoot\desk.cs"))
 [Desk]::Aware()
 $VK = @{ Win = 0x5B; Shift = 0xA0; Ctrl = 0xA2; Esc = 0x1B; Enter = 0x0D; I = 0x49; J = 0x4A; K = 0x4B; L = 0x4C; X = 0x58; Z = 0x5A }
+$Elevated = [Desk]::Elevation($PID) -match '^elevated'
 
 # ---- what was seen
 
@@ -67,6 +73,7 @@ function Start-Mixbar {
     Start-Process "$Bin\mixbar.exe" -WorkingDirectory $env:USERPROFILE
     if (-not (Wait-For { Find-Mixbar } 15000)) { throw 'Mixbar did not start' }
     Start-Sleep -Milliseconds 1000
+    Note "Mixbar runs, $([Desk]::Elevation($script:mixbar.Id))"
 }
 function Stop-Mixbar { & "$Bin\mixbar.exe" --quit | Out-Null; Wait-For { -not (Get-Process mixbar -ErrorAction SilentlyContinue) } 8000 }
 # Before Mixbar starts: the panels that are open, and where each is, as x, y, width, height in pixels of this screen. With
@@ -125,10 +132,27 @@ function Start-Program([string]$name, [string]$arguments = '') {
         Add-Type -TypeDefinition ([IO.File]::ReadAllText("$PSScriptRoot\program.cs")) -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly "$Tones\$name.exe" -OutputType WindowsApplication
     }
     Remove-Item "$Out\$name.txt" -ErrorAction SilentlyContinue
-    $p = Start-Process "$Tones\$name.exe" "--text `"$Out\$name.txt`" $arguments" -PassThru
+    $line = "--text `"$Out\$name.txt`" $arguments"
+    $p = if ($Elevated) { Start-AsUser "$Tones\$name.exe" $line } else { Start-Process "$Tones\$name.exe" $line -PassThru }
     $null = Wait-For { Test-Path "$Out\$name.txt" } 15000
     $p.Refresh()
     Set-Front $p.MainWindowHandle
+    $p
+}
+# From an elevated check, a program as the user starts it, not elevated: through Task Scheduler, with the lowest run
+# level. The task stays; the machine is thrown away afterwards.
+function Start-AsUser([string]$file, [string]$arguments) {
+    $task = 'MixbarCheck-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+    $action = New-ScheduledTaskAction -Execute $file -Argument $arguments
+    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Force | Out-Null
+    $before = @(Get-Process | Where-Object { $_.Path -eq $file } | ForEach-Object { $_.Id })
+    Start-ScheduledTask -TaskName $task
+    $new = { @(Get-Process | Where-Object { $_.Path -eq $file -and $before -notcontains $_.Id })[0] }
+    $null = Wait-For { & $new } 15000
+    $p = & $new
+    if (-not $p) { throw "$file did not start as the user" }
+    Note "$(Split-Path $file -Leaf) runs as the user, $([Desk]::Elevation($p.Id))"
     $p
 }
 # Puts a window in front the way a person does, with a click on its title bar. Windows lets no program do it unasked.

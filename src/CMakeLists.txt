@@ -16,3 +16,7 @@ add_executable(mixbar WIN32
     ${PROJECT_SOURCE_DIR}/res/mixbar.manifest)
 target_link_libraries(mixbar PRIVATE wheel mixbar_core mixbar_audio mixbar_ui mixbar_overlay mixbar_features mixbar_widgets
     d2d1 dwrite imm32 shell32 user32 gdi32)
+target_include_directories(mixbar PRIVATE ${PROJECT_SOURCE_DIR}/res)  # for the icon
+
+# The installer, which carries the mixbar.exe above.
+add_subdirectory(setup)

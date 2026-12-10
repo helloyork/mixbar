@@ -62,7 +62,8 @@ TEST(AppSpeaksInTheHouseStyle) {
     const std::vector<ui::Notice> all = words::All();
     CHECK(all.size() >= 10);
     for (const ui::Notice& n : all) CHECK(!n.title.empty() && !n.text.empty() && InTheHouseStyle(n.title) && InTheHouseStyle(n.text));
-    CHECK(InTheHouseStyle(words::kRunning) && InTheHouseStyle(words::kNoHotkeys) && InTheHouseStyle(words::TrayTip(L"A", L"B")));
+    CHECK(InTheHouseStyle(words::kNoHotkeys) && InTheHouseStyle(words::TrayTip(L"A", L"B")));
+    CHECK(Is(words::AtLogonNotChanged(), L"登录时启动", L"更改失败"));
     // A box that stays until it is answered may say it in a sentence, and says where to look.
     CHECK(words::CannotStart(L"D:\\x\\mixbar.log").find(L"D:\\x\\mixbar.log") != std::wstring::npos);
 }

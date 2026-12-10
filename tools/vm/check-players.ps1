@@ -23,7 +23,8 @@ try {
         $app = 'Edge'
         $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
         Note "the player of Windows does not play ($(Get-Media)); on to $edge"
-        Start-Process $edge "--no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --user-data-dir=`"$Out\edge`" `"file:///$($Page -replace '\\', '/')`""
+        $line = "--no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required --user-data-dir=`"$Out\edge`" `"file:///$($Page -replace '\\', '/')`""
+        if ($Elevated) { $null = Start-AsUser $edge $line } else { Start-Process $edge $line }
         $null = Wait-For { (Get-Media) -match 'Playing' } 40000
         Look 'players-edge' 'Edge with the page'
     }
