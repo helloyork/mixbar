@@ -141,7 +141,7 @@ function Get-Rail([string[][]]$groups) {
     foreach ($id in @($at.Keys)) { $at[$id] -= $half }
     $at
 }
-$rail = Get-Rail @(@('volume', 'output', 'media'), @('who', 'noise'), @('replay'), @('widgets'))
+$rail = Get-Rail @(@('volume', 'output', 'media'), @('who', 'noise'), @('replay'), @('widgets'), @('settings'))
 # On a title bar, from the right edge of the panel and from its top.
 $chevron = 50; $bar = 20
 
@@ -310,7 +310,7 @@ function Test-Day {
     Leave; Picture '7-overlay-empty'
     foreach ($id in $rail.Keys) { Click-Rail $id }
     $open = @((State).overlay.open)
-    Check 'the rail opens every panel' ($open.Count -eq 7) ($open -join ' ')
+    Check 'the rail opens every panel' ($open.Count -eq $rail.Count) ($open -join ' ')
     Start-Sleep -Seconds 4
     Leave; Picture '8-everything'
     Choose 'replay.save' $game 900
@@ -329,7 +329,7 @@ function Test-Day {
     $wider = Place 'noise'
     Check 'and made wider' ($wider.w -gt $moved.w -and $wider.h -eq $moved.h -and $wider.x -eq $moved.x) "$($moved.w) to $($wider.w)"
     Leave; Picture '10-arranged'
-    Say-Held 'the overlay with seven panels on the screen' 10
+    Say-Held 'the overlay with every panel on the screen' 10
     Hook 6
     Check 'Esc puts it away' (-not (Seen))
     Say-Held 'the same out of sight' 10
@@ -342,7 +342,7 @@ function Test-Day {
     [void](LogSince)
     Start-Mixbar
     $log = LogSince
-    Check 'it starts again, and every panel goes on before anybody looks' ([regex]::Matches($log, 'panel \S+ starts; it was open').Count -eq 7 -and -not (Seen))
+    Check 'it starts again, and every panel goes on before anybody looks' ([regex]::Matches($log, 'panel \S+ starts; it was open').Count -eq $rail.Count -and -not (Seen))
     Check 'the widget is still hidden' ($log -match '1 widgets, hidden')
     Hook 5 $game
     Check 'the hotkey shows the overlay' (Seen)

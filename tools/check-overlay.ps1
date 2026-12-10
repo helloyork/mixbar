@@ -82,7 +82,23 @@ public static class Win {
     [DllImport("user32")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    [DllImport("kernel32")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+    [DllImport("kernel32")] static extern bool QueryThreadCycleTime(IntPtr thread, out ulong cycles);
+    [DllImport("kernel32")] static extern IntPtr GetCurrentThread();
     public static void Aware() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
+    public static double Cycles(IntPtr process) { ulong n; QueryProcessCycleTime(process, out n); return n; }
+    // That a running thread counts in a millisecond: the most of a few tries, as another thread may get in between.
+    public static double CyclesPerMs() {
+        double most = 0;
+        for (int i = 0; i < 9; ++i) {
+            ulong a, b; QueryThreadCycleTime(GetCurrentThread(), out a);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (clock.Elapsed.TotalMilliseconds < 4) { }
+            QueryThreadCycleTime(GetCurrentThread(), out b);
+            most = Math.Max(most, (b - a) / clock.Elapsed.TotalMilliseconds);
+        }
+        return most;
+    }
     // The overlay and the notices have the same class; the overlay is as high as the screen.
     public static IntPtr Find(int pid, string cls, int height) {
         IntPtr found = IntPtr.Zero;
@@ -214,11 +230,12 @@ function Place([string]$id) {
 $px = 100; $py = 12  # where panels are
 $volumeAt = "$px,$py 575x400"
 $panelAt = "$volumeAt open"
-# The middle of the n-th button of the rail, from 0. It is in the middle of the left edge: seven buttons of 58 with 2
-# between them, and a line of 9 (and 2 more) after the third, the fifth and the sixth. It moves when a panel is added.
+# The middle of the n-th button of the rail, from 0. It is in the middle of the left edge: eight buttons of 58 with 2
+# between them, and a line of 9 (and 2 more) after the third, the fifth, the sixth and the seventh; the eighth is the gear
+# of the settings. It moves when a panel is added.
 function RailPoint([int]$i) {
-    $lines = @(3, 5, 6 | Where-Object { $i -ge $_ }).Count
-    @(50, [int](1080 / 2 - 463 / 2 + 35 + 60 * $i + 11 * $lines))
+    $lines = @(3, 5, 6, 7 | Where-Object { $i -ge $_ }).Count
+    @(50, [int](1080 / 2 - 534 / 2 + 35 + 60 * $i + 11 * $lines))
 }
 function Click([int]$x, [int]$y) { Assert-Sound $heard; $h = Overlay; [Win]::Move($h, $x, $y, $false); [Win]::Down($h, $x, $y); [Win]::Up($h, $x, $y); Start-Sleep -Milliseconds 500 }
 # The pointer beside everything, so that the strips may move.
@@ -293,7 +310,7 @@ try {
     Start-Mixbar
     $log = LogSince
     Check 'the panel that was open runs before the overlay is shown' (($log -match 'panel volume starts; it was open') -and -not (Seen))
-    Check 'the others do not' (-not ($log -match 'panel (output|media|who|noise|replay|widgets) starts'))
+    Check 'the others do not' (-not ($log -match 'panel (output|media|who|noise|replay|widgets|settings) starts'))
     Hook 5 (GameWindow)
     Check 'the hotkey shows the overlay' (Seen)
     Check 'on the screen it was told' ((LogSince) -match 'overlay shown on 1920x1080 at 96 dpi')
@@ -426,6 +443,44 @@ try {
     Expect-Told 'previous' 156 124 { param($c) $c -eq 'previous' }
     Expect-Told 'a click in the middle of the position, of 10 minutes' 190 176 { param($c) $c -match '^seek (\d+)$' -and [Math]::Abs([int]$Matches[1] - 300000) -lt 6000 }
     Leave; [Win]::Shot((Overlay), "$Work\12-sought.png")
+    Check 'Mixbar ends' (Stop-Mixbar)
+
+    Say '-- the settings and the background'
+    Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value '{ "overlay": { "open": [] } }'
+    Start-Mixbar
+    Hook 5 (GameWindow)
+    Check 'the overlay is dimmed' ((LogSince) -match 'overlay shown on 1920x1080 at 96 dpi, over')
+    $at = RailPoint 7; Click $at[0] $at[1]
+    Check 'the gear at the bottom of the rail opens the settings' (((LogSince) -match 'panel settings starts') -and @((State).open) -contains 'settings')
+    $s = (State).places[0].panels | Where-Object { $_.id -eq 'settings' }
+    # The choice is at the right end of the first line: dim the left half, blur the right one, each 54 wide.
+    $right = $s.x + $s.w - 14; $line = $s.y + 40 + 16
+    Leave; [Win]::Shot((Overlay), "$Work\13-settings.png")
+    Say 'look  13-settings.png must show: the gear filled at the bottom of the rail, below a line; the settings with one line, the left half of its choice taken'
+    Click ($right - 28) $line
+    $log = LogSince
+    Check 'blur is taken at once on this computer, which has a discrete GPU' (($log -match 'gpu: .*there is a discrete one') -and ($log -match 'overlay background now blur, blurred')) (($log -split "`n" | Where-Object { $_ -match 'gpu:|background' }) -join ' / ')
+    $settings = [IO.File]::ReadAllText("$data\settings.json") | ConvertFrom-Json
+    Check 'and kept in settings.json, next to what was there' ($settings.overlay.background -eq 'blur' -and $settings.media.player -eq 'Mixbar.Test.Overlay')
+    Leave; [Win]::Shot((Overlay), "$Work\14-blur.png")
+    Say 'look  14-blur.png must show: the right half taken, and no question (the blur itself is DWM''s, and not in a picture of the window)'
+    $perMs = [Win]::CyclesPerMs()
+    $p = $script:mixbar
+    $cycles = [Win]::Cycles($p.Handle); Start-Sleep -Seconds 10
+    $p.Refresh(); $shown = (([Win]::Cycles($p.Handle) - $cycles) / $perMs); $threadsShown = $p.Threads.Count
+    Hook 6
+    Check 'Esc puts it away, and the blur with it' (-not (Seen) -and (LogSince) -match 'overlay put away')
+    Start-Sleep -Seconds 1
+    $cycles = [Win]::Cycles($p.Handle); Start-Sleep -Seconds 10
+    $p.Refresh(); $away = (([Win]::Cycles($p.Handle) - $cycles) / $perMs)
+    Say ('note  blurred, with the settings open: {0:0.00} ms of CPU in 10 s shown, {1:0.00} ms in 10 s away; {2} threads shown, {3} away' -f $shown, $away, $threadsShown, $p.Threads.Count)
+    Check 'nothing runs once it is away' ($away -lt 1) ('{0:0.00} ms' -f $away)
+    Hook 5 (GameWindow)
+    Check 'it comes back blurred' ((LogSince) -match 'overlay shown on 1920x1080 at 96 dpi, blurred')
+    Click ($right - 82) $line
+    $settings = [IO.File]::ReadAllText("$data\settings.json") | ConvertFrom-Json
+    Check 'dim while it is shown: at once, and kept' (((LogSince) -match 'overlay background now dim') -and $settings.overlay.background -eq 'dim')
+    Hook 6
     Check 'Mixbar ends' (Stop-Mixbar)
 } catch {
     $script:wrong++
