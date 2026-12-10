@@ -14,6 +14,7 @@
 | --- | --- | --- |
 | `wheel.sectors` | 轮盘上的扇区，从正上方起顺时针，最多 8 个：`output`、`media.play_pause`、`media.next`、`media.previous`、`solo`、`mute.foreground`、`widgets`、`replay.save`、`overlay`、`who` | [轮盘和热键](wheel.md#扇区)中的 8 个 |
 | `overlay.hotkey` | 叠层的热键：`ctrl`、`alt`、`shift`、`win` 加一个字母、数字或 F1～F24；`none` 表示不使用热键 | `win+shift+x` |
+| `mute.hotkey` | 静音前台应用的热键，写法同 `overlay.hotkey`；`none` 表示不使用热键，Win+Shift+M 交还 Windows（还原最小化的窗口） | `win+shift+m` |
 | `overlay.background` | 叠层背景：`dim`（变暗）或 `blur`（模糊），在「设置」面板上更改 | `dim` |
 | `output.skip` | 不参与轮盘切换的输出设备，在「输出设备」面板上更改 | 无 |
 | `media.player` | 轮盘控制的播放器，在「媒体」面板上更改 | 系统当前的播放器 |

@@ -8,6 +8,7 @@
 | 按住 Win+Shift+Z 并滚动滚轮 | 调节主音量，每格 1% |
 | Esc | 取消轮盘；收起叠层 |
 | Win+Shift+X | 打开或收起叠层，可以用 `settings.json` 的 `overlay.hotkey` 更改 |
+| Win+Shift+M | 静音前台应用，再按一次取消，不打开轮盘；与「静音应用」扇区相同。可以用 `settings.json` 的 `mute.hotkey` 更改 |
 
 未选择扇区时松开热键也是取消。轮盘的热键不能更改。
 
