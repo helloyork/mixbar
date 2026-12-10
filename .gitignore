@@ -8,6 +8,7 @@ CMakeUserPresets.json
 /CLAUDE.md
 /docs/plan/
 /.claude/
+/internal/
 
 # Editors and OS
 .vscode/
