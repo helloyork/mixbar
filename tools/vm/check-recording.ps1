@@ -177,10 +177,19 @@ try {
         $front = [Desk]::GetForegroundWindow()
         $window = @($shell.Windows() | Where-Object { $_.HWND -eq [int64]$front })[0]
         $selected = if ($window) { @($window.Document.SelectedItems() | ForEach-Object { $_.Path }) -join ', ' }
+        if (-not $window -and $Elevated) {
+            # An elevated check does not reach the shell's windows of a user who is not: the selection as UI Automation
+            # sees it, by name (Explorer may hide the extension).
+            Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+            $view = [Windows.Automation.AutomationElement]::FromHandle($front).FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::List)))
+            $names = if ($view) { @($view.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name }) }
+            if (@($names).Count -eq 1 -and ($names[0] -eq $file.Name -or $names[0] -eq $file.BaseName)) { $selected = $file.FullName } else { $selected = "by name: $($names -join ', ')" }
+        }
         Check 'the folder is in front' ([Desk]::ClassOf($front) -eq 'CabinetWClass') (Get-Front)
         Check 'with the file selected' ($selected -eq $file.FullName) "selected: $selected; saved: $($file.FullName)"
+        if ($Elevated) { Check 'Explorer is not elevated, Mixbar is' (([Desk]::Elevation([Desk]::PidOf($front)) -match '^not elevated') -and ([Desk]::Elevation($mixbar.Id) -match '^elevated')) "Explorer $([Desk]::Elevation([Desk]::PidOf($front))), Mixbar $([Desk]::Elevation($mixbar.Id))" }
         Look 'rec-folder' 'Explorer in front of everything, the file selected'
-        if ($window) { $window.Quit() }
+        if ($window) { $window.Quit() } elseif ([Desk]::ClassOf($front) -eq 'CabinetWClass') { $null = [Desk]::PostMessageW($front, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
         Remove-Item $file.FullName
     }
     Do-Part 'program' {

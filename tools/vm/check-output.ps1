@@ -21,7 +21,7 @@ try {
     Remove-Item "$MixbarData\settings.json", "$MixbarData\mixbar.log" -ErrorAction SilentlyContinue
     Start-Mixbar
     $log = Get-NewLog
-    Check 'Mixbar starts from a plain folder' ($log -match 'started; wheel on') $log
+    Check 'Mixbar starts from a plain folder' ($log -match 'started (with|without) full rights; wheel on') $log
     Check 'nothing in the log is a failure' ($log -notmatch 'fail|could not|cannot|0x8') ''
     Check 'the tray has its icon' ([Desk]::TrayIcon($hostWindow, 1) -match '^at ') ([Desk]::TrayIcon($hostWindow, 1))
 

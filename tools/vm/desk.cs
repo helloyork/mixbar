@@ -40,6 +40,7 @@ public static class Desk {
     // As a mouse reports it, not as a tablet does.
     public static void Nudge(int dx, int dy) { Send(new INPUT { mouse = new MOUSEINPUT { dx = dx, dy = dy, flags = 1 } }); }
     public static void Button(bool down) { Send(new INPUT { mouse = new MOUSEINPUT { flags = down ? 2u : 4u } }); }
+    public static void RightButton(bool down) { Send(new INPUT { mouse = new MOUSEINPUT { flags = down ? 8u : 0x10u } }); }
     public static void Wheel(int notches) { Send(new INPUT { mouse = new MOUSEINPUT { flags = 0x0800, data = notches * 120 } }); }
     public static void Glide(int x0, int y0, int x1, int y1, int ms) {
         int steps = Math.Max(1, ms / 15);
@@ -86,6 +87,59 @@ public static class Desk {
         RECT r;
         int hr = Shell_NotifyIconGetRect(ref i, out r);
         return hr < 0 ? "none, 0x" + hr.ToString("X8") : "at " + r.l + "," + r.t + " " + (r.r - r.l) + "x" + (r.b - r.t) + (hr == 1 ? ", in the overflow" : "");
+    }
+
+    // ---- a popup menu that is open, read from its window (UI Automation does not always see into one)
+    [DllImport("user32")] static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32", CharSet = CharSet.Unicode)] static extern int GetMenuStringW(IntPtr menu, uint item, StringBuilder s, int n, uint flags);
+    [DllImport("user32")] static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+    [DllImport("user32")] static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint item, out RECT r);
+    // "text|state|x,y,w,h" for each item; state has MF_GRAYED 1, MF_DISABLED 2, MF_CHECKED 8, MF_SEPARATOR 0x800.
+    public static string[] MenuItems(IntPtr menuWindow) {
+        IntPtr menu = SendMessageW(menuWindow, 0x01E1, IntPtr.Zero, IntPtr.Zero);  // MN_GETHMENU
+        if (menu == IntPtr.Zero) return new string[0];
+        int n = GetMenuItemCount(menu);
+        var items = new string[Math.Max(n, 0)];
+        for (int i = 0; i < n; i++) {
+            var text = new StringBuilder(256);
+            GetMenuStringW(menu, (uint)i, text, text.Capacity, 0x400);  // MF_BYPOSITION
+            uint state = GetMenuState(menu, (uint)i, 0x400);
+            RECT r;
+            GetMenuItemRect(IntPtr.Zero, menu, (uint)i, out r);
+            items[i] = text + "|" + state + "|" + r.l + "," + r.t + "," + (r.r - r.l) + "," + (r.b - r.t);
+        }
+        return items;
+    }
+
+    // ---- elevated or not
+    [DllImport("kernel32", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int size, out int used);
+    [DllImport("kernel32", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageNameW(IntPtr process, int flags, StringBuilder path, ref int size);
+    // The file a process runs from; unlike Process.Path this works for an elevated process too.
+    public static string ImageOf(int pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);
+        if (process == IntPtr.Zero) return "";
+        var path = new StringBuilder(1024);
+        int size = path.Capacity;
+        bool ok = QueryFullProcessImageNameW(process, 0, path, ref size);
+        CloseHandle(process);
+        return ok ? path.ToString() : "";
+    }
+    // "elevated" or "not elevated", with the kind of token: 1 nothing to elevate to, 2 elevated, 3 elevation held back.
+    public static string Elevation(int pid) {
+        IntPtr process = OpenProcess(0x1000, false, pid);  // PROCESS_QUERY_LIMITED_INFORMATION
+        if (process == IntPtr.Zero) return "unknown, " + Marshal.GetLastWin32Error();
+        IntPtr token;
+        if (!OpenProcessToken(process, 8, out token)) { int e = Marshal.GetLastWin32Error(); CloseHandle(process); return "unknown, " + e; }
+        int kind, elevated, used;
+        GetTokenInformation(token, 18, out kind, 4, out used);      // TokenElevationType
+        GetTokenInformation(token, 20, out elevated, 4, out used);  // TokenElevation
+        CloseHandle(token);
+        CloseHandle(process);
+        return (elevated != 0 ? "elevated" : "not elevated") + ", type " + kind;
     }
 
     // ---- the screen

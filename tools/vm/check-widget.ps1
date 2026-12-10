@@ -112,7 +112,8 @@ function Test-One {
     # ---- a program that fills the screen
     $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
     [IO.File]::WriteAllText("$Out\page.html", '<title>Film</title><body style="background:#204060;color:white;font:40px sans-serif">Film')
-    Start-Process $edge "--no-first-run --no-default-browser-check --user-data-dir=`"$Out\edge`" --window-position=300,200 --window-size=1300,700 --app=`"file:///$("$Out\page.html" -replace '\\', '/')`""
+    $line = "--no-first-run --no-default-browser-check --user-data-dir=`"$Out\edge`" --window-position=300,200 --window-size=1300,700 --app=`"file:///$("$Out\page.html" -replace '\\', '/')`""
+    if ($Elevated) { $null = Start-AsUser $edge $line } else { Start-Process $edge $line }
     $film = { @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Film' })[0] }
     $null = Wait-For { & $film } 30000
     Start-Sleep -Milliseconds 2500
