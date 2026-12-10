@@ -55,10 +55,13 @@ void Tray::Remove() {
     owner_ = nullptr;
 }
 
-UINT Tray::ShowMenu(POINT at) {
+UINT Tray::ShowMenu(POINT at, const AtLogon& atLogon) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Mixbar");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (atLogon.shown)
+        AppendMenuW(menu, MF_STRING | (atLogon.on ? MF_CHECKED : MF_UNCHECKED) | (atLogon.changeable ? 0 : MF_GRAYED), kAtLogon,
+                    L"登录时启动");
     AppendMenuW(menu, MF_STRING, kExit, L"退出");
     // The menu only dismisses on an outside click if its owner is in front.
     SetForegroundWindow(owner_);

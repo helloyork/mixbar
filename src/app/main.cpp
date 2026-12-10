@@ -25,6 +25,7 @@
 #include "audio/master_volume.h"
 #include "audio/sessions.h"
 #include "core/log.h"
+#include "core/logon_task.h"
 #include "core/reach.h"
 #include "core/store.h"
 #include "core/ui_thread.h"
@@ -52,6 +53,7 @@ constexpr wchar_t kHostClass[] = L"Mixbar.Host";
 constexpr wchar_t kDefaultChord[] = L"win+shift+z";
 constexpr wchar_t kDefaultOverlayHotkey[] = L"win+shift+x";
 constexpr UINT kMsgHook = WM_APP + 10;  // from the keyboard hook, see hook.h
+constexpr wchar_t kSingleton[] = L"Local\\Mixbar.Singleton";
 
 class AppShell : public Shell {
 public:
@@ -95,6 +97,7 @@ struct App {
     SectorAction* scrolled = nullptr;  // the sector whose candidate the centre shows instead of the volume
     std::vector<wheel::Item> items;    // what the wheel was last given, so that it is not redrawn for nothing
     wheel::Center center;
+    std::unique_ptr<logon_task::Scheduler> tasks;  // from the first time the tray menu opens
 };
 
 App* g_app = nullptr;
@@ -233,6 +236,24 @@ void OnHookEvent(App& app, wheel::Event event, LPARAM lp) {
     }
 }
 
+// The tray's 登录时启动: there when the installer's task is there for this user. Only an elevated Mixbar may change the
+// task, and never one that runs for a check.
+Tray::AtLogon AtLogonNow(App& app) {
+    if (!app.tasks) app.tasks = logon_task::OpenScheduler();
+    const std::optional<logon_task::Found> task = app.tasks->Read();
+    Tray::AtLogon a;
+    a.shown = task && _wcsicmp(task->user.c_str(), logon_task::OwnSid().c_str()) == 0;
+    a.on = a.shown && task->atLogon;
+    a.changeable = logon_task::OwnToken() == logon_task::Token::Elevated && CurrentReach() == Reach::Everything;
+    return a;
+}
+
+void SetAtLogon(App& app, bool on) {
+    const HRESULT hr = logon_task::SetAtLogon(*app.tasks, on);
+    Log(L"tray: signing in %ls Mixbar from now on: 0x%08X", on ? L"starts" : L"no longer starts", static_cast<unsigned>(hr));
+    if (FAILED(hr)) app.notices.Show(words::AtLogonNotChanged());
+}
+
 LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     App* app = g_app;
     if (app && msg == Tray::TaskbarCreatedMessage()) {
@@ -247,7 +268,10 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!app) return 0;
         if (LOWORD(lp) == WM_CONTEXTMENU) {
             const POINT at{GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};
-            if (app->tray.ShowMenu(at) == Tray::kExit) DestroyWindow(hwnd);
+            const Tray::AtLogon atLogon = AtLogonNow(*app);
+            const UINT chosen = app->tray.ShowMenu(at, atLogon);
+            if (chosen == Tray::kExit) DestroyWindow(hwnd);
+            else if (chosen == Tray::kAtLogon) SetAtLogon(*app, !atLogon.on);
         } else if (LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT) {
             app->overlay->ToggleFromTray();
         }
@@ -287,19 +311,70 @@ bool Flag(const std::vector<std::wstring>& args, const wchar_t* name) {
     return false;
 }
 
-// --quit: asks a running Mixbar to exit and waits for it, so a fresh build can replace the exe.
+// --quit: asks a running Mixbar to exit and waits for it, so a fresh build can replace the exe. An elevated Mixbar takes
+// the message from here too (see Run); waiting for it goes by its window when its process cannot be opened from here.
 int QuitRunning() {
     const HWND h = FindWindowW(kHostClass, nullptr);
     if (!h) return 1;
     DWORD pid = 0;
     GetWindowThreadProcessId(h, &pid);
     HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
-    PostMessageW(h, WM_CLOSE, 0, 0);
+    if (!PostMessageW(h, WM_CLOSE, 0, 0)) {
+        if (process) CloseHandle(process);
+        return 2;
+    }
     if (process) {
         WaitForSingleObject(process, 5000);
         CloseHandle(process);
+    } else {
+        for (const ULONGLONG end = GetTickCount64() + 5000; IsWindow(h) && GetTickCount64() < end;) Sleep(20);
     }
     return 0;
+}
+
+// Another Mixbar of this user in this session, elevated or not. The mutex of an elevated one cannot be opened from a
+// process that is not, which says just as well that it is there.
+bool OtherMixbarRunning() {
+    if (FindWindowW(kHostClass, nullptr)) return true;
+    if (const HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, kSingleton)) {
+        CloseHandle(m);
+        return true;
+    }
+    return GetLastError() == ERROR_ACCESS_DENIED;
+}
+
+// Started by hand without arguments (from Start, after installing) and not elevated, while the installer's task is
+// there for this user and this very file: the task starts Mixbar with the user's full rights and without a prompt,
+// and this one ends. Otherwise, or when the task does not bring Mixbar up, this one goes on as it is.
+bool HandOverToTask() {
+    logon_task::Situation s;
+    s.token = logon_task::OwnToken();
+    s.othersRunning = OtherMixbarRunning();
+    std::unique_ptr<logon_task::Scheduler> tasks;
+    // Task Scheduler is only asked when its answer can make a difference.
+    if (s.token == logon_task::Token::Limited && !s.othersRunning) {
+        tasks = logon_task::OpenScheduler();
+        s.task = tasks->Read();
+    }
+    s.user = logon_task::OwnSid();
+    s.self = logon_task::OwnPath();
+    std::wstring why;
+    if (logon_task::Decide(s, &why) == logon_task::Start::Here) {
+        Log(L"started by hand, and runs here: %ls", why.c_str());
+        return false;
+    }
+    if (const HRESULT hr = tasks->Run(); FAILED(hr)) {
+        Log(L"the task %ls did not start (0x%08X); Mixbar runs here, without full rights", logon_task::kName,
+            static_cast<unsigned>(hr));
+        return false;
+    }
+    for (const ULONGLONG end = GetTickCount64() + 10000; GetTickCount64() < end; Sleep(50))
+        if (OtherMixbarRunning()) {
+            Log(L"started by hand; the task %ls started Mixbar with full rights, and this one ends", logon_task::kName);
+            return true;
+        }
+    Log(L"the task %ls did not bring Mixbar up within 10 s; it runs here, without full rights", logon_task::kName);
+    return false;
 }
 
 // --aim <degrees>: where the preview modes point the direction indicator; negative for nowhere.
@@ -459,9 +534,13 @@ void GoAheadOfOthers() {
 }
 
 int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
-    HANDLE singleton = checks.separate ? nullptr : CreateMutexW(nullptr, TRUE, L"Local\\Mixbar.Singleton");
-    if (singleton && GetLastError() == ERROR_ALREADY_EXISTS) {
-        MessageBoxW(nullptr, words::kRunning, L"Mixbar", MB_OK | MB_ICONINFORMATION);
+    // One Mixbar at a time; a second one ends without a word, so that starting it from Start while it runs shows
+    // nothing new. The mutex of an elevated Mixbar cannot be taken by one that is not: that is "running" as well.
+    HANDLE singleton = checks.separate ? nullptr : CreateMutexW(nullptr, TRUE, kSingleton);
+    if (const DWORD made = GetLastError();
+        !checks.separate && (made == ERROR_ALREADY_EXISTS || (!singleton && made == ERROR_ACCESS_DENIED))) {
+        Log(L"another Mixbar is running; this one ends");
+        if (singleton) CloseHandle(singleton);
         return 0;
     }
 
@@ -486,6 +565,12 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     // TaskbarCreated broadcast that tells us to put the tray icon back after Explorer restarts.
     app.host = CreateWindowExW(WS_EX_TOOLWINDOW, kHostClass, L"Mixbar", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr,
                                instance, nullptr);
+    // An elevated Mixbar still hears the three messages that come to it from other processes: Explorer's about the tray
+    // icon, and its TaskbarCreated after a restart, and the WM_CLOSE of a --quit from a shell that is not elevated. On
+    // this window and for these alone; Windows blocks the rest from processes with lower rights, as it should.
+    for (const UINT crossing : {static_cast<UINT>(Tray::kCallback), Tray::TaskbarCreatedMessage(), static_cast<UINT>(WM_CLOSE)})
+        if (app.host && !ChangeWindowMessageFilterEx(app.host, crossing, MSGFLT_ALLOW, nullptr))
+            Log(L"could not let message 0x%X through to the host window (%u)", crossing, GetLastError());
 
     wheel::ParseChord(kDefaultChord, &app.chord);
     app.services.sectorsChanged = [&app] {
@@ -537,8 +622,9 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
         MessageBoxW(nullptr, words::kNoHotkeys, L"Mixbar", MB_OK | MB_ICONWARNING);
     }
     app.tray.Add(app.host, words::TrayTip(chordText, overlayText));
-    Log(L"Mixbar %hs started; wheel on %ls, overlay on %ls", MIXBAR_VERSION, chordText.c_str(),
-        hotkeys.empty() ? L"no hotkey" : overlayText.c_str());
+    Log(L"Mixbar %hs started %ls; wheel on %ls, overlay on %ls; command line %ls", MIXBAR_VERSION,
+        logon_task::OwnToken() == logon_task::Token::Elevated ? L"with full rights" : L"without full rights", chordText.c_str(),
+        hotkeys.empty() ? L"no hotkey" : overlayText.c_str(), GetCommandLineW());
     app.settings.OnLost([&app](unsigned long error) { app.notices.Show(words::NotSaved(words::Kept::Settings, error)); });
     app.state.OnLost([&app](unsigned long error) { app.notices.Show(words::NotSaved(words::Kept::Layout, error)); });
     app.overlay->StartPanels();
@@ -592,6 +678,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (GetFullPathNameW(data->c_str(), MAX_PATH, full, nullptr)) SetDataDir(full);
     }
     LogInit(DataDir() + L"\\mixbar.log");
+    if (args.empty() && HandOverToTask()) {
+        CoUninitialize();
+        return 0;
+    }
     if (!args.empty())
         Log(L"started for a check; %ls", CurrentReach() == Reach::OwnOnly
                                              ? L"the output device, the master volume and what others play stay as they are"

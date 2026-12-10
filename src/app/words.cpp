@@ -51,6 +51,10 @@ ui::Notice NoSuchSector(const std::wstring& id) {
     return Say(L"未知扇区「" + id + L"」", L"settings.json 的 wheel.sectors", kUnknown);  // the glyph it has on the wheel
 }
 
+ui::Notice AtLogonNotChanged() {
+    return Say(L"登录时启动", L"更改失败");
+}
+
 std::vector<ui::Notice> All() {
     using Trouble = Store::Trouble;
     return {Files(Trouble::Broken, 3, Trouble::None),
@@ -62,7 +66,8 @@ std::vector<ui::Notice> All() {
             NotSaved(Kept::Layout, ERROR_SHARING_VIOLATION),
             HotkeyInvalid(L"shift+m", L"Win+Shift+X"),
             HotkeyTaken(),
-            NoSuchSector(L"output.next")};
+            NoSuchSector(L"output.next"),
+            AtLogonNotChanged()};
 }
 
 std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay) {
