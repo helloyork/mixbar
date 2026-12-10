@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/log.h"
+#include "overlay/blur.h"
 #include "ui/theme.h"
 
 namespace mixbar::overlay {
@@ -76,8 +77,13 @@ HWND WorkedIn(HWND front) {
 
 }  // namespace
 
-Overlay::Overlay(Store& state, const Panels& panels) : panels_(panels), desk_(window_.GetScene(), state, panels) {
+Overlay::Overlay(Store& state, Panels& panels) : panels_(panels), desk_(window_.GetScene(), state, panels) {
     g_overlay = this;
+    panels_.ChosenBackground().onChanged = [this] {
+        if (!Shown()) return;  // it is looked at when the overlay comes up
+        ApplyBackground();
+        Log(L"overlay background now %ls%ls", NameOf(panels_.ChosenBackground().Get()), blurred_ ? L", blurred" : L"");
+    };
     desk_.onClickAway = [this] {
         if (!JustShown()) Hide();  // or it is the second half of a double click on what brought it up
     };
@@ -91,6 +97,7 @@ Overlay::Overlay(Store& state, const Panels& panels) : panels_(panels), desk_(wi
 
 Overlay::~Overlay() {
     StopPanels();
+    panels_.ChosenBackground().onChanged = nullptr;
     g_overlay = nullptr;
 }
 
@@ -120,6 +127,7 @@ void Overlay::Show(HWND front) {
     GetCursorPos(&at);
     place_ = PlaceOn(MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY));
     window_.SetBounds(place_.monitor, place_.screen.Scale());
+    ApplyBackground();
     desk_.Show(place_.screen, {place_.monitor.left, place_.monitor.top});
     window_.Show();
     shownAt_ = GetTickCount64();
@@ -127,8 +135,9 @@ void Overlay::Show(HWND front) {
     TakeFocus();
     ui::Call(onTakeEscape, window_.Handle(), from);
     WatchFront(true);
-    Log(L"overlay shown on %dx%d at %d dpi, over %ls%ls", place_.screen.width, place_.screen.height, place_.screen.dpi,
-        DescribeWindow(behind_).c_str(), GetForegroundWindow() == window_.Handle() ? L"" : L"; it did not get the focus");
+    Log(L"overlay shown on %dx%d at %d dpi%ls, over %ls%ls", place_.screen.width, place_.screen.height, place_.screen.dpi,
+        blurred_ ? L", blurred" : L"", DescribeWindow(behind_).c_str(),
+        GetForegroundWindow() == window_.Handle() ? L"" : L"; it did not get the focus");
 }
 
 void Overlay::Hide() {
@@ -136,6 +145,7 @@ void Overlay::Hide() {
     WatchFront(false);
     ui::Call(onTakeEscape, nullptr, nullptr);
     GiveFocusBack();
+    Blur(false);  // at once: a blur cannot fade, and one that stayed until the veil had gone would linger
     const float seconds = theme::Seconds(theme::kClose);
     desk_.Leave(seconds);
     Log(L"overlay put away");
@@ -150,8 +160,30 @@ void Overlay::Hide() {
 void Overlay::PutAway() {
     WatchFront(false);
     window_.GetScene().Cancel(std::exchange(fading_, 0));
+    Blur(false);
     desk_.Clear();
     window_.Hide();
+}
+
+// ---- the background
+
+void Overlay::ApplyBackground() {
+    BackgroundLook look = LookOf(panels_.ChosenBackground().Get());
+    // Without the blur, the lighter veil of a blur would leave the panels on a busy screen.
+    if (!Blur(look.blur)) look.veil = std::max(look.veil, LookOf(Background::Dim).veil);
+    desk_.SetVeil(look.veil);
+}
+
+bool Overlay::Blur(bool on) {
+    if (on == blurred_) return blurred_;
+    std::wstring why;
+    if (SetBlurBehind(window_.Handle(), on, &why)) {
+        blurred_ = on;
+        whyNot_.clear();
+    } else if (why != std::exchange(whyNot_, why)) {
+        Log(L"overlay: no blur behind it: %ls", why.c_str());  // once for each reason, not each time it comes up
+    }
+    return blurred_;
 }
 
 bool Overlay::JustShown() const {

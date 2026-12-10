@@ -59,7 +59,7 @@ private:
 Rail::Rail(const Panels& panels) {
     SetPadding(kAround);
     SetGap(kBetween);
-    for (const Intent intent : {Intent::Control, Intent::Diagnose, Intent::Capture, Intent::Watch}) {
+    for (const Intent intent : {Intent::Control, Intent::Diagnose, Intent::Capture, Intent::Watch, Intent::Settings}) {
         bool first = !buttons_.empty();
         for (const auto& panel : panels.All()) {
             if (panel->Info().intent != intent) continue;

@@ -1,5 +1,5 @@
 // The bar at the left edge of the overlay: a button for each panel, with its icon and its name, those for the same purpose
-// together. The button of an open panel is filled.
+// together, and the gear of the settings at the bottom. The button of an open panel is filled.
 #pragma once
 
 #include <functional>

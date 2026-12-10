@@ -17,8 +17,6 @@ using ui::Layer;
 using ui::PanelFrame;
 namespace theme = ui::theme;
 
-constexpr ui::Color kDim = ui::Black(0.45f);
-
 }  // namespace
 
 Desk::Desk(ui::Scene& scene, Store& state, const Panels& panels)
@@ -168,7 +166,7 @@ void Desk::Show(const Screen& screen, POINT origin) {
     shown_ = true;
 
     dim_ = &scene_.AddLayer();
-    dim_->SetFill(kDim);
+    dim_->SetFill(ui::Black(veil_));
     FadeIn(*dim_, seen);
     if (guests_) guests_->Come(scene_, screen, origin);
     if (!items_.empty()) {
@@ -214,6 +212,11 @@ void Desk::Arrange() {
         railLayer_->SetBounds({kMargin, (screen.h - height) / 2, kRailWidth, height});
     }
     for (Item* item : order_) item->frame->GlideTo(BoundsOf(*item), 0);
+}
+
+void Desk::SetVeil(float opacity) {
+    veil_ = opacity;
+    if (dim_) dim_->SetFill(ui::Black(veil_));
 }
 
 void Desk::Leave(float seconds) {

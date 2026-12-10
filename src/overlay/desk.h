@@ -52,6 +52,9 @@ public:
     void Clear();
     bool Shown() const { return shown_; }
 
+    // How dark the screen is under the rail and the panels, from 0 to 1. At once, also while it is shown.
+    void SetVeil(float opacity);
+
     // ---- What can be done to a panel from outside: by the rail, the wheel, another feature.
 
     // Opens it if it is closed, unfolds it if it is folded up, and brings it to the front.
@@ -118,6 +121,7 @@ private:
     bool shown_ = false;
     Screen screen_;
     Rect room_;
+    float veil_ = LookOf(Background::Dim).veil;
     ui::Layer* dim_ = nullptr;
     ui::Layer* railLayer_ = nullptr;
     Rail* rail_ = nullptr;

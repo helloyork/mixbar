@@ -45,6 +45,7 @@
 
 #include "core/json.h"
 #include "features/feature.h"
+#include "overlay/background.h"
 #include "ui/geometry.h"
 #include "ui/view.h"
 
@@ -56,6 +57,7 @@ enum class Intent {
     Diagnose,  // to find out who it is, or why
     Capture,   // to keep a piece of sound
     Watch,     // to have something in sight all the time
+    Settings,  // to set up Mixbar itself: the gear at the bottom of the rail
 };
 
 struct PanelInfo {
@@ -122,7 +124,8 @@ private:
     const PanelInfo info_;
 };
 
-// Every panel there is, in the order they have on the rail within their intent.
+// Every panel there is, in the order they have on the rail within their intent; and what the settings panel decides
+// for the overlay as a whole.
 class Panels {
 public:
     void Add(std::unique_ptr<Panel> panel) { all_.push_back(std::move(panel)); }
@@ -133,8 +136,12 @@ public:
         return nullptr;
     }
 
+    // The overlay's background as the user has chosen it: Dim until the settings panel says otherwise.
+    overlay::BackgroundChoice& ChosenBackground() { return background_; }
+
 private:
     std::vector<std::unique_ptr<Panel>> all_;
+    overlay::BackgroundChoice background_;
 };
 
 }  // namespace mixbar

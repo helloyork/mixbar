@@ -183,6 +183,34 @@ TEST(DeskTheRailOpensAndClosesPanels) {
     CHECK(s.Bounds(*s.a) == (Rect{100, 12, 360, 400}));
 }
 
+// The gear of the settings is the last button, whatever order the panels were added in.
+TEST(DeskTheSettingsAreAtTheBottomOfTheRail) {
+    DeskStage s;
+    Recorder* gear = s.Add({.id = L"settings", .title = L"设置", .glyph = 0xE713, .intent = Intent::Settings, .size = {380, 300}});
+    Recorder* watch = s.Add({.id = L"w", .title = L"丁", .glyph = 0xE718, .intent = Intent::Watch, .size = {300, 200}});
+    s.Restart();
+    s.Show();
+    s.Click(s.RailButton(4));
+    CHECK(s.desk->IsOpen(*gear) && !s.desk->IsOpen(*watch));
+    s.Click(s.RailButton(3));
+    CHECK(s.desk->IsOpen(*watch));
+}
+
+// What dims the screen is the layer at the back, and the background says how dark it is: at once, and the next time too.
+TEST(DeskTheVeilIsAsDarkAsItIsTold) {
+    DeskStage s;
+    s.Show();
+    const auto veil = [&] { return s.stage->scene.Layers().front()->Fill(); };
+    CHECK(veil() == ui::Black(LookOf(Background::Dim).veil));
+    s.desk->SetVeil(0.3f);
+    CHECK(veil() == ui::Black(0.3f));
+    s.Hide();
+    s.desk->SetVeil(0.2f);
+    CHECK(s.stage->scene.Layers().empty());
+    s.Show();
+    CHECK(veil() == ui::Black(0.2f));
+}
+
 TEST(DeskTheRailBringsACoveredPanelForward) {
     DeskStage s;
     s.Show();

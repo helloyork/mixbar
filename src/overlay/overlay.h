@@ -8,6 +8,10 @@
 // can refuse to hand over the focus. Then the overlay is there all the same: the mouse works on it, its first
 // click brings the focus, and Esc reaches it through the keyboard hook (onTakeEscape).
 //
+// The background is the one chosen in 设置 (Panels::ChosenBackground), at once, also while it is shown. A blur belongs to
+// the window: DWM blurs what is under it while it is shown and not a moment longer. It goes the moment the overlay is put
+// away, while the veil fades. Where Windows will not blur, the veil is as dark as without one.
+//
 // UI thread only.
 #pragma once
 
@@ -27,7 +31,7 @@ namespace mixbar::overlay {
 class Overlay {
 public:
     // Both outlive it, and no panel is added later.
-    Overlay(Store& state, const Panels& panels);
+    Overlay(Store& state, Panels& panels);
     ~Overlay();
     Overlay(const Overlay&) = delete;
     Overlay& operator=(const Overlay&) = delete;
@@ -66,6 +70,10 @@ public:
 
 private:
     bool JustShown() const;
+    // The chosen background on the window and the desk, while it is shown or about to be.
+    void ApplyBackground();
+    // Has DWM blur what is under the window, or stop. Returns whether it does now.
+    bool Blur(bool on);
     void TakeFocus();
     void GiveFocusBack();
     void PutAway();
@@ -82,7 +90,7 @@ private:
     Place PlaceOn(HMONITOR monitor) const;
 
     ui::Window window_;
-    const Panels& panels_;
+    Panels& panels_;
     Desk desk_;
     Place place_;
     std::optional<Screen> pretended_;
@@ -90,6 +98,8 @@ private:
     ULONGLONG shownAt_ = 0;       // GetTickCount64
     ui::Scene::Timer fading_ = 0;  // until the window can go
     HWINEVENTHOOK frontHook_ = nullptr;
+    bool blurred_ = false;  // DWM blurs what is under the window
+    std::wstring whyNot_;   // why it did not the last time it was asked to, if it did not
 };
 
 }  // namespace mixbar::overlay
