@@ -261,16 +261,20 @@ function Test-Panels {
     Click-Rail 'replay'
     Check 'starts' ((Get-Log) -match 'panel replay starts')
     $replay = Get-Place 'replay'
-    [void](Save-Shot 'replay-1-waits' $replay '等待 one 播放, all hatched, the button grey')
+    [void](Save-Shot 'replay-1-waits' $replay '等待 one 播放 where the wave would be, nothing drawn, the button grey, nothing under it')
     $other = Start-Tone 'hum' '--seconds 16 --hz 3000'
     $tone = Start-Tone 'one' '--seconds 16 --hz 1000 --on 300 --off 200'
     Start-Sleep -Milliseconds 6000
-    [void](Save-Shot 'replay-2-records' $replay 'the red dot, its pulses at the right, 保存最近 about 5 秒')
-    # The large button: above it the wave, and below it room for one file (PlaceReplay).
+    [void](Save-Shot 'replay-2-records' $replay 'its pulses at the right on a line in the accent colour, no red dot, 保存最近 about 5 秒')
+    # The large button: above it the wave, and below it the line of what happened last, 36 high, 8 from the edge.
     Click-In $replay ($replay.w / 2) ($replay.h - 1 - 52 - 24)
     Start-Sleep -Milliseconds 900
-    [void](Save-Shot 'replay-3-saved' $replay 'the file in the list, highlighted')
+    [void](Save-Shot 'replay-3-saved' $replay 'under the button one line, lit: 已保存, the time, about 5 秒, and the folder icon')
     Check 'its button saves a file' ((Get-Saved).Count -eq 1) ((Get-Saved).Name -join ', ')
+    # Pressing the line would open Explorer on the desktop people look at: what it would ask for is read from state.json,
+    # where the line takes it from (the tests press it with Explorer left out).
+    $line = @((Get-State).panels.replay.files)
+    Check 'the line under the button is that file' ($line.Count -eq 1 -and $line[0].path -eq (Get-Saved)[-1].FullName) $line[0].path
     Send-Hook 6
     [void](Wait-Seen $false)
     Start-Sleep -Milliseconds 2500
@@ -285,7 +289,9 @@ function Test-Panels {
     Send-Hook 5
     [void](Wait-Seen $true)
     Start-Sleep -Milliseconds 300
-    [void](Save-Shot 'replay-4-both' $replay 'two files in the list')
+    [void](Save-Shot 'replay-4-both' $replay 'under the button the file the sector saved, not lit')
+    $line = @((Get-State).panels.replay.files)
+    Check 'the line is now the file the sector saved' ($line.Count -eq 1 -and $line[0].path -eq (Get-Saved)[-1].FullName) $line[0].path
     [void](Get-Log)
     Close-Panel 'replay'
     Check 'closing it stops it' ((Get-Log) -match 'panel replay stops')

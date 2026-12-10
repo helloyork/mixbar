@@ -142,7 +142,7 @@ try {
 
     Say "`n回放缓冲, one program"
     $analyse = '--hz', '1000', '--on', '300', '--off', '200', '--not', '3000'
-    $panel = Start-Panel "live replay 25 --keep 30 --program `"$tones\one.exe`" --do 9 save --do 11 `"length 1`" --do 12 save --do 22 save --do 24 close"
+    $panel = Start-Panel "live replay 25 --keep 30 --program `"$tones\one.exe`" --do 9 save --do 11 `"length 1`" --do 12 save --do 22 save --do 23 file --do 24 close"
     Start-Sleep -Seconds 2
     $other = Start-Tone 'hum' '--seconds 24 --hz 3000'
     $tone = Start-Tone 'one' '--seconds 12 --hz 1000 --on 300 --off 200'
@@ -164,7 +164,10 @@ try {
     Check 'the program exits, and that is said' ([bool](First-Said $said 'one 已退出'))
     $exited = First-Said $said 'one 已退出'
     Check 'it runs again and is recorded on' ([bool]($said | Where-Object { $exited -and $_.at -gt $exited.at -and $_.text.Contains('(recording)') }))
-    Check 'the files are listed' ([bool]($said | Where-Object { $_.text -match '\| \d+:\d\d:\d\d \| \d+ 秒 \| one' }))
+    Check 'the file saved last is on the line under the button' ([bool]($said | Where-Object { $_.text -match '\| 已保存 \| \d+:\d\d:\d\d \| \d+ 秒' }))
+    # Pressed, the line asks for Explorer with that file selected; listeners prints the path instead.
+    $reveal = First-Said $said '* reveal '
+    Check 'and pressed, it asks for that file' ($reveal -and $files.Count -eq 3 -and $reveal.text -eq "* reveal $($files[2].FullName)") $reveal.text
 
     Say "`n回放缓冲, another source"
     if (Test-Path "$Work\data\saved") { Remove-Item "$Work\data\saved" -Recurse }
@@ -176,11 +179,11 @@ try {
     $tone = Start-Tone 'one' '--seconds 9 --hz 1000 --on 300 --off 200'
     $said = Get-Said $panel
     $files = Get-Saved
-    $left = First-Said $said '未保存'
+    $left = First-Said $said '切换前的'
     Check 'and can be saved' ($files.Count -eq 1) ($files.Name -join ', ')
     # In whole seconds, and the file ends up to 0.1 s earlier: before what had not arrived.
     $length = $files[0].Length / 288000
-    $says = if ($left.text -match '未保存 \| (\d+) 秒 \| one') { [int]$Matches[1] } else { -1 }
+    $says = if ($left.text -match '切换前的 (\d+) 秒 \| one') { [int]$Matches[1] } else { -1 }
     Check 'what was held is left over, as long as the file' ($says -ge 4 -and $length -gt $says - 0.1 -and $length -lt $says + 1) ("{0}; {1:0.00} s" -f $left.text, $length)
     Invoke-Analyse 'with what it was' (@($files[0].FullName) + $analyse)
 
@@ -192,7 +195,7 @@ try {
         $panel = Start-Panel 'live replay 7.5 --keep 5 --do 6.5 save'
         $said = Get-Said $panel
         Check 'it shows that it records' ([bool](First-Said $said '(recording)'))
-        Check 'the file is listed' ([bool](First-Said $said '| 5 秒 | 系统音频'))
+        Check 'the file is on the line under the button' ([bool]($said | Where-Object { $_.text -match '\| 已保存 \| \d+:\d\d:\d\d \| 5 秒' }))
         Invoke-Analyse 'the tone in it' @((Get-Saved)[0].FullName, '--hz', '17000', '--mixed')
     } finally { if (Test-Path "$Work\data\saved") { Remove-Item "$Work\data\saved" -Recurse } }
 } catch {

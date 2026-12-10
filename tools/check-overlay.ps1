@@ -456,7 +456,7 @@ try {
     # The choice is at the right end of the first line: dim the left half, blur the right one, each 54 wide.
     $right = $s.x + $s.w - 14; $line = $s.y + 40 + 16
     Leave; [Win]::Shot((Overlay), "$Work\13-settings.png")
-    Say 'look  13-settings.png must show: the gear filled at the bottom of the rail, below a line; the settings with one line, the left half of its choice taken'
+    Say 'look  13-settings.png must show: the gear filled at the bottom of the rail, below a line; the settings with two lines, 叠层背景 with the left half of its choice taken, 回放缓冲时长 30 秒'
     Click ($right - 28) $line
     $log = LogSince
     Check 'blur is taken at once on this computer, which has a discrete GPU' (($log -match 'gpu: .*there is a discrete one') -and ($log -match 'overlay background now blur, blurred')) (($log -split "`n" | Where-Object { $_ -match 'gpu:|background' }) -join ' / ')
