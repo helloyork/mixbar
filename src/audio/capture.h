@@ -4,8 +4,7 @@
 // sound is in its Ring, to be read at any time from any thread. Captures of the same source share one
 // thread, which waits for Windows to deliver and is gone, with everything it held, after the last of them.
 //
-// Whether a recording is as loud as what was heard depends on the source (measured; the numbers are in
-// docs/architecture.md):
+// Whether a recording is as loud as what was heard depends on the source (measured):
 //   - The volume and the mute a program has in the volume mixer are always in it.
 //   - The volume of the device is not in the recording of a program. It is in the recording of a device that
 //     leaves its volume to Windows, and not in that of one that has a volume control in its hardware.

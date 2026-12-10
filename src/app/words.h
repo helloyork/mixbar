@@ -1,5 +1,5 @@
 // What Mixbar itself says to the user: on notice cards, in message boxes and beside the tray icon. What a feature says
-// about itself is in the feature. The rules are in docs/interface.md.
+// about itself is in the feature. How it is worded: CONTRIBUTING.md.
 #pragma once
 
 #include <string>

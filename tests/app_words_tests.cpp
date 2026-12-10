@@ -18,7 +18,7 @@ bool Is(const ui::Notice& n, const wchar_t* title, const wchar_t* text) {
     return n.title == title && n.text == text && n.glyph && n.iconPath.empty() && n.tone == ui::Notice::Tone::Quiet;
 }
 
-// The rules for everything the interface says, as far as they can be checked: docs/interface.md.
+// The wording rules of CONTRIBUTING.md for everything the interface says, as far as they can be checked.
 bool InTheHouseStyle(const std::wstring& text) {
     for (const wchar_t* word : {L"程序", L"软件", L"整台电脑", L"没有", L"没能", L"出声", L"存下", L"请", L"你", L"您", L"它", L"。", L"…", L"！"})
         if (text.find(word) != std::wstring::npos) return false;
