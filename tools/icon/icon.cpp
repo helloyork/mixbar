@@ -10,8 +10,8 @@
 //   icon.exe <res folder>
 //
 //   mixbar.ico      the program icon, in colour, 16 to 256 px: the exe in Explorer, Start, Settings > Apps, the setup
-//   tray-white.ico  one colour, white, for a dark taskbar   } 16, 20, 24 and 32 px: the notification area at 100 %,
-//   tray-black.ico  one colour, black, for a light taskbar  } 125 %, 150 % and 200 %
+//   tray-white.ico  one colour, white, for a dark taskbar   } 16, 20, 24, 28 and 32 px: the notification area at
+//   tray-black.ico  one colour, black, for a light taskbar  } 100 %, 125 %, 150 %, 175 % and 200 %
 #include <windows.h>
 #include <d2d1.h>
 #include <wincodec.h>
@@ -247,8 +247,8 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring folder = std::wstring(argv[1]) + L"\\";
     // The small icon at 100 % to 300 %, the large one, and what Explorer and Start show big.
     const std::vector<int> program = {16, 20, 24, 32, 40, 48, 64, 96, 128, 256};
-    // The notification area's icon at 100 %, 125 %, 150 % and 200 %.
-    const std::vector<int> tray = {16, 20, 24, 32};
+    // The notification area's icon at 100 %, 125 %, 150 %, 175 % and 200 %.
+    const std::vector<int> tray = {16, 20, 24, 28, 32};
     int failed = WriteIcon(wic.Get(), d2d.Get(), folder + L"mixbar.ico", program, kColour);
     if (!failed) failed = WriteIcon(wic.Get(), d2d.Get(), folder + L"tray-white.ico", tray, kWhite);
     if (!failed) failed = WriteIcon(wic.Get(), d2d.Get(), folder + L"tray-black.ico", tray, kBlack);
