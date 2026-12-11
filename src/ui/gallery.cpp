@@ -340,7 +340,7 @@ std::vector<Program> Programs() {
     return {
         {L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f, false, true},
         {L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f},
-        {Sample(L"File Explorer", L"资源管理器"), w + L"\\explorer.exe", 0.46f, 0.0f, true},
+        {Sample(L"Windows Explorer", L"资源管理器"), w + L"\\explorer.exe", 0.46f, 0.0f, true},
         {Sample(L"A game with a very long name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"),
          w + L"\\System32\\mmc.exe", 0.88f, 0.75f},
         {Sample(L"An app without an icon", L"没有图标的应用"), w + L"\\no-such-program.exe", 0.30f, 0.06f},

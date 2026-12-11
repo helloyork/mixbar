@@ -357,7 +357,7 @@ public:
                            .glyph = kRecord,
                            .intent = Intent::Capture,
                            .size = {380, 300},
-                           .least = {280, 200}}),
+                           .least = {304, 200}}),  // the title and "System audio" beside it, whole in English too
           replay_(std::move(replay)),
           sessions_(std::move(sessions)),
           outside_(std::move(outside)) {}

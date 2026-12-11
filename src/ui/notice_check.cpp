@@ -57,7 +57,7 @@ void CALLBACK Next(HWND, UINT, UINT_PTR id, DWORD) {
         wchar_t windows[MAX_PATH] = L"";
         GetWindowsDirectoryW(windows, MAX_PATH);
         const wchar_t* const programs[] = {L"\\explorer.exe", L"\\System32\\mmc.exe", L"\\regedit.exe", L""};
-        const std::wstring names[] = {Sample(L"File Explorer", L"资源管理器"), L"Microsoft Management Console",
+        const std::wstring names[] = {Sample(L"Windows Explorer", L"资源管理器"), L"Microsoft Management Console",
                                       Sample(L"A game with a very long name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"),
                                       Tr(Str::NoAppInFront)};
         const int i = c.shown % 4;

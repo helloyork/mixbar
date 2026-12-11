@@ -104,14 +104,14 @@ TEST(AppSaysItInEnglish) {
     SpeakingIn english(Language::English);
     using Trouble = Store::Trouble;
     CHECK(Is(words::Files(Trouble::Broken, 3, Trouble::None), L"settings.json has an error on line 3", L"Settings after it aren't applied"));
-    CHECK(Is(words::Files(Trouble::Locked, 0, Trouble::None), L"Couldn't open settings.json", L"Using default settings; changes won't be saved"));
+    CHECK(Is(words::Files(Trouble::Locked, 0, Trouble::None), L"Couldn't open settings.json", L"Using defaults; changes won't be saved"));
     CHECK(Is(words::Files(Trouble::None, 0, Trouble::Broken), L"state.json is damaged", L"Layout may be incomplete"));
     CHECK(Is(words::NotSaved(words::Kept::Settings, ERROR_DISK_FULL), L"Couldn't save settings", L"Not enough disk space"));
     CHECK(Is(words::NotSaved(words::Kept::Layout, ERROR_SHARING_VIOLATION), L"Couldn't save layout", L"Error 32"));
     CHECK(Is(words::HotkeyInvalid(Hotkey::Overlay, L"shift+m", L"Win+Shift+X"), L"Overlay hotkey \u201Cshift+m\u201D isn't valid", L"Using Win+Shift+X"));
     CHECK(Is(words::HotkeyInvalid(Hotkey::Mute, L"m", L""), L"Mute app hotkey \u201Cm\u201D isn't valid", L"Mute app hotkey is off"));
     CHECK(Is(words::HotkeyTaken(Hotkey::Mute, Hotkey::Wheel), L"Mute app hotkey is the same as the wheel's", L"Mute app hotkey is off"));
-    CHECK(Is(words::HotkeyTaken(Hotkey::Mute, Hotkey::Overlay), L"Mute app hotkey is the same as the overlay hotkey", L"Mute app hotkey is off"));
+    CHECK(Is(words::HotkeyTaken(Hotkey::Mute, Hotkey::Overlay), L"Mute app hotkey is the same as the overlay's", L"Mute app hotkey is off"));
     CHECK(Is(words::NoSuchSector(L"output.next"), L"Unknown sector \u201Coutput.next\u201D", L"wheel.sectors in settings.json"));
     CHECK(Is(words::AtLogonNotChanged(), L"Start at sign-in", L"Couldn't change"));
     CHECK(words::TrayTip(L"Win+Shift+Z", L"Win+Shift+X", L"Win+Shift+M") == L"Mixbar\nWheel  Win+Shift+Z\nOverlay  Win+Shift+X\nMute app  Win+Shift+M");

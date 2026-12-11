@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/language.h"
 #include "ui/canvas.h"
 
 namespace mixbar::widgets {
@@ -12,7 +13,11 @@ namespace {
 
 using namespace ui;
 
-constexpr float kName = 60;  // as wide as the longest of them beside a slider, so that the controls are in line
+// As wide as the longest of the names beside a slider, so that the controls are in line: Smoothing in English, 不透明度
+// in Chinese.
+float NameWidth() {
+    return CurrentLanguage() == Language::Chinese ? 60.0f : 68.0f;
+}
 
 // Takes the pointer, so that its tip comes up on the name as well.
 class Line : public Row {
@@ -33,7 +38,7 @@ Label& AddName(Row& line, std::wstring name) {
 
 Row& AddLine(Column& to, std::wstring name) {
     auto& line = to.Add<Line>();
-    AddName(line, std::move(name)).SetWidth(kName);
+    AddName(line, std::move(name)).SetWidth(NameWidth());
     return line;
 }
 

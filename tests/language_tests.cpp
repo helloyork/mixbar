@@ -221,7 +221,7 @@ TEST(StringsPutNumbersAndNamesWhereEachLanguageWantsThem) {
     // Two pieces, in another order where the language needs it.
     CHECK(TrIn(Language::English, Str::EndedLastedAtLeast, L"14:03", L"3 s") == L"Ended 14:03, lasted at least 3 s");
     CHECK(TrIn(Language::Chinese, Str::EndedLastedAtLeast, L"14:03", L"3 秒") == L"14:03 结束，至少持续 3 秒");
-    CHECK(TrIn(Language::English, Str::HotkeySameAsHotkey, L"Mute app", L"overlay") == L"Mute app hotkey is the same as the overlay hotkey");
+    CHECK(TrIn(Language::English, Str::HotkeySameAsHotkey, L"Mute app", L"overlay") == L"Mute app hotkey is the same as the overlay's");
     // The language of the moment.
     {
         SpeakingIn english(Language::English);
