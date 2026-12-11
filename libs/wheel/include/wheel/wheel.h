@@ -14,6 +14,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
@@ -59,6 +60,9 @@ public:
     // beyond that a flick no longer lands reliably.
     void SetItems(std::vector<Item> items);
     void SetCenter(Center center);
+    // Draws in this colour (0xRRGGBB) from now on, in place of the system's accent colour, which the wheel otherwise
+    // follows. For pictures that have to look the same on every computer.
+    void SetAccent(uint32_t rgb);
 
     // Shows the wheel centred on a screen point, kept wholly on that point's monitor. If a screen
     // edge pushes the wheel away from the point and the cursor is in use, the cursor is moved to

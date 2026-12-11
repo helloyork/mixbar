@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <optional>
 
 #include "paint.h"
 
@@ -100,6 +101,7 @@ struct Wheel::Impl {
     std::vector<Item> items;
     Center center;
     D2D1_COLOR_F accent = SystemAccent();
+    std::optional<D2D1_COLOR_F> fixedAccent;  // SetAccent's, in place of the system's
 
     bool open = false;
     int selected = -1;
@@ -133,6 +135,7 @@ struct Wheel::Impl {
     void OnRawInput(HRAWINPUT h);
     float Px(float dips) const { return dips * dpi / 96.0f; }
     PaintState State() const { return PaintState{&items, &center, selected, accent}; }
+    D2D1_COLOR_F CurrentAccent() const { return fixedAccent ? *fixedAccent : SystemAccent(); }
 
     static LRESULT CALLBACK Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 };
@@ -407,7 +410,7 @@ LRESULT CALLBACK Wheel::Impl::Proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         break;
     case WM_SETTINGCHANGE:
     case WM_DWMCOLORIZATIONCOLORCHANGED:
-        if (self) self->accent = SystemAccent();
+        if (self) self->accent = self->CurrentAccent();
         break;
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
@@ -461,6 +464,14 @@ void Wheel::SetItems(std::vector<Item> items) {
 
 void Wheel::SetCenter(Center center) {
     impl_->center = std::move(center);
+    if (impl_->open) {
+        impl_->Draw();
+        impl_->dcomp->Commit();
+    }
+}
+
+void Wheel::SetAccent(uint32_t rgb) {
+    impl_->fixedAccent = impl_->accent = D2D1::ColorF(rgb);
     if (impl_->open) {
         impl_->Draw();
         impl_->dcomp->Commit();
@@ -521,7 +532,7 @@ void Wheel::Open(POINT anchor) {
     w.source = Impl::Source::None;
     w.indicatorShown = false;
     w.indicatorFade->SetOpacity(0.0f);
-    w.accent = SystemAccent();
+    w.accent = w.CurrentAccent();
     w.Draw();
     w.Animate(0.0f, 1.0f, 0.9f, 1.0f, kOpenSeconds);
     w.dcomp->Commit();
