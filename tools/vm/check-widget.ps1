@@ -10,7 +10,8 @@
 param([Parameter(Mandatory)][string]$Bin, [Parameter(Mandatory)][string]$Out, [switch]$Two)
 . "$PSScriptRoot\desk.ps1" -Bin $Bin -Out $Out
 Add-Type -AssemblyName System.Windows.Forms
-$title = 'Mixbar ' + [char]0x6302 + [char]0x4EF6
+# The title of a widget's window: Mixbar speaks English or Chinese, as Windows is displayed or as settings.json says.
+$titles = @('Mixbar widget', ('Mixbar ' + [char]0x6302 + [char]0x4EF6))
 $sector = 4  # at the bottom of the wheel
 # Its tiles are 152x84, from 14, 40 on. The one after the last widget adds another; the one of a widget on another monitor
 # has a button in its lower right corner that brings it.
@@ -18,7 +19,7 @@ $panel = 100, 12, 340, 231
 $tile = ($panel[0] + 90), ($panel[1] + 82)
 $bring = ($panel[0] + 148), ($panel[1] + 109)
 $playing = '--seconds 600 --hz 300 --on 700 --off 300 --db -50'
-function Get-Widgets { @([Desk]::Windows($mixbar.Id, 'Mixbar.Ui') | Where-Object { [Desk]::TitleOf($_) -eq $title }) }
+function Get-Widgets { @([Desk]::Windows($mixbar.Id, 'Mixbar.Ui') | Where-Object { $titles -contains [Desk]::TitleOf($_) }) }
 function Get-Shown { @(Get-Widgets | Where-Object { [Desk]::IsWindowVisible($_) }) }
 function Get-Where { (Get-Shown | ForEach-Object { [Desk]::RectOf($_) -join ' ' }) -join ' ; ' }
 # When the changes of the last action are in the file.

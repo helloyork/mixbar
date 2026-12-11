@@ -35,7 +35,9 @@ $Link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Mixbar.lnk"
 $Entry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Mixbar'
 $Me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 function Words([int[]]$codes) { -join ($codes | ForEach-Object { [char]$_ }) }
-$AtLogon = Words 0x767B, 0x5F55, 0x65F6, 0x542F, 0x52A8  # the tray's item
+# The tray's item, in English or in Chinese: Mixbar speaks the language Windows is displayed in, unless told otherwise.
+$AtLogonSaid = @('Start at sign-in', (Words 0x767B, 0x5F55, 0x65F6, 0x542F, 0x52A8))
+$AtLogon = 'Start at sign-in'
 
 # ---- somebody outside, and what is seen of the machine
 
@@ -364,7 +366,7 @@ try {
             $items = @([Desk]::MenuItems($script:menu))
             Note "the menu: $($items -join ' / ')"
             Look 'tray-menu' "the tray menu with $AtLogon $(if ($before -eq 'on') { 'checked' } else { 'not checked' })"
-            $line = @($items | Where-Object { ($_ -split '\|')[0] -eq $AtLogon })[0]
+            $line = @($items | Where-Object { $AtLogonSaid -contains ($_ -split '\|')[0] })[0]
             if (-not $line) { throw "the menu has no $AtLogon" }
             $parts = $line -split '\|'
             $state = [int]$parts[1]

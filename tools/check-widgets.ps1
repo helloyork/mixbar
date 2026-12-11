@@ -203,7 +203,8 @@ function Overlay {
     [IntPtr]::Zero
 }
 function Seen { $h = Overlay; $h -ne [IntPtr]::Zero -and [Win]::IsWindowVisible($h) }
-$title = 'Mixbar ' + [char]0x6302 + [char]0x4EF6
+# The title of a widget's window, in the language Mixbar speaks here.
+$title = if ($Language -eq 'en') { 'Mixbar widget' } else { 'Mixbar ' + [char]0x6302 + [char]0x4EF6 }
 function Windows { , @([Win]::All($script:mixbar.Id, 'Mixbar.Ui', $title)) }
 function ShownWindows { , @((Windows) | Where-Object { [Win]::IsWindowVisible($_) }) }
 function Captures {
