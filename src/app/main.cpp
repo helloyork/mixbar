@@ -298,6 +298,11 @@ LRESULT CALLBACK HostProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         DestroyWindow(hwnd);
         return 0;
+    case WM_SETTINGCHANGE:
+        // The system's light or dark mode, which the tray icon follows. Windows passes this message on to an elevated
+        // Mixbar from Settings, which is not elevated, without the message filter below.
+        if (app) app->tray.SettingChanged(lp);
+        break;
     case WM_ENDSESSION:
         // Windows ends the process as soon as this returns, without the rest of Run. Features undo now what
         // they undo on exit, or a Solo would outlast the restart, and the panels end what they are writing.

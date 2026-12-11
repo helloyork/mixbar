@@ -2,16 +2,33 @@
 
 #include <shellapi.h>
 
+#include "core/log.h"
 #include "core/tr.h"
 
 namespace mixbar {
 
 namespace {
 
-// Mixbar's mark from the resources (res/mixbar.ico, drawn by tools/icon), at the size the tray wants at this scale.
-HICON LoadMark() {
+// The system's mode as Settings stores it for this user; nothing when the value is not there.
+std::optional<DWORD> SystemUsesLightTheme() {
+    DWORD value = 0, size = sizeof(value);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &value, &size) != ERROR_SUCCESS)
+        return std::nullopt;
+    return value;
+}
+
+// Mixbar's mark in one colour from the resources (res/tray-white.ico and res/tray-black.ico, drawn by tools/icon, are
+// icons 2 and 3; icon 1 is the program icon in colour), at the size the tray wants at this scale.
+HICON LoadMark(TrayMark mark) {
     const int n = GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem());
-    return static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, n, n, LR_DEFAULTCOLOR));
+    const WORD id = mark == TrayMark::Black ? 3 : 2;
+    return static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(id), IMAGE_ICON, n, n, LR_DEFAULTCOLOR));
+}
+
+// For the log: what the taskbar is, and which icon goes with it.
+const wchar_t* Taskbar(TrayMark mark) {
+    return mark == TrayMark::Black ? L"light; the icon is the black mark" : L"dark; the icon is the white mark";
 }
 
 NOTIFYICONDATAW Data(HWND owner) {
@@ -29,10 +46,26 @@ UINT Tray::TaskbarCreatedMessage() {
     return msg;
 }
 
+bool Tray::Follow(HICON* old) {
+    *old = nullptr;
+    const TrayMark wanted = MarkForTaskbar(SystemUsesLightTheme());
+    if (icon_ && wanted == mark_) return false;
+    const HICON loaded = LoadMark(wanted);
+    if (!loaded) return false;
+    *old = icon_;
+    icon_ = loaded;
+    mark_ = wanted;
+    return true;
+}
+
 bool Tray::Add(HWND owner, const std::wstring& tip) {
     owner_ = owner;
     tip_ = tip;
-    if (!icon_) icon_ = LoadMark();
+    // At start, and when Explorer restarted: the mode may have changed while there was no taskbar to tell us.
+    HICON old = nullptr;
+    Follow(&old);
+    if (old) DestroyIcon(old);
+    Log(L"tray: the taskbar is %ls", Taskbar(mark_));
     NOTIFYICONDATAW nid = Data(owner_);
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     nid.uCallbackMessage = kCallback;
@@ -46,6 +79,18 @@ bool Tray::Add(HWND owner, const std::wstring& tip) {
 
 void Tray::Restore() {
     if (owner_) Add(owner_, tip_);
+}
+
+void Tray::SettingChanged(LPARAM lp) {
+    if (!owner_ || !SaysModeChanged(reinterpret_cast<const wchar_t*>(lp))) return;
+    HICON old = nullptr;
+    if (!Follow(&old)) return;  // the same mode as before: the accent colour or the apps' mode changed
+    NOTIFYICONDATAW nid = Data(owner_);
+    nid.uFlags = NIF_ICON;
+    nid.hIcon = icon_;
+    const BOOL shown = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    if (old) DestroyIcon(old);
+    Log(L"tray: the taskbar is %ls now%ls", Taskbar(mark_), shown ? L"" : L" (the shell did not take it)");
 }
 
 void Tray::SetTip(const std::wstring& tip) {
