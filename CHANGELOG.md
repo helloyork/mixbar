@@ -46,7 +46,7 @@ Nothing has been released yet; everything below is new.
 - Start at sign-in: changed in the setup window or in the tray icon's menu; on by default.
 - Update: run the installer of the new version and select Update. A running Mixbar exits and starts again; settings, layouts and Start at sign-in stay as they are.
 - Uninstall: in Settings > Apps, which asks for administrator permission first; after Yes, select Uninstall in the setup window. No files are left behind. `%LOCALAPPDATA%\Mixbar` is removed only with Also remove settings and layouts selected, and saved replays are never removed.
-- `mixbar.exe` has the same icon as the tray, and the Start menu and Settings > Apps show it.
+- Mixbar's icon is five bars of a waveform with the middle one lit. `mixbar.exe` and the installer have it in colour, and the Start menu and Settings > Apps show it. In the notification area it is white on a dark taskbar and black on a light one, and changes as soon as the Windows mode does.
 
 ### Other
 
