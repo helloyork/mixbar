@@ -39,7 +39,7 @@ bool EndsWith(const std::wstring& name, const wchar_t* end) {
     return name.size() >= e.size() && name.compare(name.size() - e.size(), e.size(), e) == 0;
 }
 
-// The words of the interface rules (internal/interface.md, 用词) that the Chinese never uses.
+// Words that the wording rules keep out of the Chinese texts.
 bool ChineseInTheHouseStyle(const std::wstring& text) {
     for (const wchar_t* word : {L"程序", L"软件", L"整台电脑", L"没有", L"没能", L"出声", L"存下", L"请", L"你", L"您", L"它", L"。", L"…", L"！"})
         if (Has(text, word)) return false;
