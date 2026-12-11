@@ -1,3 +1,4 @@
-# Draws res/mixbar.ico. Run by hand after changing the mark; the file is checked in, so builds do not depend on it.
+# Draws res/mixbar.ico, res/tray-white.ico and res/tray-black.ico. Run by hand after changing the mark
+# (icon.exe <res folder>); the files are checked in, so builds do not depend on it.
 add_executable(icon icon.cpp)
-target_link_libraries(icon PRIVATE d2d1 dwrite windowscodecs ole32)
+target_link_libraries(icon PRIVATE d2d1 windowscodecs ole32)

@@ -3,8 +3,12 @@
 #include <winver.h>
 #include "mixbar/version.h"
 
-// Mixbar's mark, drawn by tools/icon. The tray, Start and Settings > Apps show it.
+// Mixbar's mark, drawn by tools/icon. Icon 1 is the program icon, in colour: Explorer, Start and Settings > Apps take
+// the first icon in the file, which is the one with the lowest number, so it keeps number 1.
 1 ICON "mixbar.ico"
+// The mark in one colour for the notification area: white for a dark taskbar, black for a light one.
+2 ICON "tray-white.ico"
+3 ICON "tray-black.ico"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION    MIXBAR_VERSION_MAJOR, MIXBAR_VERSION_MINOR, MIXBAR_VERSION_PATCH, MIXBAR_BUILD
