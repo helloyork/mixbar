@@ -11,6 +11,7 @@
 #include "audio/background.h"
 #include "audio/policy_config.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 
 namespace mixbar::audio {
@@ -21,8 +22,8 @@ namespace {
 
 // Spelled out so that no GUID library or INITGUID dance is needed.
 constexpr GUID kDeviceProps = {0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}};
-constexpr PROPERTYKEY kDescription = {kDeviceProps, 2};    // PKEY_Device_DeviceDesc: 扬声器
-constexpr PROPERTYKEY kFriendlyName = {kDeviceProps, 14};  // PKEY_Device_FriendlyName: 扬声器 (Realtek(R) Audio)
+constexpr PROPERTYKEY kDescription = {kDeviceProps, 2};    // PKEY_Device_DeviceDesc: Speakers
+constexpr PROPERTYKEY kFriendlyName = {kDeviceProps, 14};  // PKEY_Device_FriendlyName: Speakers (Realtek(R) Audio)
 constexpr PROPERTYKEY kAdapterName = {  // PKEY_DeviceInterface_FriendlyName: Realtek(R) Audio
     {0x026e516e, 0xb814, 0x414b, {0x83, 0xcd, 0x85, 0x6d, 0x6f, 0xef, 0x48, 0x22}}, 2};
 constexpr PROPERTYKEY kFormFactor = {  // PKEY_AudioEndpoint_FormFactor
@@ -101,7 +102,7 @@ OutputLabel Label(const OutputDevice& d, int detail) {
     const std::wstring name = numbers ? d.name : WithoutNumber(d.name);
     const std::wstring adapter = numbers ? d.adapter : WithoutNumber(d.adapter);
     if (d.form == DeviceForm::Display && !name.empty())
-        return {name, detail == 0 || adapter.empty() || adapter == name ? L"显示器" : adapter};
+        return {name, detail == 0 || adapter.empty() || adapter == name ? Tr(Str::Display) : adapter};
     if (name.empty() || adapter.empty() || name == adapter) return {adapter.empty() ? name : adapter, L""};
     return {adapter, name};
 }
@@ -121,7 +122,7 @@ OutputLabel LabelOutput(const OutputDevice& device, const OutputList& all) {
     const auto before = std::count_if(all.begin(), all.end(), [&](const OutputDevice& o) {
         return o.id < device.id && Label(o, kFullest) == label;
     });
-    if (device.form == DeviceForm::Display) label.kind = L"显示器";
+    if (device.form == DeviceForm::Display) label.kind = Tr(Str::Display);
     if (before) label.name += Fmt(L" (%d)", static_cast<int>(before) + 1);
     return label;
 }

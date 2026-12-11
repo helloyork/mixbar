@@ -1,5 +1,6 @@
-// What Mixbar itself says to the user: on notice cards, in message boxes and beside the tray icon. What a feature says
-// about itself is in the feature. How it is worded: CONTRIBUTING.md.
+// What Mixbar itself says to the user: on notice cards, in message boxes and beside the tray icon, in the language of the
+// moment (the texts are in core/strings.inc). What a feature says about itself is in the feature. How it is worded:
+// CONTRIBUTING.md.
 #pragma once
 
 #include <string>
@@ -25,7 +26,7 @@ ui::Notice HotkeyInvalid(Hotkey which, const std::wstring& text, const std::wstr
 ui::Notice HotkeyTaken(Hotkey which, Hotkey holder);
 // "wheel.sectors" in settings.json names something that there is not.
 ui::Notice NoSuchSector(const std::wstring& id);
-// The tray's 登录时启动 was chosen, and the task could not be changed.
+// The tray's Start at sign-in was chosen, and the task could not be changed.
 ui::Notice AtLogonNotChanged();
 
 // Each of the above, for looking at them.
@@ -35,7 +36,7 @@ std::vector<ui::Notice> All();
 std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay, const std::wstring& mute);
 
 // In message boxes.
-inline constexpr wchar_t kNoHotkeys[] = L"无法安装键盘钩子，热键不可用";
+std::wstring NoHotkeys();
 std::wstring CannotStart(const std::wstring& log);
 
 }  // namespace mixbar::words

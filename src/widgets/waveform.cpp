@@ -21,7 +21,6 @@ namespace mixbar::widgets {
 namespace {
 
 constexpr wchar_t kGlyph = 0xE9D9;  // Diagnostic: a line that beats
-constexpr wchar_t kEverything[] = L"系统音频";
 
 // The view reads a little at a time. This is for when it was held up.
 constexpr double kHeld = 2;
@@ -82,17 +81,18 @@ public:
     bool WantsToFade() const override { return settings_.fade && quiet_; }
 
     Status GetStatus() const override {
-        if (!ear_ || (!settings_.program.empty() && ear_->State().ended)) return {L"等待播放"};
+        if (!ear_ || (!settings_.program.empty() && ear_->State().ended)) return {Tr(Str::WaitingForPlayback)};
         const audio::CaptureState& state = ear_->State();
         switch (state.kind) {
-        case audio::CaptureState::Kind::NoDevice: return {L"无输出设备"};
-        case audio::CaptureState::Kind::InUse: return {L"输出设备被独占"};
-        case audio::CaptureState::Kind::Unsupported: return {L"此版本 Windows 不支持单个应用"};
-        case audio::CaptureState::Kind::Failed: return {L"无法获取音频", Fmt(L"错误 0x%08X", static_cast<unsigned>(state.error))};
+        case audio::CaptureState::Kind::NoDevice: return {Tr(Str::NoOutputDevices)};
+        case audio::CaptureState::Kind::InUse: return {Tr(Str::DeviceInExclusiveUse)};
+        case audio::CaptureState::Kind::Unsupported: return {Tr(Str::CannotCaptureOneApp)};
+        case audio::CaptureState::Kind::Failed:
+            return {Tr(Str::CouldNotGetAudio), Tr(Str::ErrorNumber, Fmt(L"0x%08X", static_cast<unsigned>(state.error)))};
         case audio::CaptureState::Kind::Starting:
         case audio::CaptureState::Kind::Recording: break;
         }
-        if (state.silenced) return {L"音频采集被其他应用静音"};
+        if (state.silenced) return {Tr(Str::CaptureMutedByAnotherApp)};
         return {};
     }
 
@@ -219,7 +219,7 @@ private:
         auto at = std::ranges::find(sources, chosen_.key, &Source::key);
         if (at == sources.end()) at = sources.insert(at, chosen_);  // not there at the moment, and still the one
         std::vector<ui::Choice> choices;
-        for (const Source& s : sources) choices.push_back({s.key.empty() ? kEverything : s.name});
+        for (const Source& s : sources) choices.push_back({s.key.empty() ? Tr(Str::SystemAudio) : s.name});
         const int selected = static_cast<int>(at - sources.begin());
         sources_ = std::move(sources);
         SetChoices(std::move(choices));
@@ -235,7 +235,7 @@ private:
 class WaveformType : public WidgetType {
 public:
     WaveformType(std::shared_ptr<audio::Sessions> sessions, Hearing hearing)
-        : WidgetType({.id = L"waveform", .name = L"波形", .glyph = kGlyph, .size = {360, 96}, .least = {80, 32}}),
+        : WidgetType({.id = L"waveform", .name = Str::Waveform, .adding = Str::AddWaveform, .glyph = kGlyph, .size = {360, 96}, .least = {80, 32}}),
           sessions_(std::move(sessions)),
           hearing_(std::move(hearing)) {}
 
@@ -244,7 +244,7 @@ public:
     }
     std::wstring Summary(const json::Value& settings) const override {
         const WaveSettings wave = LoadWave(settings);
-        return wave.program.empty() ? kEverything : wave.programName;
+        return wave.program.empty() ? Tr(Str::SystemAudio) : wave.programName;
     }
     std::unique_ptr<Miniature> CreateMiniature() const override { return std::make_unique<WaveMiniature>(); }
     std::unique_ptr<Widget> Start(const json::Value& settings, bool onBackground) override {
@@ -266,11 +266,11 @@ public:
         const auto show = [&styles, now] {
             for (const auto& tile : styles.Children()) static_cast<StyleTile&>(*tile).Show(now->wave);
         };
-        for (const auto& [style, name] : {std::pair{WaveStyle::Line, L"线条"}, {WaveStyle::Filled, L"填充"}, {WaveStyle::Bars, L"柱状"}}) {
+        for (const auto& [style, name] : {std::pair{WaveStyle::Line, Str::Line}, {WaveStyle::Filled, Str::Filled}, {WaveStyle::Bars, Str::Bars}}) {
             auto& tile = styles.Add<StyleTile>(style);
             tile.SetHeight(56);
             tile.SetGrow(1);
-            tile.SetTip(name);
+            tile.SetTip(Tr(name));
             tile.onClick = [now, show, style] {
                 now->wave.style = style;
                 show();
@@ -279,35 +279,35 @@ public:
         }
         show();
 
-        auto& source = AddLine(to.look, L"来源").Add<SourceList>(*sessions_, now->wave.program, now->wave.programName);
+        auto& source = AddLine(to.look, Tr(Str::Source)).Add<SourceList>(*sessions_, now->wave.program, now->wave.programName);
         source.SetGrow(1);
         source.onSource = [now](const std::wstring& program, const std::wstring& name) {
             now->wave.program = program;
             now->wave.programName = name;
             now->Report(true);
         };
-        AddInks(to.look, L"颜色", {{std::nullopt, L"强调色"}, {ui::White(1), L"白色"}}, now->wave.accent ? 0 : 1, [now, show](size_t i) {
+        AddInks(to.look, Tr(Str::Color), {{std::nullopt, Tr(Str::AccentColor)}, {ui::White(1), Tr(Str::White)}}, now->wave.accent ? 0 : 1, [now, show](size_t i) {
             now->wave.accent = i == 0;
             show();
             now->Report(true);
         });
-        AddSlider(to.look, L"粗细",
+        AddSlider(to.look, Tr(Str::Thickness),
                   {WaveSettings::kLeastLine, WaveSettings::kMostLine, 0.5f, [](float v) { return Fmt(L"%.1f", v); }},
                   now->wave.lineWidth, [now](float v, bool done) {
                       now->wave.lineWidth = v;
                       now->Report(done);
                   });
-        AddSlider(to.look, L"平滑", {0, 1, 0.01f, [](float v) { return Fmt(L"%d%%", static_cast<int>(std::lround(v * 100))); }},
+        AddSlider(to.look, Tr(Str::Smoothing), {0, 1, 0.01f, [](float v) { return Fmt(L"%d%%", static_cast<int>(std::lround(v * 100))); }},
                   now->wave.smoothing, [now](float v, bool done) {
                       now->wave.smoothing = v;
                       now->Report(done);
                   });
-        AddSwitch(to.features, L"镜像", now->wave.mirrored, [now, show](bool on) {
+        AddSwitch(to.features, Tr(Str::Mirror), now->wave.mirrored, [now, show](bool on) {
             now->wave.mirrored = on;
             show();
             now->Report(true);
         });
-        AddSwitch(to.hiding, L"无声时淡出", now->wave.fade, [now](bool on) {
+        AddSwitch(to.hiding, Tr(Str::FadeWhenSilent), now->wave.fade, [now](bool on) {
             now->wave.fade = on;
             now->Report(true);
         });

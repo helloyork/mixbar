@@ -4,11 +4,11 @@
 // in. What is on it is the Desk's.
 //
 // The focus: the overlay takes it so that a game lets go of the mouse. It remembers the window that had it, which
-// stays 「当前程序」 for everything in the panels, and gives the focus back to it on the way out. Windows
+// stays the app that "the app in front" means for everything in the panels, and gives the focus back to it on the way out. Windows
 // can refuse to hand over the focus. Then the overlay is there all the same: the mouse works on it, its first
 // click brings the focus, and Esc reaches it through the keyboard hook (onTakeEscape).
 //
-// The background is the one chosen in 设置 (Panels::ChosenBackground), at once, also while it is shown. A blur belongs to
+// The background is the one chosen in Settings (Panels::ChosenBackground), at once, also while it is shown. A blur belongs to
 // the window: DWM blurs what is under it while it is shown and not a moment longer. It goes the moment the overlay is put
 // away, while the veil fades. Where Windows will not blur, the veil is as dark as without one.
 //
@@ -55,7 +55,7 @@ public:
     HWND Window() const { return window_.Handle(); }
     Desk& GetDesk() { return desk_; }
 
-    // The window that 「当前程序」 means now.
+    // The window that "the app in front" means now.
     HWND Foreground() const { return Meant(GetForegroundWindow()); }
     // The same for a window that was in front: itself, or the one behind the overlay if it was the overlay.
     HWND Meant(HWND front) const;

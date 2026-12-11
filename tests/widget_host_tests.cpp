@@ -69,7 +69,7 @@ struct DotType : WidgetType {
         std::wstring colour;
     };
 
-    DotType() : WidgetType({.id = L"dot", .name = L"点", .glyph = 0xE9D9, .size = {360, 96}, .least = {80, 32}}) {}
+    DotType() : WidgetType({.id = L"dot", .name = Str::Waveform, .adding = Str::AddWaveform, .glyph = 0xE9D9, .size = {360, 96}, .least = {80, 32}}) {}
     json::Value Complete(const json::Value& settings) const override {
         json::Value all = settings;
         if (all[L"colour"].AsString().empty()) all.Set(L"colour", L"red");
@@ -226,7 +226,7 @@ struct PanelOnItsOwn {
 
     explicit PanelOnItsOwn(Host& host) : panel(MakeWidgetsPanel(world.services, host)), stage(1, {600, 600}) {
         layer = &stage.scene.AddLayer();
-        auto& frame = layer->SetRoot<ui::PanelFrame>(panel->Info().title);
+        auto& frame = layer->SetRoot<ui::PanelFrame>(Tr(panel->Info().title));
         frame.SetContent(panel->CreateView());
         frame.SetBar(panel->CreateBar());
         panel->Refresh();
@@ -255,7 +255,7 @@ struct PanelOnItsOwn {
         return all;
     }
     std::vector<ui::Tile*> Tiles() const { return All<ui::Tile>(); }
-    ui::View& Plus() const { return *All<ui::Pressable>(L"添加点").at(0); }
+    ui::View& Plus() const { return *All<ui::Pressable>(Tr(Str::AddWaveform).c_str()).at(0); }
     bool Says(const wchar_t* text) const {
         return std::ranges::any_of(All<ui::Label>(), [&](const ui::Label* l) { return l->Text() == text; });
     }
@@ -755,7 +755,7 @@ TEST(WidgetCardChangesTheLook) {
     PanelOnItsOwn::Collect<ui::Toggle>(layer.Root(), nullptr, &switches);
     PanelOnItsOwn::Collect<ui::IconButton>(layer.Root(), L"关闭", &buttons);
     PanelOnItsOwn::Collect<ui::Label>(layer.Root(), nullptr, &labels);
-    CHECK(sliders.size() == 1 && switches.size() == 3 && buttons.size() == 1 && labels.at(0)->Text() == L"点");
+    CHECK(sliders.size() == 1 && switches.size() == 3 && buttons.size() == 1 && labels.at(0)->Text() == Tr(Str::Waveform));
     CHECK(sliders[0]->Tip() == L"100%");
     ui::Call(sliders[0]->onChange, 0.0f);
     CHECK(ui::Near(look.opacity, 0.1f) && !done && sliders[0]->Tip() == L"10%");  // never out of sight altogether

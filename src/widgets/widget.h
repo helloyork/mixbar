@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "core/json.h"
+#include "core/tr.h"
 #include "ui/geometry.h"
 #include "ui/layout.h"
 #include "ui/view.h"
@@ -35,7 +36,8 @@ namespace mixbar::widgets {
 
 struct WidgetInfo {
     std::wstring id;         // names the type in state.json; never changes once released
-    std::wstring name;       // 「波形」
+    Str name = Str::Waveform;     // "Waveform", on its card
+    Str adding = Str::AddWaveform;  // "Add waveform", the tip of the tile that adds one
     wchar_t glyph = 0;       // a code point of Segoe Fluent Icons that Segoe MDL2 Assets (Windows 10) has as well
     ui::Size size{360, 96};  // of a new one, in DIPs
     ui::Size least{80, 32};  // the user cannot make it smaller

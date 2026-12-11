@@ -1,5 +1,5 @@
 // The overlay's background: what lies over the screen behind the rail and the panels, so that it is plain that the
-// overlay is up. The user chooses it in 设置, and settings.json keeps it:
+// overlay is up. The user chooses it in Settings, and settings.json keeps it:
 //
 //   "overlay": { "background": "dim" }      // or "blur"
 //

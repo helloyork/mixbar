@@ -195,6 +195,10 @@ json::Value& Store::Section(std::wstring_view name) {
     return v;
 }
 
+void Store::Set(std::wstring_view name, json::Value value) {
+    root_.Set(name, std::move(value));
+}
+
 bool Store::Save() {
     const std::string text = json::Dump(root_);
     Writer& w = *writer_;

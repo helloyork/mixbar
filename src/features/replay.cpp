@@ -12,6 +12,7 @@
 #include "audio/background.h"
 #include "audio/wav.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "features/panels/time_words.h"
 
@@ -44,16 +45,16 @@ std::wstring MusicFolder() {
 std::wstring Reason(DWORD error) {
     switch (error) {
     case ERROR_DISK_FULL:
-    case ERROR_HANDLE_DISK_FULL: return L"磁盘空间不足";
+    case ERROR_HANDLE_DISK_FULL: return Tr(Str::DiskFull);
     case ERROR_ACCESS_DENIED:
-    case ERROR_WRITE_PROTECT: return L"无法写入文件夹";
+    case ERROR_WRITE_PROTECT: return Tr(Str::CannotWriteToFolder);
     case ERROR_PATH_NOT_FOUND:
     case ERROR_FILE_NOT_FOUND:
     case ERROR_INVALID_NAME:
     case ERROR_BAD_PATHNAME:
     case ERROR_BAD_NETPATH:
-    case ERROR_NOT_READY: return L"文件夹不存在";
-    default: return Fmt(L"写入错误 %u", error);
+    case ERROR_NOT_READY: return Tr(Str::FolderNotThere);
+    default: return Tr(Str::WriteError, error);
     }
 }
 
@@ -115,16 +116,16 @@ SavedReplay SaveReplay(const audio::Ring& sound, audio::Ticks when, double secon
 }
 
 std::wstring ReplayLength(double seconds) {
-    return seconds < 1 ? std::wstring(L"不足 1 秒") : LastedSoFar((seconds + 0.05) * 1000);
+    return seconds < 1 ? Tr(Str::LessThanASecond) : LastedSoFar((seconds + 0.05) * 1000);
 }
 
 wheel::Item ReplaySector(const Replay::State& state) {
-    wheel::Item item{L"保存回放", kRecord};
+    wheel::Item item{Tr(Str::SaveReplay), kRecord};
     if (!state.running) {
-        item.label = L"回放缓冲";
-        item.detail = state.waiting ? L"等待播放" : L"未开启";
+        item.label = Tr(Str::ReplayBuffer);
+        item.detail = Tr(state.waiting ? Str::Waiting : Str::Off);
     } else {
-        item.detail = state.held < 1 ? L"缓冲为空" : ReplayLength(state.held);
+        item.detail = state.held < 1 ? Tr(Str::Empty) : ReplayLength(state.held);
     }
     return item;
 }
@@ -135,15 +136,15 @@ ui::Notice ReplayNotice(const SavedReplay& saved) {
     n.tone = ui::Notice::Tone::Quiet;
     switch (saved.outcome) {
     case Outcome::Done:
-        n.title = L"已保存回放";
-        n.text = ReplayLength(saved.seconds) + (saved.silent ? L"，无声" : L"");
+        n.title = Tr(Str::ReplaySaved);
+        n.text = saved.silent ? Tr(Str::LengthSilent, ReplayLength(saved.seconds)) : ReplayLength(saved.seconds);
         n.glyph = kSaved;
         n.tone = ui::Notice::Tone::Plain;
         break;
-    case Outcome::NotRunning: n.title = L"回放缓冲未开启"; break;
-    case Outcome::Nothing: n.title = L"回放缓冲为空"; break;
+    case Outcome::NotRunning: n.title = Tr(Str::ReplayBufferOff); break;
+    case Outcome::Nothing: n.title = Tr(Str::ReplayBufferEmpty); break;
     case Outcome::Failed:
-        n.title = L"保存失败";
+        n.title = Tr(Str::CouldNotSave);
         n.text = Reason(saved.error);
         break;
     }
@@ -290,7 +291,7 @@ void Replay::Write(Stretch what, std::function<void(const SavedReplay&)> done) {
     audio::RunInBackground([this, alive = std::weak_ptr<int>(alive_), writing = writing_, what = std::move(what),
                             chosen = settings_.Root()[L"replay"][L"folder"].AsString(), done = std::move(done)]() mutable {
         SavedReplay saved = SaveReplay(*what.sound, what.until, what.seconds, ReplayFolder(chosen, MusicFolder()),
-                                       what.program.empty() ? L"回放" : L"回放 " + what.program, what.at);
+                                       what.program.empty() ? Tr(Str::ReplayFile) : Tr(Str::ReplayFileOf, what.program), what.at);
         saved.program = what.program;
         what.sound.reset();
         writing->End();

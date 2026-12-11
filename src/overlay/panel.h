@@ -17,7 +17,7 @@
 //   class NoisePanel : public Panel {
 //   public:
 //       NoisePanel(Services& services, std::shared_ptr<Meter> meter)
-//           : Panel(services, {.id = L"noise", .title = L"实时声源", .glyph = 0xE995, .intent = Intent::Diagnose,
+//           : Panel(services, {.id = L"noise", .title = Str::LiveSources, .glyph = 0xE995, .intent = Intent::Diagnose,
 //                              .size = {360, 320}, .least = {260, 160}, .refresh = 0.1f}),
 //             meter_(std::move(meter)) {}
 //       void Start() override { running_ = meter_->Run(); }
@@ -39,11 +39,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "core/json.h"
+#include "core/tr.h"
 #include "features/feature.h"
 #include "overlay/background.h"
 #include "ui/geometry.h"
@@ -62,7 +64,9 @@ enum class Intent {
 
 struct PanelInfo {
     std::wstring id;     // names it in state.json and for Shell::ShowPanel; never changes once released
-    std::wstring title;  // on the title bar and the rail
+    Str title;           // on the title bar, and on the rail unless railName is given
+    // A word for the rail where the title does not fit there (it is 76 wide); the title is then its tip.
+    std::optional<Str> railName;
     wchar_t glyph = 0;   // on the rail: a code point of Segoe Fluent Icons that Segoe MDL2 Assets (Windows 10) has as well
     Intent intent = Intent::Control;
     // In DIPs, of the whole panel. The title bar takes 40 of the height.
@@ -117,7 +121,7 @@ protected:
     void SaveSettings() { services_.state.SaveSoon(); }
 
     // For the rest: notices, other panels (shell.ShowPanel), and shell.Foreground(), the window that
-    // 「静音应用」 means.
+    // Mute app means.
     Services& services_;
 
 private:

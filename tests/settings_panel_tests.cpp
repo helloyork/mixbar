@@ -24,10 +24,13 @@ struct Bench {
         around.settings.Load(path);
         background.onChanged = [this] { ++told; };
         replay = std::make_shared<FakeReplay>(around.settings);
-        panel = MakeSettingsPanel(around.services, background, replay, [this, discrete] {
+        SettingsOutside outside;
+        outside.hasDiscreteGpu = [this, discrete] {
             ++asked;
             return discrete;
-        });
+        };
+        outside.displayLanguage = [this] { return display; };
+        panel = MakeSettingsPanel(around.services, background, replay, outside);
         told = 0;  // what it read from the file is not a change the overlay has to follow
     }
     ~Bench() {
@@ -35,7 +38,10 @@ struct Bench {
         around.settings.Finish();
         DeleteFileW(path.c_str());
     }
-    void Open(float scale = 1) { stage = std::make_unique<PanelStage>(*panel, scale); }
+    void Open(float scale = 1) {
+        stage = nullptr;  // the view that was, before the next is made
+        stage = std::make_unique<PanelStage>(*panel, scale);
+    }
 
     ui::Segmented& Choice() { return *FindView<ui::Segmented>(*stage->content); }
     // 变暗 is the left half, 模糊 the right.
@@ -44,7 +50,7 @@ struct Bench {
         stage->Click({r.x + r.w * (b == Background::Blur ? 0.75f : 0.25f), r.Center().y});
         stage->Run(0.3);
     }
-    bool Asking() { return Says(*stage->content, L"未检测到独立显卡"); }
+    bool Asking() { return Says(*stage->content, Tr(Str::NoDiscreteGpu)); }
     // 使用模糊, then 取消: they are there only while it asks.
     std::vector<ui::Button*> Answers() { return FindViews<ui::Button>(*stage->content); }
     void Answer(bool yes) {
@@ -89,6 +95,7 @@ struct Bench {
     std::unique_ptr<Panel> panel;
     std::unique_ptr<PanelStage> stage;
     std::wstring path;
+    std::wstring display = L"zh-CN";  // the language Windows is displayed in, as the panel is told
     int told = 0, asked = 0;
 };
 
@@ -96,7 +103,7 @@ struct Bench {
 
 TEST(SettingsPanelIsTheGearAtTheBottomOfTheRail) {
     Bench b;
-    CHECK(b.panel->Info().id == L"settings" && b.panel->Info().title == L"设置");
+    CHECK(b.panel->Info().id == L"settings" && b.panel->Info().title == Str::Settings && Tr(b.panel->Info().title) == L"设置");
     CHECK(b.panel->Info().intent == Intent::Settings && b.panel->Info().glyph == 0xE713);
     CHECK(!b.panel->Info().openAtFirst);
 }
@@ -259,4 +266,144 @@ TEST(SettingsPanelANewLengthIsFollowedByTheReplay) {
     b.ChooseLength(3);
     CHECK(!b.replay->state.running && !b.replay->state.waiting && b.replay->starts.size() == 3);
     CHECK(b.around.settings.Root()[L"replay"][L"seconds"].AsInt() == 120);
+}
+
+// ---- Language / 语言
+
+namespace {
+
+// The third line, and the n-th of its choices: Auto, English, 中文.
+ui::DropDown& LanguageLine(Bench& b) {
+    return *FindViews<ui::DropDown>(*b.stage->content).back();
+}
+void ChooseLanguage(Bench& b, size_t n) {
+    b.stage->Click(LanguageLine(b));
+    b.stage->Run(0.3);
+    const ui::Layer* popup = b.stage->scene.Popup();
+    CHECK(popup != nullptr);
+    if (!popup) return;
+    const auto* list = FindView<ui::ScrollView>(popup->Root());
+    CHECK(list && n < list->Content().Children().size());
+    if (list && n < list->Content().Children().size()) b.stage->Click(*list->Content().Children()[n]);
+    b.stage->Run(0.3);
+}
+
+}  // namespace
+
+// Named in both languages, so that it is found in the one that is not understood; the languages in their own words.
+TEST(SettingsPanelHasTheLanguageInBothLanguages) {
+    for (const Language language : {Language::Chinese, Language::English}) {
+        SpeakingIn speaking(language);
+        Bench b;
+        b.Open();
+        CHECK(Says(*b.stage->content, L"Language / 语言") && FindViews<ui::DropDown>(*b.stage->content).size() == 2);
+        CHECK(LanguageLine(b).Text() == (language == Language::Chinese ? L"自动" : L"Auto") && LanguageLine(b).Selected() == 0);
+        b.stage->Click(LanguageLine(b));
+        b.stage->Run(0.3);
+        const ui::Layer* popup = b.stage->scene.Popup();
+        const auto* list = popup ? FindView<ui::ScrollView>(popup->Root()) : nullptr;
+        CHECK(list && list->Content().Children().size() == 3);
+        b.stage->scene.ClosePopup();
+        b.stage->Run(0.3);
+        // English and 中文 are the same in either language.
+        ChooseLanguage(b, 1);
+        CHECK(LanguageLine(b).Text() == L"English");
+        ChooseLanguage(b, 2);
+        CHECK(LanguageLine(b).Text() == L"中文");
+    }
+    Bench en(false, R"({"language": "en"})");
+    en.Open();
+    CHECK(LanguageLine(en).Text() == L"English" && LanguageLine(en).Selected() == 1);
+    Bench zh(false, R"({"language": "zh-CN"})");
+    zh.Open();
+    CHECK(LanguageLine(zh).Text() == L"中文" && LanguageLine(zh).Selected() == 2);
+}
+
+// A choice is written into settings.json and spoken at once: whatever can be seen is told to say it again.
+TEST(SettingsPanelALanguageChosenIsSpokenAtOnce) {
+    Bench b;
+    int told = 0;
+    b.around.services.languageChanged = [&] { ++told; };
+    b.display = L"zh-CN";
+    b.Open();
+    ChooseLanguage(b, 1);  // English
+    CHECK(CurrentLanguage() == Language::English && told == 1);
+    CHECK(b.File().find("\"language\": \"en\"") != std::string::npos);
+    // Auto on a computer displayed in Chinese: Chinese again.
+    b.Open();
+    ChooseLanguage(b, 0);
+    CHECK(CurrentLanguage() == Language::Chinese && told == 2 && b.File().find("\"language\": \"auto\"") != std::string::npos);
+    // 中文 is what auto said already: written down, and nothing on the screen has to change.
+    b.Open();
+    ChooseLanguage(b, 2);
+    CHECK(CurrentLanguage() == Language::Chinese && told == 2 && b.File().find("\"language\": \"zh-CN\"") != std::string::npos);
+    CHECK(LanguageLine(b).Selected() == 2);
+}
+
+// Auto on a computer displayed in English is English; and a language that this version does not know stays in the file
+// until another is chosen.
+TEST(SettingsPanelAutoFollowsWindowsAndAnUnknownLanguageIsKept) {
+    Bench b(false, R"({"language": "fr"})");
+    int told = 0;
+    b.around.services.languageChanged = [&] { ++told; };
+    b.display = L"en-US";
+    SetLanguage(Language::English);  // as Mixbar started on this computer
+    b.Open();
+    CHECK(LanguageLine(b).Selected() == 0);
+    ChooseLanguage(b, 0);  // the same: nothing is written
+    CHECK(told == 0 && b.File().find("\"fr\"") != std::string::npos);
+    b.Open();
+    ChooseLanguage(b, 2);
+    CHECK(CurrentLanguage() == Language::Chinese && told == 1 && b.File().find("\"zh-CN\"") != std::string::npos);
+    b.Open();
+    ChooseLanguage(b, 0);
+    CHECK(CurrentLanguage() == Language::English && told == 2);
+}
+
+// All three lines and the question, with its line wrapped, fit the least size in either language and at any scale: the
+// names lined up and whole, the choices at the right edge.
+TEST(SettingsPanelEverythingFitsTheLeastSizeInBothLanguages) {
+    for (const Language language : {Language::Chinese, Language::English}) {
+        SpeakingIn speaking(language);
+        for (const float scale : {1.0f, 1.5f, 2.0f}) {
+            for (const bool asking : {false, true}) {
+                Bench b(false);
+                b.stage = std::make_unique<PanelStage>(*b.panel, b.panel->Info().least, scale);
+                if (asking) b.Choose(Background::Blur);
+                CHECK(b.Asking() == asking);
+                const ui::Rect panel = b.stage->content->WindowBounds();
+                const float right = panel.Right() - ui::theme::kPadding, bottom = panel.Bottom() - ui::theme::kPadding;
+                const ui::Rect last = LanguageLine(b).WindowBounds();
+                const bool fits = last.Bottom() <= bottom + 0.5f && std::abs(last.Right() - right) < 0.5f;
+                if (!fits)
+                    std::printf("    language %d, scale %.1f, asking %d: the last line ends at %.1f of %.1f\n", static_cast<int>(language), scale,
+                                static_cast<int>(asking), last.Bottom(), bottom);
+                CHECK(fits);
+                for (ui::Button* answer : b.Answers()) CHECK(answer->WindowBounds().Right() <= right + 0.5f);
+                for (ui::Label* l : FindViews<ui::Label>(*b.stage->content)) {
+                    if (l->Trimmed()) std::printf("    cut short: %ls\n", l->Text().c_str());
+                    CHECK(!l->Trimmed());
+                }
+                std::vector<ui::Rect> names;
+                for (ui::Label* l : FindViews<ui::Label>(*b.stage->content))
+                    if (l->Text() == Tr(Str::OverlayBackground) || l->Text() == Tr(Str::ReplayBufferLength) || l->Text() == Tr(Str::LanguageBoth))
+                        names.push_back(l->WindowBounds());
+                CHECK(names.size() == 3 && names[0].x == names[2].x && names[0].w == names[2].w);
+                for (ui::DropDown* d : FindViews<ui::DropDown>(*b.stage->content))
+                    CHECK(names.size() == 3 && d->WindowBounds().x >= names[0].Right() + 11.5f);
+            }
+        }
+    }
+}
+
+// At the size it opens with, there is room for all of it without scrolling, the question too.
+TEST(SettingsPanelOpensLargeEnoughForEverything) {
+    for (const Language language : {Language::Chinese, Language::English}) {
+        SpeakingIn speaking(language);
+        Bench b(false);
+        b.Open();
+        b.Choose(Background::Blur);
+        const ui::Rect panel = b.stage->content->WindowBounds();
+        CHECK(b.Asking() && LanguageLine(b).WindowBounds().Bottom() <= panel.Bottom() - ui::theme::kPadding + 0.5f);
+    }
 }

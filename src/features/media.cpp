@@ -1,6 +1,7 @@
 #include "features/media.h"
 
 #include "audio/background.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "media/app_name.h"
 
@@ -16,15 +17,15 @@ constexpr wchar_t kPrevious = 0xE892, kNext = 0xE893, kPlay = 0xE768, kPause = 0
 }  // namespace
 
 wheel::Item PlayPauseItem(const media::Player* player) {
-    wheel::Item item{L"播放/暂停", kPlay};
+    wheel::Item item{Tr(Str::PlayPause), kPlay};
     if (!player) return item;
     item.detail = media::NowPlaying(*player);
     switch (media::PlayPauseFor(player)) {
     case media::PlayPause::Pause:
-        item.label = L"暂停";
+        item.label = Tr(Str::Pause);
         item.glyph = kPause;
         break;
-    case media::PlayPause::Play: item.label = L"播放"; break;
+    case media::PlayPause::Play: item.label = Tr(Str::Play); break;
     case media::PlayPause::Nothing: break;
     }
     return item;
@@ -38,17 +39,17 @@ std::optional<ui::Notice> MediaNotice(Command command, const Outcome& outcome) {
     n.tone = ui::Notice::Tone::Quiet;
     switch (outcome.kind) {
     case Outcome::Kind::NoPlayer:
-        n.text = L"无媒体播放";
+        n.text = Tr(Str::NothingPlaying);
         break;
     case Outcome::Kind::NotPossible:
-        n.text = command == Command::Next       ? L"无下一首"
-                 : command == Command::Previous ? L"无上一首"
-                 : command == Command::Seek     ? L"无法调整进度"
-                 : command == Command::Play     ? L"无法播放"
-                 : command == Command::Pause    ? L"无法暂停"
-                                                : L"无法播放或暂停";
+        n.text = Tr(command == Command::Next       ? Str::NoNextTrack
+                    : command == Command::Previous ? Str::NoPreviousTrack
+                    : command == Command::Seek     ? Str::CannotSeek
+                    : command == Command::Play     ? Str::CannotPlay
+                    : command == Command::Pause    ? Str::CannotPause
+                                                   : Str::CannotPlayOrPause);
         break;
-    default: n.text = L"无响应";
+    default: n.text = Tr(Str::NotResponding);
     }
     if (n.title.empty()) n.title.swap(n.text);  // no player to name: what there is to say is the title
     return n;
@@ -126,7 +127,7 @@ void PlayerControl::SendTo(const media::PlayerRef* player, Command command, HWND
 namespace {
 
 // Describe cannot wait for the players, and nothing may follow them while the wheel is closed. So the
-// sector subscribes when the wheel first asks for it, says 「播放/暂停」 until the answer is there, and
+// sector subscribes when the wheel first asks for it, says Play/pause until the answer is there, and
 // lets go as the wheel closes. With the subscription goes everything that was known, so that the next
 // opening does not begin with what was playing at the last one.
 class TogglePlayback : public SectorAction {
@@ -164,7 +165,7 @@ public:
     Skip(std::shared_ptr<PlayerControl> players, Command command) : players_(std::move(players)), command_(command) {}
 
     wheel::Item Describe(HWND) override {
-        return command_ == Command::Next ? wheel::Item{L"下一首", kNext} : wheel::Item{L"上一首", kPrevious};
+        return command_ == Command::Next ? wheel::Item{Tr(Str::Next), kNext} : wheel::Item{Tr(Str::Previous), kPrevious};
     }
     void Run(HWND foreground) override { players_->Send(command_, foreground); }
 

@@ -53,7 +53,7 @@ struct Session {
 
 struct Program {
     std::wstring key;   // stays the same when the program restarts
-    std::wstring name;  // "Google Chrome", 「系统声音」
+    std::wstring name;  // "Google Chrome", "System sounds"
     std::wstring path;  // the executable, for its icon; empty for the system sounds
     DWORD pid = 0;      // the process that answers for its first session (Session::owner)
     bool system = false;

@@ -4,7 +4,7 @@
 
 #include <utility>
 
-#include "core/log.h"
+#include "core/tr.h"
 
 namespace mixbar::words {
 
@@ -20,10 +20,10 @@ ui::Notice Say(std::wstring title, std::wstring text, wchar_t glyph = kGear) {
 
 ui::Notice Files(Store::Trouble settings, int line, Store::Trouble state) {
     using Trouble = Store::Trouble;
-    if (settings == Trouble::Broken) return Say(Fmt(L"settings.json 第 %d 行有错误", line), L"其后的设置未生效");
-    if (settings == Trouble::Locked) return Say(L"无法打开 settings.json", L"使用默认设置，更改不会保存");
-    if (state == Trouble::Broken) return Say(L"state.json 已损坏", L"布局可能不完整");
-    if (state == Trouble::Locked) return Say(L"无法打开 state.json", L"布局未恢复，更改不会保存");
+    if (settings == Trouble::Broken) return Say(Tr(Str::SettingsBrokenAt, line), Tr(Str::SettingsAfterItIgnored));
+    if (settings == Trouble::Locked) return Say(Tr(Str::CannotOpenSettings), Tr(Str::UsingDefaultSettings));
+    if (state == Trouble::Broken) return Say(Tr(Str::StateBroken), Tr(Str::LayoutMayBeIncomplete));
+    if (state == Trouble::Locked) return Say(Tr(Str::CannotOpenState), Tr(Str::LayoutNotRestored));
     return {};
 }
 
@@ -31,45 +31,50 @@ ui::Notice NotSaved(Kept what, unsigned long error) {
     std::wstring why;
     switch (error) {
     case ERROR_DISK_FULL:
-    case ERROR_HANDLE_DISK_FULL: why = L"磁盘空间不足"; break;
+    case ERROR_HANDLE_DISK_FULL: why = Tr(Str::DiskFull); break;
     case ERROR_ACCESS_DENIED:
-    case ERROR_WRITE_PROTECT: why = L"无写入权限"; break;
-    default: why = Fmt(L"错误 %u", error);
+    case ERROR_WRITE_PROTECT: why = Tr(Str::NoPermissionToWrite); break;
+    default: why = Tr(Str::ErrorNumber, error);
     }
-    return Say(what == Kept::Settings ? L"设置保存失败" : L"布局保存失败", std::move(why));
+    return Say(Tr(what == Kept::Settings ? Str::CouldNotSaveSettings : Str::CouldNotSaveLayout), std::move(why));
 }
 
 namespace {
 
-// What holds the keys, as the tray's tip and the notices call it.
-const wchar_t* NameOf(Hotkey h) {
+// What a hotkey is for, as the tray's tip and the notices call it: at the start of a line, and in the middle of a
+// sentence. The wheel is never in the middle of one: "the same as the wheel's" has a text of its own.
+Str NameOf(Hotkey h) {
     switch (h) {
-    case Hotkey::Wheel: return L"轮盘";
-    case Hotkey::Overlay: return L"叠层";
-    case Hotkey::Mute: return L"静音应用";
+    case Hotkey::Wheel: return Str::Wheel;
+    case Hotkey::Overlay: return Str::Overlay;
+    case Hotkey::Mute: return Str::MuteApp;
     }
-    return L"";
+    return Str::Wheel;
+}
+
+Str NameInSentence(Hotkey h) {
+    return h == Hotkey::Mute ? Str::MuteAppInSentence : Str::OverlayInSentence;
 }
 
 }  // namespace
 
 ui::Notice HotkeyInvalid(Hotkey which, const std::wstring& text, const std::wstring& used) {
-    const std::wstring name = NameOf(which);
-    return Say(name + L"热键「" + text + L"」无效", used.empty() ? name + L"热键未启用" : L"使用 " + used);
+    const std::wstring& name = Tr(NameOf(which));
+    return Say(Tr(Str::HotkeyInvalid, name, text), used.empty() ? Tr(Str::HotkeyOff, name) : Tr(Str::UsingKeys, used));
 }
 
 ui::Notice HotkeyTaken(Hotkey which, Hotkey holder) {
-    const std::wstring name = NameOf(which);
-    const std::wstring other = holder == Hotkey::Wheel ? std::wstring(NameOf(holder)) : NameOf(holder) + std::wstring(L"热键");
-    return Say(name + L"热键与" + other + L"相同", name + L"热键未启用");
+    const std::wstring& name = Tr(NameOf(which));
+    return Say(holder == Hotkey::Wheel ? Tr(Str::HotkeySameAsWheel, name) : Tr(Str::HotkeySameAsHotkey, name, Tr(NameInSentence(holder))),
+               Tr(Str::HotkeyOff, name));
 }
 
 ui::Notice NoSuchSector(const std::wstring& id) {
-    return Say(L"未知扇区「" + id + L"」", L"settings.json 的 wheel.sectors", kUnknown);  // the glyph it has on the wheel
+    return Say(Tr(Str::UnknownSector, id), Tr(Str::WheelSectorsInSettings), kUnknown);  // the glyph it has on the wheel
 }
 
 ui::Notice AtLogonNotChanged() {
-    return Say(L"登录时启动", L"更改失败");
+    return Say(Tr(Str::StartAtSignIn), Tr(Str::CouldNotChange));
 }
 
 std::vector<ui::Notice> All() {
@@ -92,12 +97,16 @@ std::vector<ui::Notice> All() {
 std::wstring TrayTip(const std::wstring& wheel, const std::wstring& overlay, const std::wstring& mute) {
     std::wstring tip = L"Mixbar";
     for (const auto& [which, keys] : {std::pair<Hotkey, const std::wstring&>{Hotkey::Wheel, wheel}, {Hotkey::Overlay, overlay}, {Hotkey::Mute, mute}})
-        if (!keys.empty()) tip += L"\n" + std::wstring(NameOf(which)) + L"  " + keys;
+        if (!keys.empty()) tip += L"\n" + Tr(NameOf(which)) + L"  " + keys;
     return tip;
 }
 
+std::wstring NoHotkeys() {
+    return Tr(Str::NoHotkeys);
+}
+
 std::wstring CannotStart(const std::wstring& log) {
-    return L"Mixbar 无法启动：创建轮盘窗口或图形设备失败\n\n日志：" + log;
+    return Tr(Str::CannotStart, log);
 }
 
 }  // namespace mixbar::words

@@ -5,6 +5,7 @@
 #include <map>
 #include <optional>
 
+#include "core/tr.h"
 #include "ui/canvas.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
@@ -57,8 +58,8 @@ public:
         for (IconButton* b : {previous, next}) b->SetSize(kButton, kButton);
         play->SetSize(kPlayButton, kPlayButton);
         play->SetFilled(true);
-        previous->SetTip(L"上一首");
-        next->SetTip(L"下一首");
+        previous->SetTip(Tr(Str::Previous));
+        next->SetTip(Tr(Str::Next));
 
         line = &Add<Row>(12.0f);
         position = &line->Add<Label>(L"", TextStyle::Caption);
@@ -68,7 +69,7 @@ public:
         duration = &line->Add<Label>(L"", TextStyle::Caption);
         duration->SetTextAlign(TextAlign::Far);
 
-        nothing = &Add<Placeholder>(L"无媒体播放");
+        nothing = &Add<Placeholder>(Tr(Str::NothingPlaying));
     }
 
     // Everything about a piece, or that there is none. Neither, until something is known.
@@ -163,7 +164,7 @@ public:
     MediaPanel(Services& services, std::shared_ptr<PlayerControl> players,
                std::function<media::Clock::time_point()> clock)
         : Panel(services, {.id = L"media",
-                           .title = L"媒体",
+                           .title = Str::Media,
                            .glyph = kNote,
                            .intent = Intent::Control,
                            .size = {380, 199},
@@ -243,7 +244,7 @@ private:
 
         const media::PlayPause will = media::PlayPauseFor(&p);
         view_->play->SetGlyph(will == media::PlayPause::Pause ? kPause : kPlay);
-        view_->play->SetTip(will == media::PlayPause::Pause ? L"暂停" : L"播放");
+        view_->play->SetTip(Tr(will == media::PlayPause::Pause ? Str::Pause : Str::Play));
         view_->play->SetEnabled(will != media::PlayPause::Nothing);
         view_->previous->SetEnabled(media::Accepts(p, Command::Previous));
         view_->next->SetEnabled(media::Accepts(p, Command::Next));
@@ -333,7 +334,7 @@ private:
 
     // ---- which player
 
-    // 「自动」, then every program that plays something; and the chosen one, also when it does not run. Not there at all
+    // Auto, then every program that plays something; and the chosen one, also when it does not run. Not there at all
     // when it would make no difference.
     void ShowChoices() {
         if (!choice_) return;
@@ -349,7 +350,7 @@ private:
         if (!running) programs.emplace_back(NameOf(chosen), chosen);
         std::sort(programs.begin(), programs.end());
         ids_ = {L""};
-        std::vector<Choice> choices{{L"自动"}};
+        std::vector<Choice> choices{{Tr(Str::Auto)}};
         int selected = 0;
         for (const auto& [name, id] : programs) {
             if (id == chosen) selected = static_cast<int>(ids_.size());
@@ -383,7 +384,7 @@ private:
     DropDown* choice_ = nullptr;  // on the title bar
     std::shared_ptr<int> alive_;
     std::shared_ptr<void> subscription_;
-    std::vector<std::wstring> ids_;  // what the choices stand for; the first is 「自动」
+    std::vector<std::wstring> ids_;  // what the choices stand for; the first is Auto
     std::optional<Piece> piece_;
     struct Sought {
         Milliseconds to;

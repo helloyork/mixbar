@@ -25,10 +25,12 @@
 #include "app/words.h"
 #include "audio/master_volume.h"
 #include "audio/sessions.h"
+#include "core/language.h"
 #include "core/log.h"
 #include "core/logon_task.h"
 #include "core/reach.h"
 #include "core/store.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "features/features.h"
 #include "features/replay.h"
@@ -108,10 +110,10 @@ App* g_app = nullptr;
 // devices has for it too; nothing until they are known.
 wheel::Center CenterFor(const audio::MasterVolume& volume) {
     if (!volume.Known()) return {};
-    if (!volume.Ok()) return {L"—", L"无输出设备"};
+    if (!volume.Ok()) return {L"—", Tr(Str::NoDevices)};
     const int percent = volume.Percent();
     if (percent < 0) return {L"—", volume.ShortDeviceName()};  // unplugged a moment ago
-    return {volume.Muted() ? std::wstring(L"静音") : Fmt(L"%d%%", percent), volume.ShortDeviceName()};
+    return {volume.Muted() ? Tr(Str::MutedValue) : Fmt(L"%d%%", percent), volume.ShortDeviceName()};
 }
 
 void RefreshCenter(App& app) {
@@ -186,7 +188,7 @@ void OnSelect(App& app) {
     RefreshCenter(app);
 }
 
-// The mute hotkey: what the sector 静音应用 does when the wheel is let go on it, at once and without the wheel. For the
+// The mute hotkey: what the sector Mute app does when the wheel is let go on it, at once and without the wheel. For the
 // window that was in front when the keys went down, or the one behind the overlay if that was the overlay, so the same
 // program as the sector's; the same notice when it is done, or when there is nothing to mute.
 void MuteFront(App& app, HWND front) {
@@ -253,7 +255,7 @@ void OnHookEvent(App& app, wheel::Event event, int hotkey, LPARAM lp) {
     }
 }
 
-// The tray's 登录时启动: there when the installer's task is there for this user. Only an elevated Mixbar may change the
+// The tray's Start at sign-in: there when the installer's task is there for this user. Only an elevated Mixbar may change the
 // task, and never one that runs for a check.
 Tray::AtLogon AtLogonNow(App& app) {
     if (!app.tasks) app.tasks = logon_task::OpenScheduler();
@@ -551,6 +553,12 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     ui_thread::Init();
     app.settings.Load(DataDir() + L"\\settings.json");
     app.state.Load(DataDir() + L"\\state.json");
+    // Before anything says a word. The settings panel changes it later, and everything that can be seen follows.
+    const LanguageChoice language = ReadLanguageChoice(app.settings.Root());
+    const std::wstring display = DisplayLanguage();
+    SetLanguage(Resolve(language, display));
+    Log(L"language: %ls, Windows is displayed in %ls; speaking %ls", LanguageChoiceText(language), display.empty() ? L"?" : display.c_str(),
+        CurrentLanguage() == Language::Chinese ? L"Chinese" : L"English");
 
     WNDCLASSEXW wc{sizeof(wc)};
     wc.lpfnWndProc = HostProc;
@@ -617,9 +625,16 @@ int Run(HINSTANCE instance, wheel::Renderer renderer, const Checks& checks) {
     const std::wstring chordText = wheel::FormatChord(app.chord), overlayText = keysOf(Hotkey::Overlay), muteText = keysOf(Hotkey::Mute);
     if (!app.hook.Start(app.chord, app.host, kMsgHook, {}, app.hotkeys.chords)) {
         Log(L"keyboard hook failed (%u)", GetLastError());
-        MessageBoxW(nullptr, words::kNoHotkeys, L"Mixbar", MB_OK | MB_ICONWARNING);
+        MessageBoxW(nullptr, words::NoHotkeys().c_str(), L"Mixbar", MB_OK | MB_ICONWARNING);
     }
     app.tray.Add(app.host, words::TrayTip(chordText, overlayText, muteText));
+    // Another language from the settings panel: what is on the screen now says it again at once. The wheel, the notices
+    // and the tray's menu ask for their words each time they are shown.
+    app.services.languageChanged = [&app, chordText, overlayText, muteText] {
+        Log(L"language: speaking %ls from now on", CurrentLanguage() == Language::Chinese ? L"Chinese" : L"English");
+        app.tray.SetTip(words::TrayTip(chordText, overlayText, muteText));
+        app.overlay->GetDesk().Retell();
+    };
     Log(L"Mixbar %hs started %ls; wheel on %ls, overlay on %ls, mute on %ls; command line %ls", MIXBAR_VERSION,
         logon_task::OwnToken() == logon_task::Token::Elevated ? L"with full rights" : L"without full rights", chordText.c_str(),
         overlayText.empty() ? L"no hotkey" : overlayText.c_str(), muteText.empty() ? L"no hotkey" : muteText.c_str(),
@@ -700,6 +715,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const std::optional<overlay::Screen> screen = screenText ? overlay::ParseScreen(*screenText) : std::nullopt;
     if (screenText && !screen) Log(L"--screen %ls makes no sense; it wants 2560x1440@144", screenText->c_str());
     int rc;
+    // The pictures are in English, or in the language --lang names.
+    const bool picture = Arg(args, L"--render-wheel") || Arg(args, L"--render-ui") || Arg(args, L"--render-overlay");
+    if (picture) SetLanguage(LanguageArgument(args));
     if (Arg(args, L"--render-wheel")) rc = RenderWheel(instance, args);
     else if (Arg(args, L"--show-wheel")) rc = ShowWheel(instance, args, renderer);
     else if (Arg(args, L"--render-ui")) rc = RenderUi(args);

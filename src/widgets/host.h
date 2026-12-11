@@ -3,7 +3,7 @@
 // Each has a window of its own, which the mouse goes through. While the overlay is up, those on its monitor are on the
 // overlay instead, as layers among the panels, and there they can be dragged, resized, set up and removed. So the
 // windows never take the mouse, and the overlay never has anything of the widgets over or under it that it does not
-// know of. The price is that 「录屏时隐藏」, a property of windows, has no effect on the overlay.
+// know of. The price is that Hide from screen capture, a property of windows, has no effect on the overlay.
 //
 // A widget runs while it is meant to be seen: not while the user has hidden them all, and not while a full-screen
 // program hides it. Then it has neither window nor view, and whatever it listened to is let go. One that fades away in

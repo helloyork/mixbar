@@ -1,4 +1,4 @@
-// 「实时声源」: who can be heard now, as bars, the loudest first, and which of them have been sounding without a
+// Live sources: who can be heard now, as bars, the loudest first, and which of them have been sounding without a
 // break and for how long. For finding what hums.
 #pragma once
 
@@ -18,7 +18,7 @@ void RegisterNoise(Services& services, Panels& panels, std::shared_ptr<Listening
 // The panel by itself, for pictures and tests.
 std::unique_ptr<Panel> MakeNoisePanel(Services& services, std::shared_ptr<Listening> listening);
 
-// The tip of one that has been sounding for long: 「自 14:15 起」, or 「至少自 14:15 起」 if it was already when
+// The tip of one that has been sounding for long: "Since 14:15", or "Since 14:15 or earlier" if it was already when
 // recording began. `clock` says what time on the clock a moment was. Pure.
 std::wstring SoundingSince(double since, double recordingSince, const std::function<std::wstring(double at)>& clock);
 

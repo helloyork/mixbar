@@ -15,7 +15,9 @@ public:
     void Remove();
     // Call when the owner gets the TaskbarCreated message: Explorer restarted and lost the icon.
     void Restore();
-    // The item 登录时启动: whether there is a task that starts Mixbar at sign-in (src/core/logon_task.h), whether signing in
+    // Another tip, for example in another language.
+    void SetTip(const std::wstring& tip);
+    // The item Start at sign-in: whether there is a task that starts Mixbar at sign-in (src/core/logon_task.h), whether signing in
     // starts it now, and whether this Mixbar may change that (only an elevated one may).
     struct AtLogon {
         bool shown = false, on = false, changeable = false;

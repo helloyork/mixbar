@@ -11,6 +11,7 @@
 
 #include "audio/background.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "features/panels/panel_parts.h"
 
@@ -24,8 +25,8 @@ namespace {
 
 constexpr wchar_t kRecord = 0xE7C8, kSave = 0xE74E, kFolder = 0xE838;  // Record, Save, FolderOpen
 
-constexpr wchar_t kEverything[] = L"系统音频";
-// What state.json calls it. Not shown, and not to be changed: files from before would be those of a program of that name.
+// What state.json calls the source that is everything played. Not shown, and not to be changed: files from before would be
+// those of a program of that name. Whatever the language, the file has these words.
 constexpr wchar_t kEverythingStored[] = L"整台电脑";
 
 constexpr double kHighlight = 6;  // seconds for which the line of a file just saved is lit
@@ -34,44 +35,37 @@ constexpr double kLeftover = 60;  // seconds at least for which what another sou
 
 constexpr float kLine = 36;  // the height of the line under the button
 
-// The name of a program inside a Chinese sentence: spaces go between Chinese and Latin letters only.
-std::wstring Within(const std::wstring& name) {
-    const auto latin = [](wchar_t c) { return c < 0x2E80; };
-    if (name.empty()) return name;
-    return (latin(name.front()) ? L" " : L"") + name + (latin(name.back()) ? L" " : L"");
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------- the words
 
 ReplayStatus WhatReplayDoes(const Replay::State& state, const audio::Program* program, bool silent) {
-    const std::wstring name = Within(state.program), first = name.substr(name.find_first_not_of(L' ') == 1);
-    if (state.waiting) return {false, L"等待" + name + L"播放"};
-    if (!state.running) return {false, L"未开启"};
+    if (state.waiting) return {false, Tr(Str::WaitingFor, state.program)};
+    if (!state.running) return {false, Tr(Str::Off)};
     switch (state.capture.kind) {
     case CaptureState::Kind::Starting: return {};
-    case CaptureState::Kind::NoDevice: return {false, kNoOutput};
-    case CaptureState::Kind::InUse: return {false, L"输出设备被独占"};
-    case CaptureState::Kind::Unsupported: return {false, L"此版本 Windows 不支持录制单个应用"};
-    case CaptureState::Kind::Failed: return {false, L"录制出错", Fmt(L"错误 0x%08X", static_cast<unsigned>(state.capture.error))};
+    case CaptureState::Kind::NoDevice: return {false, Tr(Str::NoOutputDevices)};
+    case CaptureState::Kind::InUse: return {false, Tr(Str::DeviceInExclusiveUse)};
+    case CaptureState::Kind::Unsupported: return {false, Tr(Str::CannotRecordOneApp)};
+    case CaptureState::Kind::Failed:
+        return {false, Tr(Str::CouldNotRecord), Tr(Str::ErrorNumber, Fmt(L"0x%08X", static_cast<unsigned>(state.capture.error)))};
     case CaptureState::Kind::Recording: break;
     }
     // The program has gone, but it is recorded on: what it started may go on playing, and when it plays again the
     // panel goes on with the same buffer. Only once nothing but silence is held does it stop and wait.
-    if (state.capture.ended) return {true, first + L"已退出"};
+    if (state.capture.ended) return {true, Tr(Str::AppClosed, state.program)};
     // As long as there is something to hear, what is wrong can be seen from the wave.
-    if (silent && state.capture.silenced) return {true, L"录制被其他应用静音"};
-    if (silent && program && program->muted) return {true, first + L"已静音"};
+    if (silent && state.capture.silenced) return {true, Tr(Str::RecordingMutedByAnotherApp)};
+    if (silent && program && program->muted) return {true, Tr(Str::AppMuted, state.program)};
     return {true};
 }
 
 SaveOffer WhatCanBeSaved(const Replay::State& state, bool silent) {
     // While nothing can be recorded the button is grey, also if something was held before: the wave, grey too, says why.
-    if (!state.running || state.capture.kind != CaptureState::Kind::Recording || state.held < 1) return {false, L"保存"};
+    if (!state.running || state.capture.kind != CaptureState::Kind::Recording || state.held < 1) return {false, Tr(Str::Save)};
     // Silence is worth a file only if it is what was played, not what came after the program had gone.
-    if (silent && state.capture.ended) return {false, L"保存"};
-    return {true, L"保存最近 " + LastedSoFar(state.held * 1000)};
+    if (silent && state.capture.ended) return {false, Tr(Str::Save)};
+    return {true, Tr(Str::SaveLast, LastedSoFar(state.held * 1000))};
 }
 
 std::vector<int> ReplayLengths(int now) {
@@ -298,7 +292,7 @@ public:
         second_->SetVisible(!line.second.empty());
         third_->SetText(line.third);
         button_->SetGlyph(leftover ? kSave : kFolder);
-        button_->SetTip(leftover ? L"保存" : L"打开文件夹");
+        button_->SetTip(Tr(leftover ? Str::Save : Str::OpenFolder));
         button_->SetEnabled(!line.missing);
         button_->SetVisible(line.kind == Line::Kind::Leftover || line.kind == Line::Kind::Saved);
         SetTip(line.tip);
@@ -320,7 +314,7 @@ public:
     Recorder() {
         wave = &Add<Wave>();
         words = &Add<StateWords>();
-        save = &Add<SayingButton>(L"保存", Button::Kind::Main, kSave);
+        save = &Add<SayingButton>(Tr(Str::Save), Button::Kind::Main, kSave);
         last = &Add<LastLine>();
     }
 
@@ -358,7 +352,8 @@ class ReplayPanel : public Panel {
 public:
     ReplayPanel(Services& services, std::shared_ptr<Replay> replay, std::shared_ptr<audio::Sessions> sessions, ReplayOutside outside)
         : Panel(services, {.id = L"replay",
-                           .title = L"回放缓冲",
+                           .title = Str::ReplayBuffer,
+                           .railName = Str::RailReplayBuffer,
                            .glyph = kRecord,
                            .intent = Intent::Capture,
                            .size = {380, 300},
@@ -437,7 +432,7 @@ public:
         if (!state.saving) savingSince_ = SceneTime();
         const bool slow = state.saving && SceneTime() - savingSince_ > kSlow;
         const SaveOffer offer = WhatCanBeSaved(state, r.wave->Silent());
-        r.save->Say(slow ? L"正在保存" : offer.text);
+        r.save->Say(slow ? Tr(Str::Saving) : offer.text);
         r.save->SetEnabled(offer.possible && !slow);
 
         ShowSources();
@@ -609,7 +604,7 @@ private:
     void ShowSources() {
         if (view_.source->IsOpen()) return;  // another list would close it under the pointer
         std::vector<Source> sources{{}};
-        std::vector<Choice> choices{{kEverything}};
+        std::vector<Choice> choices{{Tr(Str::SystemAudio)}};
         std::vector<const audio::Program*> programs;
         for (const audio::Program& p : list_.programs)
             if (!p.system && p.pid) programs.push_back(&p);
@@ -634,7 +629,7 @@ private:
             view_.source->SetChoices(std::move(choices));
         }
         view_.source->SetSelected(selected);
-        view_.source->SetTip(L"来源：" + choices_[static_cast<size_t>(selected)].text);
+        view_.source->SetTip(Tr(Str::SourceIs, choices_[static_cast<size_t>(selected)].text));
     }
 
     // The line under the button: what could not be saved, else what the source before left over while it can still be
@@ -642,25 +637,26 @@ private:
     Line WhatHappenedLast(const Replay::State& state) {
         Line line;
         if (failed_) {
-            line = {Line::Kind::Failure, L"保存失败", L"", ReplayNotice(*failed_).text, failed_->folder};
+            line = {Line::Kind::Failure, Tr(Str::CouldNotSave), L"", ReplayNotice(*failed_).text, failed_->folder};
             line.lit = true;
             return line;
         }
         if (state.leftover) {
-            const std::wstring whose = state.leftover->program.empty() ? kEverything : state.leftover->program;
-            return {Line::Kind::Leftover, L"切换前的 " + ReplayLength(state.leftover->seconds), L"", whose};
+            const std::wstring whose = state.leftover->program.empty() ? Tr(Str::SystemAudio) : state.leftover->program;
+            return {Line::Kind::Leftover, Tr(Str::BeforeSwitching, ReplayLength(state.leftover->seconds)), L"", whose};
         }
         const std::optional<File> f = Newest();
         if (!f) return line;
         const SYSTEMTIME at = ClockAt(f->at), now = ClockAt(outside_.clock());
         const bool today = at.wDay == now.wDay && at.wMonth == now.wMonth && at.wYear == now.wYear;
         // Whose it is only if that is not what is being recorded now.
-        const std::wstring whose = f->what == kEverythingStored ? kEverything : f->what;
-        const std::wstring about = f->missing ? L"文件不存在"
-                                   : f->silent ? L"无声"
-                                   : whose != (state.program.empty() ? kEverything : state.program) ? whose
-                                                                                                     : L"";
-        line = {Line::Kind::Saved, L"已保存", today ? OnTheClock(at, now, true) : Fmt(L"%d 月 %d 日", at.wMonth, at.wDay),
+        const std::wstring everything = Tr(Str::SystemAudio);
+        const std::wstring whose = f->what == kEverythingStored ? everything : f->what;
+        const std::wstring about = f->missing ? Tr(Str::FileNotThere)
+                                   : f->silent ? Tr(Str::Silent)
+                                   : whose != (state.program.empty() ? everything : state.program) ? whose
+                                                                                                    : L"";
+        line = {Line::Kind::Saved, Tr(Str::Saved), today ? OnTheClock(at, now, true) : OnTheDay(at),
                 ReplayLength(f->seconds) + (about.empty() ? L"" : L" · " + about), f->path, f->path};
         line.lit = SceneTime() < highlightUntil_;
         line.missing = f->missing;

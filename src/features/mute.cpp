@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/log.h"
+#include "core/tr.h"
 
 namespace mixbar {
 
@@ -25,8 +26,8 @@ public:
     // there, which is a few milliseconds into its fading in.
     wheel::Item Describe(HWND foreground) override {
         if (foreground && foreground != window_) LookUp(foreground);
-        if (foreground && muted_) return {L"取消静音", kMute, true};
-        return {L"静音应用", kMute};
+        if (foreground && muted_) return {Tr(Str::Unmute), kMute, true};
+        return {Tr(Str::MuteApp), kMute};
     }
 
     void Run(HWND foreground) override {
@@ -59,13 +60,13 @@ private:
         const audio::Target target = before.front;
         if (!target) {
             Log(L"mute: no program in front (%ls)", DescribeWindow(window).c_str());
-            services_.notices.Show({L"无前台应用", L"", {}, kSilent, ui::Notice::Tone::Quiet, window});
+            services_.notices.Show({Tr(Str::NoAppInFront), L"", {}, kSilent, ui::Notice::Tone::Quiet, window});
             return;
         }
         const std::vector<size_t> which = audio::SessionsOf(target, before.sessions);
         if (which.empty()) {
             Log(L"mute: %ls (pid %u) has no session, %zu in all", target.path.c_str(), target.pid, before.sessions.size());
-            services_.notices.Show({target.name, L"未使用音频", target.path, kSilent, ui::Notice::Tone::Quiet, window});
+            services_.notices.Show({target.name, Tr(Str::NotUsingAudio), target.path, kSilent, ui::Notice::Tone::Quiet, window});
             return;
         }
         // A program that is partly muted is muted first.
@@ -77,12 +78,12 @@ private:
             const std::vector<size_t> now = audio::SessionsOf(target, l.sessions);
             const bool done = std::all_of(now.begin(), now.end(), [&](size_t i) { return l.sessions[i].muted == mute; });
             if (!done)
-                services_.notices.Show({target.name, mute ? L"静音失败" : L"取消静音失败", target.path, kSilent,
+                services_.notices.Show({target.name, Tr(mute ? Str::CouldNotMute : Str::CouldNotUnmute), target.path, kSilent,
                                         ui::Notice::Tone::Quiet, window});
             else if (mute)
-                services_.notices.Show({target.name, L"已静音", target.path, kMute, ui::Notice::Tone::Off, window});
+                services_.notices.Show({target.name, Tr(Str::Muted), target.path, kMute, ui::Notice::Tone::Off, window});
             else
-                services_.notices.Show({target.name, L"已取消静音", target.path, kVolume, ui::Notice::Tone::Plain, window});
+                services_.notices.Show({target.name, Tr(Str::Unmuted), target.path, kVolume, ui::Notice::Tone::Plain, window});
             Log(L"mute=%d %ls (pid %u): %zu sessions%ls", mute, target.path.c_str(), target.pid, now.size(),
                 done ? L"" : L", not all of them changed");
         });

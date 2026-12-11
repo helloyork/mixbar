@@ -10,6 +10,7 @@
 
 #include "core/log.h"
 #include "core/measure.h"
+#include "core/tr.h"
 #include "ui/device.h"
 #include "ui/offscreen.h"
 
@@ -56,9 +57,11 @@ void CALLBACK Next(HWND, UINT, UINT_PTR id, DWORD) {
         wchar_t windows[MAX_PATH] = L"";
         GetWindowsDirectoryW(windows, MAX_PATH);
         const wchar_t* const programs[] = {L"\\explorer.exe", L"\\System32\\mmc.exe", L"\\regedit.exe", L""};
-        const wchar_t* const names[] = {L"资源管理器", L"Microsoft Management Console", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", L"无前台应用"};
+        const std::wstring names[] = {Sample(L"File Explorer", L"资源管理器"), L"Microsoft Management Console",
+                                      Sample(L"A game with a very long name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"),
+                                      Tr(Str::NoAppInFront)};
         const int i = c.shown % 4;
-        const Notice n{names[i], c.shown % 2 ? L"已静音" : L"已取消静音", *programs[i] ? windows + std::wstring(programs[i]) : L"",
+        const Notice n{names[i], Tr(c.shown % 2 ? Str::Muted : Str::Unmuted), *programs[i] ? windows + std::wstring(programs[i]) : L"",
                        static_cast<wchar_t>(c.shown % 2 ? 0xE74F : 0xE767), static_cast<Notice::Tone>(c.shown % 3)};
         const double ranBefore = ThreadMilliseconds();
         const double before = Milliseconds();
@@ -102,29 +105,40 @@ std::vector<Notice> Examples() {
     ExpandEnvironmentStringsW(L"%ProgramFiles(x86)%", programs, MAX_PATH);
     const std::wstring edge = programs + std::wstring(L"\\Microsoft\\Edge\\Application\\msedge.exe"), player = programs + std::wstring(L"\\Windows Media Player\\wmplayer.exe");
     const std::wstring game = windows + std::wstring(L"\\System32\\mmc.exe");
-    constexpr const wchar_t* kLong = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+    const std::wstring kLong = Sample(L"A game with a very long name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)");
     using Tone = Notice::Tone;
     return {
-        {L"Microsoft Edge", L"已静音", edge, 0xE74F, Tone::Off},
-        {L"Microsoft Edge", L"已取消静音", edge, 0xE767, Tone::Plain},
-        {L"Microsoft Edge", L"Solo", edge, 0, Tone::Plain, nullptr, L"S"},
-        {L"系统声音", L"Solo", L"", 0, Tone::Plain, nullptr, L"S"},  // no program, so no picture: Solo's letter
-        {L"Microsoft Edge", L"Solo 已关闭", edge, 0xE767, Tone::Plain},
-        {L"Windows Media Player", L"静音失败", player, 0xE992, Tone::Quiet},
-        {L"示例应用", L"已静音", windows + std::wstring(L"\\no-such-program.exe"), 0xE74F, Tone::Off},
-        {L"无前台应用", L"", L"", 0xE992, Tone::Quiet},
+        {L"Microsoft Edge", Tr(Str::Muted), edge, 0xE74F, Tone::Off},
+        {L"Microsoft Edge", Tr(Str::Unmuted), edge, 0xE767, Tone::Plain},
+        {L"Microsoft Edge", Tr(Str::Solo), edge, 0, Tone::Plain, nullptr, L"S"},
+        {Tr(Str::SystemSounds), Tr(Str::Solo), L"", 0, Tone::Plain, nullptr, L"S"},  // no program, so no picture: Solo's letter
+        {L"Microsoft Edge", Tr(Str::SoloOff), edge, 0xE767, Tone::Plain},
+        {L"Microsoft Edge", Tr(Str::ClosedSoloOff), edge, 0xE767, Tone::Plain},
+        {L"Windows Media Player", Tr(Str::CouldNotMute), player, 0xE992, Tone::Quiet},
+        {Sample(L"Sample app", L"示例应用"), Tr(Str::Muted), windows + std::wstring(L"\\no-such-program.exe"), 0xE74F, Tone::Off},
+        {Tr(Str::NoAppInFront), L"", L"", 0xE992, Tone::Quiet},
         {L"Gaming Headset", L"", L"", 0xE7F6, Tone::Plain},
-        {L"Gaming Headset", L"切换失败", L"", 0xE7F6, Tone::Quiet},
-        {L"无输出设备", L"", L"", 0xE7F5, Tone::Quiet},
-        {L"Spotify", L"无响应", L"", 0xE768, Tone::Quiet},
-        {L"已保存回放", L"30 秒", L"", 0xE74E, Tone::Plain},
-        {L"保存失败", L"磁盘空间不足", L"", 0xE74E, Tone::Quiet},
-        {L"回放缓冲未开启", L"", L"", 0xE7C8, Tone::Quiet},
-        {kLong, L"已静音", game, 0xE74F, Tone::Off},
-        {kLong, L"已取消静音", game, 0xE767, Tone::Plain},
-        {L"Steam Streaming Speakers (Steam Streaming Speakers) 以及一个很长的后缀", L"", L"", 0xE7F5, Tone::Plain},
-        {kLong, L"一句太长的话，长到和名字一起放不下，所以两样都要截短", game, 0xE767, Tone::Plain},
-        {L"短名字", L"一句太长的话，长到一张卡片里放不下，所以只有它自己要截短，而名字还是完整的，一个字也不少", game, 0xE767, Tone::Plain},
+        {L"Gaming Headset", Tr(Str::CouldNotSwitch), L"", 0xE7F6, Tone::Quiet},
+        {L"Gaming Headset", Tr(Str::NotSwitchedForCommunications), L"", 0xE7F6, Tone::Plain},
+        {Tr(Str::NoOutputDevices), L"", L"", 0xE7F5, Tone::Quiet},
+        {L"Spotify", Tr(Str::NotResponding), L"", 0xE768, Tone::Quiet},
+        {L"Spotify", Tr(Str::CannotPlayOrPause), L"", 0xE768, Tone::Quiet},
+        {Tr(Str::ReplaySaved), Tr(Str::Seconds, 30), L"", 0xE74E, Tone::Plain},
+        {Tr(Str::ReplaySaved), Tr(Str::LengthSilent, Tr(Str::MinutesAndSeconds, 1, 20)), L"", 0xE74E, Tone::Plain},
+        {Tr(Str::CouldNotSave), Tr(Str::DiskFull), L"", 0xE74E, Tone::Quiet},
+        {Tr(Str::CouldNotSave), Tr(Str::CannotWriteToFolder), L"", 0xE74E, Tone::Quiet},
+        {Tr(Str::ReplayBufferOff), L"", L"", 0xE7C8, Tone::Quiet},
+        {kLong, Tr(Str::Muted), game, 0xE74F, Tone::Off},
+        {kLong, Tr(Str::Unmuted), game, 0xE767, Tone::Plain},
+        {kLong, Tr(Str::CouldNotTurnOnSolo), game, 0xE992, Tone::Quiet},
+        {Sample(L"Steam Streaming Speakers (Steam Streaming Speakers) with a long ending", L"Steam Streaming Speakers (Steam Streaming Speakers) 以及一个很长的后缀"),
+         L"", L"", 0xE7F5, Tone::Plain},
+        {kLong, Sample(L"A sentence too long to fit with the name, so that both are cut short", L"一句太长的话，长到和名字一起放不下，所以两样都要截短"), game, 0xE767,
+         Tone::Plain},
+        {Sample(L"Short name", L"短名字"),
+         Sample(L"A sentence too long for one card, so that it alone is cut short, and the name stays whole, every letter of it",
+                L"一句太长的话，长到一张卡片里放不下，所以只有它自己要截短，而名字还是完整的，一个字也不少"),
+         game, 0xE767, Tone::Plain},
     };
 }
 

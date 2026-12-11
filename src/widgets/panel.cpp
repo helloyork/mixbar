@@ -28,7 +28,7 @@ public:
         about_ = &Add<Label>(L"", TextStyle::Caption);
         bring_ = &Add<IconButton>(kMonitor);
         bring_->SetQuiet(true);
-        bring_->SetTip(L"移到此显示器");
+        bring_->SetTip(Tr(Str::MoveToThisDisplay));
         bring_->onClick = [this] { Call(onBring); };
     }
     std::function<void()> onBring;
@@ -102,7 +102,7 @@ class WidgetsPanel : public Panel {
 public:
     WidgetsPanel(Services& services, Host& host)
         : Panel(services, {.id = kPanelId,
-                           .title = L"挂件",
+                           .title = Str::Widgets,
                            .glyph = kPin,
                            .intent = Intent::Watch,
                            .size = {340, 231},
@@ -116,7 +116,7 @@ public:
         // There is one type. With more of them this will have to ask which.
         const WidgetType& type = *host_.Types().All().front();
         auto& add = tiles_->Tiles().Add<AddTile>();
-        add.SetTip(L"添加" + type.Info().name);
+        add.SetTip(Tr(type.Info().adding));
         add.onClick = [this, &type] { host_.Add(type); };
         host_.onChanged = [this] { Refresh(); };
         return tiles;
@@ -125,7 +125,7 @@ public:
     std::unique_ptr<View> CreateBar() override {
         auto shown = std::make_unique<Toggle>(host_.Shown());
         shown_ = shown.get();
-        shown_->SetTip(L"显示挂件");
+        shown_->SetTip(Tr(Str::ShowWidgets));
         shown_->onChange = [this](bool on) { host_.SetShown(on); };
         return shown;
     }

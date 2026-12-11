@@ -25,7 +25,7 @@ inline constexpr float kAudible = 0.000316f;
 // Whose sound it is. Never changes once made, so it stays good when the program has exited.
 struct Source {
     std::wstring program;  // Program::key: the same when the program runs again
-    std::wstring name;     // "Google Chrome", 「系统声音」
+    std::wstring name;     // "Google Chrome", "System sounds"
     std::wstring path;     // the executable, for its icon; empty for the system sounds
     bool system = false;
 };

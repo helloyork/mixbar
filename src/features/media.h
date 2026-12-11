@@ -70,7 +70,7 @@ private:
 
 void RegisterMedia(Services& services, Actions& actions, std::shared_ptr<PlayerControl> players);
 
-// How the play/pause sector looks: 「暂停」 or 「播放」, whichever it will do, and what is playing. `player` is
+// How the play/pause sector looks: "Pause" or "Play", whichever it will do, and what is playing. `player` is
 // the one it will do it to, or null when there is none or that is not known yet.
 wheel::Item PlayPauseItem(const media::Player* player);
 

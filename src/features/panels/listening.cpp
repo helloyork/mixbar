@@ -96,7 +96,7 @@ void ProgramMutes::Toggle(const Who& who) {
             const bool done = !after || after->muted == mute;
             Log(L"panel: mute=%d %ls%ls", mute, who->name.c_str(), done ? L"" : L", which did not work");
             if (!done && !alive.expired())
-                notices->Show({who->name, mute ? L"静音失败" : L"取消静音失败", who->path, kSilent, ui::Notice::Tone::Quiet});
+                notices->Show({ShownName(*who), Tr(mute ? Str::CouldNotMute : Str::CouldNotUnmute), who->path, kSilent, ui::Notice::Tone::Quiet});
         });
     wishes_[who->program] = {ticket, mute};
     if (mute) here_[who->program] = who;

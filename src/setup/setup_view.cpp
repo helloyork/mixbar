@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "core/log.h"
+#include "core/tr.h"
 #include "ui/canvas.h"
 
 namespace mixbar::setup {
@@ -29,13 +30,20 @@ protected:
     }
 };
 
-// What Windows says about an error, without the full stop and the line end; its number when it says nothing.
+// What Windows says about an error, without the full stop and the line end; its number when it says nothing. In the language
+// of the moment where Windows has it, else in Windows' own.
 std::wstring SystemWords(HRESULT hr) {
-    wchar_t* text = nullptr;
-    const DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
-                                   static_cast<DWORD>(hr), 0, reinterpret_cast<wchar_t*>(&text), 0, nullptr);
-    std::wstring out = n ? std::wstring(text, n) : std::wstring();
-    LocalFree(text);
+    const auto ask = [hr](DWORD language) {
+        wchar_t* text = nullptr;
+        const DWORD n = FormatMessageW(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr,
+                                       static_cast<DWORD>(hr), language, reinterpret_cast<wchar_t*>(&text), 0, nullptr);
+        std::wstring out = n ? std::wstring(text, n) : std::wstring();
+        LocalFree(text);
+        return out;
+    };
+    std::wstring out = ask(CurrentLanguage() == Language::Chinese ? MAKELANGID(LANG_CHINESE_SIMPLIFIED, SUBLANG_CHINESE_SIMPLIFIED)
+                                                                   : MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US));
+    if (out.empty()) out = ask(0);
     while (!out.empty() && (out.back() == L'\r' || out.back() == L'\n' || out.back() == L'.' || out.back() == L'\x3002' || out.back() == L' '))
         out.pop_back();
     if (out.empty()) out = Fmt(L"0x%08X", static_cast<unsigned>(hr));
@@ -47,23 +55,25 @@ std::wstring SystemWords(HRESULT hr) {
 std::wstring Problem(const SetupState& s) {
     using Step = Outcome::Step;
     const bool u = s.uninstall;
-    std::wstring what;
+    std::optional<Str> what;
     switch (s.outcome.failed) {
     case Step::None: break;
-    case Step::EndMixbar: what = L"Mixbar 未能退出"; break;
-    case Step::Folder: what = L"无法创建安装文件夹"; break;
-    case Step::Files: what = L"无法写入安装文件夹"; break;
-    case Step::Task: what = u ? L"无法删除计划任务" : L"无法创建计划任务"; break;
-    case Step::Shortcut: what = u ? L"无法删除开始菜单项" : L"无法创建开始菜单项"; break;
-    case Step::Entry: what = u ? L"无法从应用列表中删除" : L"无法添加到应用列表"; break;
-    case Step::Remove: what = L"无法删除安装文件夹"; break;
-    case Step::UserData: what = L"无法删除设置和布局"; break;
+    case Step::EndMixbar: what = Str::CouldNotCloseMixbar; break;
+    case Step::Folder: what = Str::CouldNotCreateInstallFolder; break;
+    case Step::Files: what = Str::CouldNotWriteInstallFolder; break;
+    case Step::Task: what = u ? Str::CouldNotRemoveTask : Str::CouldNotCreateTask; break;
+    case Step::Shortcut: what = u ? Str::CouldNotRemoveShortcut : Str::CouldNotCreateShortcut; break;
+    case Step::Entry: what = u ? Str::CouldNotRemoveFromApps : Str::CouldNotAddToApps; break;
+    case Step::Remove: what = Str::CouldNotRemoveInstallFolder; break;
+    case Step::UserData: what = Str::CouldNotRemoveSettings; break;
     case Step::Other: break;
     }
-    std::wstring line = u ? L"卸载失败" : L"安装失败";
-    if (!what.empty()) line += L"\x3000" + what;
-    if (FAILED(s.outcome.error) && s.outcome.error != E_FAIL) line += (what.empty() ? L"\x3000" : L"：") + SystemWords(s.outcome.error);
-    return line;
+    const std::wstring& failed = Tr(u ? Str::CouldNotUninstall : Str::CouldNotInstall);
+    const bool because = FAILED(s.outcome.error) && s.outcome.error != E_FAIL;
+    if (what && because) return Tr(Str::ProblemAtBecause, failed, Tr(*what), SystemWords(s.outcome.error));
+    if (what) return Tr(Str::ProblemAt, failed, Tr(*what));
+    if (because) return Tr(Str::ProblemBecause, failed, SystemWords(s.outcome.error));
+    return failed;
 }
 
 SetupCard::SetupCard() : Card(theme::kBody, theme::kRadiusPanel, Shadow{10, 4, 0.5f}) {
@@ -79,7 +89,7 @@ SetupCard::SetupCard() : Card(theme::kBody, theme::kRadiusPanel, Shadow{10, 4, 0
     close_ = &bar.Add<IconButton>(kClose, 10.0f);
     close_->SetSize(kButton, kButton);
     close_->SetQuiet(true);
-    close_->SetTip(L"关闭");
+    close_->SetTip(Tr(Str::Close));
     close_->onClick = [this] { Call(onClose); };
 
     auto& body = Add<Column>(12.0f);
@@ -104,28 +114,28 @@ void SetupCard::Set(const SetupState& s) {
     const bool same = s.installed && *s.installed == s.version;
     version_->SetText(s.version);
 
-    detail_->SetText(!s.uninstall && s.installed ? (same ? std::wstring(L"已安装") : L"已安装 " + *s.installed) : std::wstring());
+    detail_->SetText(!s.uninstall && s.installed ? (same ? Tr(Str::Installed) : Tr(Str::InstalledVersion, *s.installed)) : std::wstring());
     detail_->SetVisible(!done && !detail_->Text().empty());
 
-    choiceLabel_->SetText(s.uninstall ? L"同时删除设置和布局" : L"登录时启动");
+    choiceLabel_->SetText(Tr(s.uninstall ? Str::AlsoRemoveSettings : Str::StartAtSignIn));
     toggle_->SetOn(s.choice);
     choiceRow_->SetVisible(!done);
     choiceRow_->SetEnabled(!working);
 
-    std::wstring main;
-    if (s.uninstall) main = working ? L"正在卸载" : done ? L"完成" : L"卸载";
-    else if (working) main = L"正在安装";
-    else if (done) main = s.restarted ? L"完成" : L"启动 Mixbar";
-    else main = !s.installed ? L"安装" : same ? L"重新安装" : L"更新";
-    main_->SetText(main);
+    Str main;
+    if (s.uninstall) main = working ? Str::Uninstalling : done ? Str::Done : Str::Uninstall;
+    else if (working) main = Str::Installing;
+    else if (done) main = s.restarted ? Str::Done : Str::StartMixbar;
+    else main = !s.installed ? Str::Install : same ? Str::Reinstall : Str::Update;
+    main_->SetText(Tr(main));
     main_->SetEnabled(!working);
     main_->SetTip(done ? std::wstring() : s.folder);
 
     std::wstring status;
     Color color = theme::kTextDim;
     switch (s.phase) {
-    case Phase::Done: status = s.uninstall ? L"已卸载" : s.installed && !same ? L"已更新" : L"已安装"; break;
-    case Phase::Declined: status = L"需要管理员权限", color = theme::kOff; break;
+    case Phase::Done: status = Tr(s.uninstall ? Str::Uninstalled : s.installed && !same ? Str::Updated : Str::Installed); break;
+    case Phase::Declined: status = Tr(Str::AdministratorPermissionRequired), color = theme::kOff; break;
     case Phase::Failed: status = Problem(s), color = theme::kOff; break;
     case Phase::Ready:
     case Phase::Working: break;

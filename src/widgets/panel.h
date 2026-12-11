@@ -1,4 +1,4 @@
-// 挂件: the panel where widgets are added and found again, each as a tile that looks like it. A click on one puts its
+// Widgets: the panel where widgets are added and found again, each as a tile that looks like it. A click on one puts its
 // settings beside it (card.h), where it can be deleted as well.
 #pragma once
 

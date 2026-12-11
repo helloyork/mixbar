@@ -1,4 +1,4 @@
-// The panel 「应用音量」 (`volume`), a mixer: a fader for the device, and one for each program that has sound, with its
+// The panel App volume (`volume`), a mixer: a fader for the device, and one for each program that has sound, with its
 // volume, what is heard of it, mute and Solo.
 //
 // Nothing is held while the panel cannot be seen. With a view, it is subscribed to the sessions and follows the

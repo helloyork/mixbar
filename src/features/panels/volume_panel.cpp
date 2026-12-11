@@ -4,6 +4,7 @@
 #include <map>
 
 #include "core/log.h"
+#include "core/tr.h"
 #include "features/panels/volume_rows.h"
 #include "ui/canvas.h"
 #include "ui/controls.h"
@@ -127,7 +128,7 @@ protected:
         fader_->SetValue(volume);
         mute_->SetGlyph(muted ? kMuted : kSounds);
         mute_->SetTint(muted && byUser ? std::optional<Color>(theme::kOff) : std::nullopt);
-        mute_->SetTip(muted ? L"取消静音" : L"静音");
+        mute_->SetTip(Tr(muted ? Str::Unmute : Str::Mute));
         percent_->SetColor(muted ? theme::kTextFaint : theme::kText);
         ShowPercent();
     }
@@ -154,7 +155,7 @@ public:
     DeviceStrip() { fader_->SetMetered(false); }
     void Bind(const std::wstring& device, wchar_t glyph, float volume, bool muted) {
         head_->SetGlyph(glyph);
-        Show(L"主音量", volume, muted, true);
+        Show(Tr(Str::MasterVolume), volume, muted, true);
         head_->SetTip(device);
     }
 };
@@ -177,11 +178,11 @@ public:
         fader_->SetEnabled(!row.soundless);
         mute_->SetEnabled(!row.soundless);
         solo_->SetFilled(row.solo);
-        solo_->SetTip(row.solo ? L"关闭 Solo" : L"Solo");
+        solo_->SetTip(Tr(row.solo ? Str::TurnOffSolo : Str::Solo));
         SetCurrent(row.front);
         SetEnabled(!row.gone);
         if (row.soundless) percent_->SetText({});
-        else if (row.gone) percent_->SetText(L"已退出");
+        else if (row.gone) percent_->SetText(Tr(Str::Closed));
     }
 
 private:
@@ -212,7 +213,8 @@ public:
     VolumePanel(Services& services, std::shared_ptr<audio::Sessions> sessions, std::shared_ptr<SoloStatus> solo,
                 std::function<audio::VolumeEndpoint()> find)
         : Panel(services, {.id = L"volume",
-                           .title = L"应用音量",
+                           .title = Str::AppVolume,
+                           .railName = Str::RailAppVolume,
                            .glyph = kEqualizer,
                            .intent = Intent::Control,
                            .size = {Width(6), 400},
@@ -331,8 +333,8 @@ private:
         list_->SetVisible(!noDevice && !none);
         nothing_->SetVisible(noDevice || none);
         divider_->SetVisible(!noDevice);
-        if (noDevice) nothing_->Set(L"无输出设备");
-        else if (none) nothing_->Set(L"无应用使用音频");
+        if (noDevice) nothing_->Set(Tr(Str::NoOutputDevices));
+        else if (none) nothing_->Set(Tr(Str::NoAppsUsingAudio));
         list_->Sync<ProgramStrip>(rows_.Rows(), [](const VolumeRow& r) { return r.key; },
                                   [this](ProgramStrip& strip, const VolumeRow& r) {
                                       strip.Bind(r);

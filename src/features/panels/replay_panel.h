@@ -1,4 +1,4 @@
-// 「回放缓冲」: while it is open, it keeps the last seconds of what the computer plays, or one program, and saves
+// Replay buffer: while it is open, it keeps the last seconds of what the computer plays, or one program, and saves
 // them when asked to. The panel is the only thing that turns the buffer on: what is recorded can be seen on it.
 //
 // A program is recorded by its process, so the panel looks after what happens when that exits: what is held stays,
@@ -39,7 +39,7 @@ struct ReplayOutside {
 std::unique_ptr<Panel> MakeReplayPanel(Services& services, std::shared_ptr<Replay> replay, std::shared_ptr<audio::Sessions> sessions,
                                        ReplayOutside outside = ReplayOutside::Real());
 
-// How much the buffer keeps, as 「设置」 changes it: writes replay.seconds, and a buffer that runs, or waits for its
+// How much the buffer keeps, as Settings changes it: writes replay.seconds, and a buffer that runs, or waits for its
 // program, follows at once and keeps what it holds, as much of it as fits. The panel shows the new length by itself.
 void SetReplayLength(Store& settings, Replay& replay, int seconds);
 
@@ -66,7 +66,7 @@ struct SaveOffer {
 };
 SaveOffer WhatCanBeSaved(const Replay::State& state, bool silent);
 
-// The lengths 「设置」 offers, in seconds: four, and the one in use if somebody has written another into settings.json.
+// The lengths Settings offers, in seconds: four, and the one in use if somebody has written another into settings.json.
 std::vector<int> ReplayLengths(int now);
 
 }  // namespace mixbar

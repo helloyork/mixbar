@@ -133,7 +133,7 @@ std::wstring ReplayFolder(const std::wstring& chosen, const std::wstring& music)
 SavedReplay SaveReplay(const audio::Ring& sound, audio::Ticks when, double seconds, const std::wstring& folder,
                        const std::wstring& what, const SYSTEMTIME& at);
 
-// The length of a recording: 「30 秒」「1 分 20 秒」, 「不足 1 秒」. Such lengths are measured in frames: 29.99 s are 30.
+// The length of a recording: "30 s", "1 min 20 s", "Less than 1 s". Such lengths are measured in frames: 29.99 s are 30.
 std::wstring ReplayLength(double seconds);
 wheel::Item ReplaySector(const Replay::State& state);
 ui::Notice ReplayNotice(const SavedReplay& saved);

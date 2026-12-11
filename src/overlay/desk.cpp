@@ -214,6 +214,27 @@ void Desk::Arrange() {
     for (Item* item : order_) item->frame->GlideTo(BoundsOf(*item), 0);
 }
 
+void Desk::Retell() {
+    if (!shown_) return;
+    KeepRemoved keep;
+    scene_.ClosePopup();
+    scene_.HideTip();
+    if (guests_) guests_->Dismiss();
+    if (railLayer_) {
+        rail_ = &railLayer_->SetRoot<Rail>(panels_);
+        rail_->onClick = [this](Panel& panel) { Toggle(panel); };
+        for (const auto& item : items_) rail_->SetOpen(*item->panel, item->open);
+    }
+    for (Item* item : order_) {
+        if (!item->frame) continue;
+        const bool viewed = item->viewed;
+        DestroyView(*item);
+        item->frame->Retell(Tr(item->panel->Info().title));
+        if (viewed) CreateView(*item);
+    }
+    Arrange();
+}
+
 void Desk::SetVeil(float opacity) {
     veil_ = opacity;
     if (dim_) dim_->SetFill(ui::Black(veil_));
@@ -248,7 +269,7 @@ void Desk::Clear() {
 void Desk::Build(Item& item) {
     const PanelInfo& info = item.panel->Info();
     item.layer = &scene_.AddLayer();
-    item.frame = &item.layer->SetRoot<PanelFrame>(info.title);
+    item.frame = &item.layer->SetRoot<PanelFrame>(Tr(info.title));
     item.frame->SetCollapsed(item.collapsed);
     item.frame->onGrab = [this, &item](unsigned sides, Point pointer) { Grab(item, sides, pointer); };
     item.frame->onDrag = [this, &item](Point pointer) {

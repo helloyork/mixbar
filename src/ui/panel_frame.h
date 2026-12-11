@@ -5,7 +5,7 @@
 // where it goes, sets its bounds while it is dragged, and calls GlideTo for what follows by itself.
 //
 //   Layer& layer = scene.AddLayer();
-//   auto& frame = layer.SetRoot<PanelFrame>(L"应用音量");  // which also gives the layer the room it needs
+//   auto& frame = layer.SetRoot<PanelFrame>(Tr(Str::AppVolume));  // which also gives the layer the room it needs
 //   frame.SetContent(std::make_unique<List>());
 //   layer.SetBounds({40, 40, 380, 420});
 #pragma once
@@ -24,6 +24,9 @@ public:
     static constexpr float kTitleHeight = 40;  // all of a panel that is folded up
 
     explicit PanelFrame(std::wstring title);
+
+    // Another title, and the tips of the buttons on the title bar in the language of the moment.
+    void Retell(std::wstring title);
 
     // What is under the title bar, in all the room there is.
     void SetContent(std::unique_ptr<View> content);
@@ -72,9 +75,11 @@ private:
 
     void Arrived();
 
+    Label* title_;
     Bar* bar_;
     Body* body_;
     IconButton* chevron_;
+    IconButton* close_;
     bool collapsed_ = false;
     bool held_ = false;    // between onGrab and onDrop
     unsigned sides_ = 0;   // it is held by these

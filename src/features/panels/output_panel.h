@@ -1,4 +1,4 @@
-// The panel 「输出设备」 (`output`): a tile for each playback device, the default one filled. A click makes another one the
+// The panel Output devices (`output`): a tile for each playback device, the default one filled. A click makes another one the
 // default; a button in the tile's corner says whether the sector goes through it (output.skip, see features/output.h).
 //
 // Nothing is held while the panel cannot be seen. With a view, it watches the devices; nothing in it polls.

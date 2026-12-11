@@ -48,7 +48,7 @@ public:
     // Into sight and out of it, as the overlay does it.
     void Look() {
         layer_ = &stage_.Add({0, 0, panel_.Info().size.w, panel_.Info().size.h});
-        auto& frame = layer_->SetRoot<mixbar::ui::PanelFrame>(panel_.Info().title);
+        auto& frame = layer_->SetRoot<mixbar::ui::PanelFrame>(mixbar::Tr(panel_.Info().title));
         auto view = panel_.CreateView(), bar = panel_.CreateBar();
         view_ = view.get();
         bar_ = bar.get();

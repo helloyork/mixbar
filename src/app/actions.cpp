@@ -1,5 +1,6 @@
 #include "app/actions.h"
 
+#include "core/tr.h"
 #include "features/solo.h"
 
 namespace mixbar {
@@ -10,27 +11,31 @@ constexpr size_t kMaxSectors = 8;
 
 struct Plain {
     const wchar_t* id;
-    wheel::Item item;  // shown until the action is asked, which is when the wheel opens
+    Str label;  // shown until the action is asked, which is when the wheel opens
+    wchar_t glyph = 0;
+    const wchar_t* iconText = L"";
+
+    wheel::Item Item() const { return {.label = Tr(label), .glyph = glyph, .iconText = iconText}; }
 };
 
 // Clockwise from the top: the most used controls, one diagnostic entry, and the way to the overlay
 // and to getting the widgets out of sight. Glyphs are Segoe Fluent Icons code points that the Segoe MDL2 Assets of
 // Windows 10 has as well. The one that comes with Windows 11 is newer and says nothing about that.
 const Plain kDefaults[] = {
-    {L"output", {L"输出设备", 0xE7F5}},           // Speakers
-    {L"media.play_pause", {L"播放/暂停", 0xE768}},  // Play
-    {L"solo", {.label = L"Solo", .iconText = kSoloIcon}},
-    {L"mute.foreground", {L"静音应用", 0xE74F}},   // Mute
-    {L"widgets", {L"隐藏挂件", 0xE77A}},           // Unpin
-    {L"replay.save", {L"保存回放", 0xE7C8}},       // Record
-    {L"overlay", {L"叠层", 0xE8A9}},               // ViewAll
-    {L"who", {L"发声记录", 0xE81C}},               // History
+    {L"output", Str::OutputDevice, 0xE7F5},        // Speakers
+    {L"media.play_pause", Str::PlayPause, 0xE768},  // Play
+    {L"solo", Str::Solo, 0, kSoloIcon},
+    {L"mute.foreground", Str::MuteApp, 0xE74F},  // Mute
+    {L"widgets", Str::HideWidgets, 0xE77A},      // Unpin
+    {L"replay.save", Str::SaveReplay, 0xE7C8},   // Record
+    {L"overlay", Str::Overlay, 0xE8A9},          // ViewAll
+    {L"who", Str::SoundHistory, 0xE81C},         // History
 };
 
 // Those that are only there when settings.json asks for them.
 const Plain kOthers[] = {
-    {L"media.previous", {L"上一首", 0xE892}},  // Previous
-    {L"media.next", {L"下一首", 0xE893}},      // Next
+    {L"media.previous", Str::Previous, 0xE892},  // Previous
+    {L"media.next", Str::Next, 0xE893},          // Next
 };
 
 }  // namespace
@@ -53,9 +58,9 @@ std::vector<wheel::Item> DescribeSectors(const std::vector<std::wstring>& ids, c
         }
         wheel::Item item{id, 0xE9CE};  // Unknown
         for (const Plain& d : kDefaults)
-            if (id == d.id) item = d.item;
+            if (id == d.id) item = d.Item();
         for (const Plain& o : kOthers)
-            if (id == o.id) item = o.item;
+            if (id == o.id) item = o.Item();
         items.push_back(std::move(item));
     }
     return items;

@@ -37,6 +37,8 @@ public:
     const json::Value& Root() const { return root_; }
     // A top-level object of its own for each feature; created empty when missing.
     json::Value& Section(std::wstring_view name);
+    // A top-level value that is not an object, such as settings.json's "language".
+    void Set(std::wstring_view name, json::Value value);
 
     // Writes the file now, through a temporary one, so that a crash or a power cut leaves the old
     // file or the new one and never half of one. Nothing is written when nothing changed. It waits for the

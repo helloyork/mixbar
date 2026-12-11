@@ -31,7 +31,7 @@ enum Role : unsigned {
 
 struct OutputDevice {
     std::wstring id;       // the same across restarts and replugging; what settings.json holds
-    std::wstring name;     // 「扬声器」: the part that people can change in Windows' settings
+    std::wstring name;     // "Speakers": the part that people can change in Windows' settings
     std::wstring adapter;  // 「Realtek(R) Audio」: what it is plugged into
     DeviceForm form = DeviceForm::Other;
     unsigned roles = 0;    // Role bits it is the default for
@@ -43,14 +43,14 @@ struct OutputDevice {
 
 using OutputList = std::vector<OutputDevice>;
 
-// 「扬声器 (Realtek(R) Audio)」, as Windows writes it.
+// "Speakers (Realtek(R) Audio)", as Windows writes it.
 std::wstring FullName(const OutputDevice& device);
 
-// What a device is called, in two parts. Where Windows writes 「扬声器 (Realtek(R) Audio)」, what people know it by is in
+// What a device is called, in two parts. Where Windows writes "Speakers (Realtek(R) Audio)", what people know it by is in
 // the brackets.
 struct OutputLabel {
     std::wstring name;  // what it is plugged into; for a display, the display's own name
-    std::wstring kind;  // what Windows calls the connection, or 「显示器」; empty when there is nothing more to say
+    std::wstring kind;  // what Windows calls the connection, or "Display"; empty when there is nothing more to say
     bool operator==(const OutputLabel&) const = default;
 };
 // Without the number Windows puts before a device it has met at another socket (「3- Gaming Headset」) and whatever else can be

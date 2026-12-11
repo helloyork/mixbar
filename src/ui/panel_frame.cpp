@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "core/tr.h"
 #include "ui/grip.h"
 #include "ui/scene.h"
 
@@ -84,7 +85,7 @@ PanelFrame::PanelFrame(std::wstring title) : Card(theme::kBody, theme::kRadiusPa
     auto& line = Add<Row>(2.0f);
     line.SetPadding({16, 0, 6, 0});
     line.SetHeight(kTitleHeight);
-    line.Add<Label>(std::move(title), TextStyle::Strong);
+    title_ = &line.Add<Label>(std::move(title), TextStyle::Strong);
     bar_ = &line.Add<Bar>();
     bar_->SetGrow(1);
     bar_->SetAlign(Align::Stretch);
@@ -92,10 +93,10 @@ PanelFrame::PanelFrame(std::wstring title) : Card(theme::kBody, theme::kRadiusPa
     // Every panel has these two, so they keep quiet.
     chevron_ = &line.Add<IconButton>(kChevronUp, 10.0f);
     chevron_->onClick = [this] { Call(onCollapse); };
-    auto& close = line.Add<IconButton>(kClose, 10.0f);
-    close.onClick = [this] { Call(onClose); };
-    close.SetTip(L"关闭");
-    for (IconButton* b : {chevron_, &close}) {
+    close_ = &line.Add<IconButton>(kClose, 10.0f);
+    close_->onClick = [this] { Call(onClose); };
+    close_->SetTip(Tr(Str::Close));
+    for (IconButton* b : {chevron_, close_}) {
         b->SetSize(kButton, kButton);
         b->SetQuiet(true);
     }
@@ -103,6 +104,12 @@ PanelFrame::PanelFrame(std::wstring title) : Card(theme::kBody, theme::kRadiusPa
     body_->SetGrow(1);
     body_->SetMargin({0, 0, 0, kBelowContent});
     SetCollapsed(false);
+}
+
+void PanelFrame::Retell(std::wstring title) {
+    title_->SetText(std::move(title));
+    close_->SetTip(Tr(Str::Close));
+    SetCollapsed(collapsed_);
 }
 
 void PanelFrame::SetContent(std::unique_ptr<View> content) {
@@ -122,7 +129,7 @@ void PanelFrame::RetireContent() {
 void PanelFrame::SetCollapsed(bool collapsed) {
     collapsed_ = collapsed;
     chevron_->SetGlyph(collapsed ? kChevronDown : kChevronUp);
-    chevron_->SetTip(collapsed ? L"展开" : L"折叠");
+    chevron_->SetTip(Tr(collapsed ? Str::Expand : Str::Collapse));
 }
 
 // ---- moving by itself

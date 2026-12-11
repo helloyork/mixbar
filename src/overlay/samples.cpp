@@ -8,7 +8,9 @@
 #include <mutex>
 #include <thread>
 
+#include "core/language.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
@@ -26,7 +28,7 @@ class SettingsSample : public Panel {
 public:
     explicit SettingsSample(Services& services)
         : Panel(services, {.id = L"sample.settings",
-                           .title = L"示例设置",
+                           .title = Str::SampleSettings,
                            .glyph = 0xE713,  // Settings
                            .intent = Intent::Control,
                            .size = {340, 220},
@@ -36,14 +38,14 @@ public:
         auto content = std::make_unique<Column>(14.0f);
         content->SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding});
 
-        auto& style = content->Add<Segmented>(std::vector<Choice>{{L"波形"}, {L"频谱"}, {L"电平"}}, Settings()[L"style"].AsInt(0));
+        auto& style = content->Add<Segmented>(std::vector<Choice>{{Sample(L"Waveform", L"波形")}, {Sample(L"Spectrum", L"频谱")}, {Sample(L"Level", L"电平")}}, Settings()[L"style"].AsInt(0));
         style.onSelect = [this](int selected) {
             Settings().Set(L"style", selected);
             SaveSettings();
         };
 
         auto& level = content->Add<Row>(12.0f);
-        level.Add<Label>(L"灵敏度");
+        level.Add<Label>(Sample(L"Sensitivity", L"灵敏度"));
         auto& slider = level.Add<Slider>(Sensitivity());
         slider.SetGrow(1);
         percent_ = &level.Add<Label>(L"", TextStyle::Caption);
@@ -56,7 +58,7 @@ public:
         slider.onCommit = [this](float) { SaveSettings(); };
 
         auto& mirror = content->Add<Row>(12.0f);
-        mirror.Add<Label>(L"左右镜像").SetGrow(1);
+        mirror.Add<Label>(Sample(L"Mirror left and right", L"左右镜像")).SetGrow(1);
         mirror.Add<Toggle>(Settings()[L"mirror"].AsBool()).onChange = [this](bool on) {
             Settings().Set(L"mirror", on);
             SaveSettings();
@@ -103,7 +105,7 @@ class LevelsSample : public Panel {
 public:
     explicit LevelsSample(Services& services)
         : Panel(services, {.id = L"sample.levels",
-                           .title = L"示例列表",
+                           .title = Str::SampleList,
                            .glyph = 0xE9D9,  // Diagnostic
                            .intent = Intent::Diagnose,
                            .size = {360, 320},
@@ -122,7 +124,13 @@ public:
     void Refresh() override {
         // The loudest first. The levels are made up, and the same in every run.
         ++step_;
-        const wchar_t* const names[] = {L"浏览器", L"音乐播放器", L"名字很长的一个游戏：终极豪华年度完整版", L"聊天", L"系统声音", L"会议", L"视频剪辑"};
+        const wchar_t* const names[] = {Sample(L"Browser", L"浏览器"),
+                                        Sample(L"Music player", L"音乐播放器"),
+                                        Sample(L"A game with a very long name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版"),
+                                        Sample(L"Chat", L"聊天"),
+                                        Tr(Str::SystemSounds).c_str(),
+                                        Sample(L"Meeting", L"会议"),
+                                        Sample(L"Video editor", L"视频剪辑")};
         std::vector<Source> sources;
         for (int i = 0; i < 7; ++i) {
             const float swing = std::sin(step_ * (0.021f + 0.004f * i) + 1.7f * i);
@@ -176,7 +184,7 @@ class RecorderSample : public Panel {
 public:
     explicit RecorderSample(Services& services)
         : Panel(services, {.id = L"sample.recorder",
-                           .title = L"示例录制",
+                           .title = Str::SampleRecording,
                            .glyph = 0xE7C8,  // Record
                            .intent = Intent::Capture,
                            .size = {300, 150},
@@ -205,7 +213,7 @@ public:
         return content;
     }
     void DestroyView() override { value_ = nullptr; }
-    void Refresh() override { value_->SetText(Fmt(L"%.1f 秒", counter_->Count() / 10.0)); }
+    void Refresh() override { value_->SetText(Tr(Str::Seconds, Fmt(L"%.1f", counter_->Count() / 10.0))); }
 
 private:
     std::shared_ptr<int> running_;

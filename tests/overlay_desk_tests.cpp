@@ -79,9 +79,9 @@ struct DeskStage {
     int away = 0;
 
     DeskStage() {
-        a = Add({.id = L"a", .title = L"甲", .glyph = 0xE767, .intent = Intent::Control, .size = {360, 400}, .least = {240, 140}});
-        b = Add({.id = L"b", .title = L"乙", .glyph = 0xE9D9, .intent = Intent::Diagnose, .size = {400, 300}, .least = {240, 140}, .refresh = 0.1f});
-        c = Add({.id = L"c", .title = L"丙", .glyph = 0xE7C8, .intent = Intent::Capture, .size = {300, 200}, .least = {200, 120}});
+        a = Add({.id = L"a", .title = Str::AppVolume, .glyph = 0xE767, .intent = Intent::Control, .size = {360, 400}, .least = {240, 140}});
+        b = Add({.id = L"b", .title = Str::SoundHistory, .glyph = 0xE9D9, .intent = Intent::Diagnose, .size = {400, 300}, .least = {240, 140}, .refresh = 0.1f});
+        c = Add({.id = L"c", .title = Str::ReplayBuffer, .glyph = 0xE7C8, .intent = Intent::Capture, .size = {300, 200}, .least = {200, 120}});
         Restart();
     }
     Recorder* Add(PanelInfo info) {
@@ -186,14 +186,66 @@ TEST(DeskTheRailOpensAndClosesPanels) {
 // The gear of the settings is the last button, whatever order the panels were added in.
 TEST(DeskTheSettingsAreAtTheBottomOfTheRail) {
     DeskStage s;
-    Recorder* gear = s.Add({.id = L"settings", .title = L"设置", .glyph = 0xE713, .intent = Intent::Settings, .size = {380, 300}});
-    Recorder* watch = s.Add({.id = L"w", .title = L"丁", .glyph = 0xE718, .intent = Intent::Watch, .size = {300, 200}});
+    Recorder* gear = s.Add({.id = L"settings", .title = Str::Settings, .glyph = 0xE713, .intent = Intent::Settings, .size = {380, 300}});
+    Recorder* watch = s.Add({.id = L"w", .title = Str::LiveSources, .glyph = 0xE718, .intent = Intent::Watch, .size = {300, 200}});
     s.Restart();
     s.Show();
     s.Click(s.RailButton(4));
     CHECK(s.desk->IsOpen(*gear) && !s.desk->IsOpen(*watch));
     s.Click(s.RailButton(3));
     CHECK(s.desk->IsOpen(*watch));
+}
+
+namespace {
+
+// Every text of the labels and tips in the scene.
+std::vector<std::wstring> Words(ui::Scene& scene) {
+    std::vector<std::wstring> words;
+    const auto walk = [&](const auto& self, ui::View& v) -> void {
+        if (const auto* label = dynamic_cast<ui::Label*>(&v)) words.push_back(label->Text());
+        if (!v.Tip().empty()) words.push_back(v.Tip());
+        for (const auto& child : v.Children()) self(self, *child);
+    };
+    for (const auto& layer : scene.Layers()) walk(walk, layer->Root());
+    return words;
+}
+size_t Count(ui::Scene& scene, const std::wstring& text) {
+    const std::vector<std::wstring> words = Words(scene);
+    return static_cast<size_t>(std::count(words.begin(), words.end(), text));
+}
+
+}  // namespace
+
+// Another language from the settings: the rail and the title bars say it at once, and what was open stays open, its views
+// made anew in the new words. A word for the rail where the title is too long for it, with the title as its tip.
+TEST(DeskSaysItAgainInAnotherLanguage) {
+    DeskStage s;
+    Recorder* mixer = s.Add({.id = L"v", .title = Str::AppVolume, .railName = Str::RailAppVolume, .glyph = 0xE767, .size = {300, 300}});
+    s.Restart();
+    s.Show();
+    s.desk->Open(*s.a);
+    s.desk->Open(*mixer);
+    s.Settle();
+    // Two title bars; on the rail the Chinese title is the word, so no tip.
+    CHECK(Count(s.stage->scene, L"应用音量") == 2 && Count(s.stage->scene, L"关闭") == 2 && !Count(s.stage->scene, L"App volume"));
+    s.a->Since();
+    mixer->Since();
+    SetLanguage(Language::English);
+    s.desk->Retell();
+    s.Settle();
+    CHECK(s.a->Since() == "vV" && mixer->Since() == "vV" && s.b->Since().empty());
+    // Two title bars and the tip of "Volume" on the rail.
+    CHECK(Count(s.stage->scene, L"App volume") == 3 && Count(s.stage->scene, L"Close") == 2 && !Count(s.stage->scene, L"应用音量"));
+    CHECK(s.desk->IsOpen(*s.a) && s.desk->IsOpen(*mixer) && s.Bounds(*s.a).w == 360);
+    s.desk->Open(*s.b);
+    s.Settle();
+    CHECK(s.desk->IsOpen(*s.b) && Count(s.stage->scene, L"Sound history") == 1);
+    // While the overlay is away there is nothing to tell; the next time it comes it speaks the new language.
+    s.Hide();
+    SetLanguage(Language::Chinese);
+    s.desk->Retell();
+    s.Show();
+    CHECK(Count(s.stage->scene, L"应用音量") == 2 && !Count(s.stage->scene, L"App volume"));
 }
 
 // What dims the screen is the layer at the back, and the background says how dark it is: at once, and the next time too.

@@ -1,4 +1,4 @@
-// The card that tells what an action just did: 「Spotify 已静音」. One at a time, near the bottom of
+// The card that tells what an action just did: "Spotify  Muted". One at a time, near the bottom of
 // the screen the user is looking at, gone by itself. It never takes focus or the mouse.
 #pragma once
 

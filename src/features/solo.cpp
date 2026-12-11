@@ -1,6 +1,7 @@
 #include "features/solo.h"
 
 #include "core/log.h"
+#include "core/tr.h"
 #include "features/solo_rules.h"
 
 namespace mixbar {
@@ -25,7 +26,6 @@ namespace {
 
 constexpr wchar_t kVolume = 0xE767, kSilent = 0xE992;  // Segoe Fluent Icons
 constexpr wchar_t kSection[] = L"solo";  // in state.json
-constexpr wchar_t kEnded[] = L"Solo 已关闭";
 
 // How long exiting may take to give the sound back. It takes a few milliseconds unless the audio service
 // hangs, and then the next start does it.
@@ -80,7 +80,7 @@ public:
 
     void Run(HWND foreground) override {
         if (rules_.On() || starting_) {
-            End(foreground, kEnded);
+            End(foreground, Tr(Str::SoloOff));
             return;
         }
         Ask(foreground, [this, foreground](const audio::Listing& l) {
@@ -89,7 +89,7 @@ public:
                 return;
             }
             Log(L"solo: no program in front (%ls)", DescribeWindow(foreground).c_str());
-            services_.notices.Show({L"无前台应用", {}, {}, kSilent, ui::Notice::Tone::Quiet, foreground});
+            services_.notices.Show({Tr(Str::NoAppInFront), {}, {}, kSilent, ui::Notice::Tone::Quiet, foreground});
             Act(l);
         });
     }
@@ -107,7 +107,7 @@ private:
             Act(l);
         });
     }
-    void End(HWND window) override { End(window, kEnded); }
+    void End(HWND window) override { End(window, Tr(Str::SoloOff)); }
     bool Heard(const audio::Session& session) const override { return rules_.Heard(session); }
     bool Silenced(const audio::Session& session) const override { return rules_.Silenced(session); }
 
@@ -145,7 +145,7 @@ private:
         if (Act(l, true)) {
             WatchTarget();
             services_.notices.Show({.title = target.name,
-                                    .text = L"Solo",
+                                    .text = Tr(Str::Solo),
                                     .iconPath = target.path,
                                     .tone = ui::Notice::Tone::Plain,
                                     .window = window,
@@ -153,14 +153,14 @@ private:
         } else {
             // Without a record of what to restore, a crash would leave every program silent.
             targetEnd_.reset();
-            services_.notices.Show({target.name, L"Solo 开启失败", target.path, kSilent, ui::Notice::Tone::Quiet, window});
+            services_.notices.Show({target.name, Tr(Str::CouldNotTurnOnSolo), target.path, kSilent, ui::Notice::Tone::Quiet, window});
             if (!was) return;
         }
         services_.sectorsChanged();
         Tell();
     }
 
-    void End(HWND window, const wchar_t* text) {
+    void End(HWND window, const std::wstring& text) {
         starting_ = 0;
         targetEnd_.reset();
         const audio::Target target = rules_.Target();
@@ -243,7 +243,7 @@ private:
                     WatchTarget();
                     Tell();
                 } else {
-                    End(nullptr, L"已退出，Solo 已关闭");
+                    End(nullptr, Tr(Str::ClosedSoloOff));
                 }
             }));
         });

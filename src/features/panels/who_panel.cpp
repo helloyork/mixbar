@@ -24,20 +24,21 @@ constexpr double kFromTheStart = 250;
 // ---------------------------------------------------------------- the words
 
 std::wstring WhenHeard(const audio::Sound& last, double now) {
-    return last.going ? std::wstring(L"正在发声") : Ago(now - last.to);
+    return last.going ? Tr(Str::PlayingNow) : Ago(now - last.to);
 }
 
 std::wstring AboutSound(const audio::Sound& sound, double recordingSince, const std::function<std::wstring(double)>& clock) {
     const bool cutOff = sound.from - recordingSince < kFromTheStart;  // nobody knows when it really began
     // For one that goes on no length: a tip that is another every second cannot be read.
-    if (sound.going) return (cutOff ? L"至少自 " : L"自 ") + clock(sound.from) + L" 起";
+    if (sound.going) return Tr(cutOff ? Str::SinceOrEarlier : Str::Since, clock(sound.from));
     const std::wstring lasted = Lasted(sound.to - sound.from);
-    return cutOff ? clock(sound.to) + L" 结束，至少持续 " + lasted : clock(sound.from) + L"，持续 " + lasted;
+    return cutOff ? Tr(Str::EndedLastedAtLeast, clock(sound.to), lasted) : Tr(Str::AtLasted, clock(sound.from), lasted);
 }
 
 wheel::Item WhoSector(bool recording, const audio::ActivitySnapshot& heard) {
-    wheel::Item item{L"发声记录", kHistory};
-    item.detail = !recording ? L"未开启" : heard.programs.empty() ? L"暂无记录" : heard.programs.front().source->name;
+    wheel::Item item{Tr(Str::SoundHistory), kHistory};
+    const audio::Source* last = heard.programs.empty() ? nullptr : heard.programs.front().source.get();
+    item.detail = !recording ? Tr(Str::Off) : !last ? Tr(Str::NothingYet) : last->system ? Tr(Str::SystemShort) : ShownName(*last);
     return item;
 }
 
@@ -207,10 +208,10 @@ public:
               std::function<std::wstring(const audio::Sound&)> about) {
         const bool latest = heard && &heard->sounds.back() == LatestSound(all);
         icon_->Set(who);
-        name_->Set(who.name);
+        name_->Set(ShownName(who));
         name_->SetStyle(latest ? TextStyle::Strong : TextStyle::Body);
         when_->SetText(heard                                  ? WhenHeard(heard->sounds.back(), all.now)
-                       : mute == ProgramMutes::State::Muted ? std::wstring(L"已静音")
+                       : mute == ProgramMutes::State::Muted ? Tr(Str::Muted)
                                                               : Ago(MinuteStrip::kSpan));
         when_->SetColor(latest ? theme::Accent().bright : theme::kTextDim);
         lane_->Set(heard ? heard->sounds : std::vector<audio::Sound>(), all.now, latest, std::move(about));
@@ -251,9 +252,9 @@ private:
 class Timeline : public View {
 public:
     Timeline() {
-        marks_[0].SetText(L"−60 秒");
-        marks_[1].SetText(L"−30 秒");
-        marks_[2].SetText(L"现在");
+        marks_[0].SetText(Tr(Str::Seconds, L"\u221260"));
+        marks_[1].SetText(Tr(Str::Seconds, L"\u221230"));
+        marks_[2].SetText(Tr(Str::Now));
         for (TextBlock& t : marks_) t.SetStyle(TextStyle::Caption);
         list_ = &Add<CalmList>();
         words_ = &Add<StateWords>();
@@ -261,10 +262,10 @@ public:
     CalmList& Tracks() { return *list_; }
 
     // `nothing` is what to say when there are no tracks.
-    void Set(double now, double recordingSince, bool tracks, const wchar_t* nothing) {
+    void Set(double now, double recordingSince, bool tracks, const std::wstring& nothing) {
         now_ = now;
         since_ = recordingSince;
-        words_->Set(tracks ? L"" : nothing);
+        words_->Set(tracks ? std::wstring() : nothing);
         list_->SetVisible(tracks);
         if (tracks != tracks_) {
             tracks_ = tracks;
@@ -329,7 +330,8 @@ class WhoPanel : public Panel {
 public:
     WhoPanel(Services& services, std::shared_ptr<Listening> listening)
         : Panel(services, {.id = kId,
-                           .title = L"发声记录",
+                           .title = Str::SoundHistory,
+                           .railName = Str::RailSoundHistory,
                            .glyph = kHistory,
                            .intent = Intent::Diagnose,
                            .size = {560, 317},
@@ -393,7 +395,7 @@ public:
             row.Bind(*r.who, at == heard.programs.end() ? nullptr : &*at, heard, mutes_->Of(r.who->program), about);
             row.onMute = [this, who = r.who] { mutes_->Toggle(who); };
         });
-        timeline_->Set(heard.now, heard.recordingSince, !rows.empty(), anyOutput_ ? L"暂无记录" : kNoOutput);
+        timeline_->Set(heard.now, heard.recordingSince, !rows.empty(), Tr(anyOutput_ ? Str::NothingYet : Str::NoOutputDevices));
     }
 
 private:

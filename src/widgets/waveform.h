@@ -1,4 +1,4 @@
-// 「波形」: what the computer plays, or one program, as a strip of sound that moves past.
+// Waveform: what the computer plays, or one program, as a strip of sound that moves past.
 //
 // While it runs it listens, and keeps nothing but the last moment; its settings card says to whom. A program is
 // listened to by its process, so this looks after what happens when that exits: it waits for the program to play

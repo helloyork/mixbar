@@ -22,7 +22,7 @@ constexpr double kFromTheStart = 1000;  // began this soon after recording did: 
 }  // namespace
 
 std::wstring SoundingSince(double since, double recordingSince, const std::function<std::wstring(double)>& clock) {
-    return (since - recordingSince < kFromTheStart ? L"至少自 " : L"自 ") + clock(since) + L" 起";
+    return Tr(since - recordingSince < kFromTheStart ? Str::SinceOrEarlier : Str::Since, clock(since));
 }
 
 namespace {
@@ -47,7 +47,7 @@ public:
         // However faint, there is something to see.
         SetBar(sounding ? std::max(LoudnessShare(sounding->loudness), 0.02f) : 0, steady);
         icon_->Set(who, !sounding);
-        name_->Set(who.name);
+        name_->Set(ShownName(who));
         name_->SetStyle(steady ? TextStyle::Strong : TextStyle::Body);
         name_->SetColor(sounding ? theme::kText : theme::kTextDim);
         lasting_->SetText(steady ? LastedRoughly(now - sounding->since) : std::wstring());
@@ -66,7 +66,8 @@ class NoisePanel : public Panel {
 public:
     NoisePanel(Services& services, std::shared_ptr<Listening> listening)
         : Panel(services, {.id = L"noise",
-                           .title = L"实时声源",
+                           .title = Str::LiveSources,
+                           .railName = Str::RailLiveSources,
                            .glyph = kLoud,
                            .intent = Intent::Diagnose,
                            .size = {380, 285},
@@ -123,7 +124,7 @@ public:
 
         view_.list->SetVisible(!rows.empty());
         view_.empty->SetVisible(rows.empty());
-        view_.empty->Set(anyOutput_ ? L"无应用发声" : kNoOutput);
+        view_.empty->Set(Tr(anyOutput_ ? Str::NoAppsPlaying : Str::NoOutputDevices));
         const auto clock = [&](double at) {
             const ClockTimes t = listening_->Clock(heard.now - at);
             return OnTheClock(t.then, t.now, false);

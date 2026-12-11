@@ -119,7 +119,7 @@ Overlay::Place Overlay::PlaceOn(HMONITOR monitor) const {
 
 void Overlay::Show(HWND front) {
     if (Shown()) return;
-    if (!window_.Create({.activates = true, .title = L"Mixbar 叠层"})) return;
+    if (!window_.Create({.activates = true, .title = Tr(Str::OverlayWindow).c_str()})) return;
     window_.GetScene().Cancel(std::exchange(fading_, 0));
     behind_ = WorkedIn(front ? front : GetForegroundWindow());
 

@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "core/log.h"
+#include "core/tr.h"
 #include "ui/canvas.h"
 #include "ui/panel_frame.h"
 #include "ui/scroll.h"
@@ -30,7 +31,7 @@ protected:
 // Red in its ink only: all red, it would be the first thing to be seen on the card.
 class RemoveButton : public Pressable {
 public:
-    RemoveButton() : text_(L"删除", TextStyle::Body) {}
+    RemoveButton() : text_(Tr(Str::Remove), TextStyle::Body) {}
 
 protected:
     Size OnMeasure(Size available) override { return {available.w, 36}; }
@@ -54,13 +55,13 @@ SettingsCard::SettingsCard(WidgetType& type, const WidgetLook& look, json::Value
     auto& bar = Add<Row>(12.0f);
     bar.SetPadding({kSide, 0, 6, 0});
     bar.SetHeight(PanelFrame::kTitleHeight);
-    bar.Add<Label>(type.Info().name, TextStyle::Strong);
+    bar.Add<Label>(Tr(type.Info().name), TextStyle::Strong);
     status_ = &bar.Add<StatusLabel>();
     status_->SetGrow(1);
     auto& close = bar.Add<IconButton>(kClose, 10.0f);
     close.SetSize(28, 28);
     close.SetQuiet(true);
-    close.SetTip(L"关闭");
+    close.SetTip(Tr(Str::Close));
     close.onClick = [this] { Call(onClose); };
 
     auto& scroll = Add<ScrollView>();
@@ -76,7 +77,7 @@ SettingsCard::SettingsCard(WidgetType& type, const WidgetLook& look, json::Value
         Changed(done);
     });
 
-    AddSlider(looks, L"不透明度", {0.1f, 1, 0.01f, [](float v) { return Fmt(L"%d%%", static_cast<int>(std::lround(v * 100))); }},
+    AddSlider(looks, Tr(Str::Opacity), {0.1f, 1, 0.01f, [](float v) { return Fmt(L"%d%%", static_cast<int>(std::lround(v * 100))); }},
               look_.opacity, [this](float v, bool done) {
                   look_.opacity = v;
                   Changed(done);
@@ -87,9 +88,10 @@ SettingsCard::SettingsCard(WidgetType& type, const WidgetLook& look, json::Value
             Changed(true);
         };
     };
-    AddSwitch(features, L"背景", look_.background, flip(&WidgetLook::background));
-    AddSwitch(hiding, L"全屏时隐藏", look_.hideOverFullScreen, flip(&WidgetLook::hideOverFullScreen));
-    AddSwitch(hiding, L"录屏时隐藏", look_.hideFromCapture, flip(&WidgetLook::hideFromCapture), L"叠层打开时不生效");
+    AddSwitch(features, Tr(Str::Background), look_.background, flip(&WidgetLook::background));
+    AddSwitch(hiding, Tr(Str::HideInFullScreen), look_.hideOverFullScreen, flip(&WidgetLook::hideOverFullScreen));
+    AddSwitch(hiding, Tr(Str::HideFromScreenCapture), look_.hideFromCapture, flip(&WidgetLook::hideFromCapture),
+              Tr(Str::NoEffectWhileOverlayIsOpen));
 
     auto& remove = all.Add<RemoveButton>();
     remove.SetMargin({0, 10, 0, 0});

@@ -10,6 +10,7 @@
 
 #include "core/gpu.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "features/panels/replay_panel.h"
 #include "features/panels/time_words.h"
 #include "ui/controls.h"
@@ -25,13 +26,16 @@ using overlay::Background;
 
 constexpr wchar_t kGear = 0xE713;  // Settings
 
-constexpr wchar_t kBackgroundName[] = L"叠层背景", kLengthName[] = L"回放缓冲时长";
+constexpr Str kNames[] = {Str::OverlayBackground, Str::ReplayBufferLength, Str::LanguageBoth};
+
+// The choices of the language, in the order of LanguageChoice.
+constexpr LanguageChoice kLanguages[] = {LanguageChoice::Auto, LanguageChoice::English, LanguageChoice::Chinese};
 
 // The names line up: as wide as the longest of them.
 float NameWidth() {
     float widest = 0;
-    for (const wchar_t* name : {kBackgroundName, kLengthName}) {
-        Label label(name);
+    for (const Str name : kNames) {
+        Label label(Tr(name));
         widest = std::max(widest, std::ceil(label.Measure({kUnbounded, kUnbounded}).w));
     }
     return widest;
@@ -39,17 +43,17 @@ float NameWidth() {
 
 // A line: the name on the left, in grey, and what is chosen on the right.
 template <class Choosing>
-Choosing& AddLine(Column& lines, const wchar_t* text, float names) {
+Choosing& AddLine(Column& lines, Str text, float names) {
     auto& line = lines.Add<Row>(12.0f);
     line.SetHeight(theme::kControlHeight);
-    auto& name = line.Add<Label>(text);
+    auto& name = line.Add<Label>(Tr(text));
     name.SetColor(theme::kTextDim);
     name.SetWidth(names);
     line.Add<Spacer>();
     return line.Add<Choosing>();
 }
 
-// Asks DXGI, and says in the log what it found. A few milliseconds, once for each time 模糊 is chosen.
+// Asks DXGI, and says in the log what it found. A few milliseconds, once for each time blur is chosen.
 bool AskDxgi() {
     LARGE_INTEGER from, to, frequency;
     QueryPerformanceCounter(&from);
@@ -66,17 +70,18 @@ bool AskDxgi() {
 
 class SettingsPanel : public Panel {
 public:
-    SettingsPanel(Services& services, overlay::BackgroundChoice& background, std::shared_ptr<Replay> replay,
-                  std::function<bool()> hasDiscreteGpu)
+    SettingsPanel(Services& services, overlay::BackgroundChoice& background, std::shared_ptr<Replay> replay, SettingsOutside outside)
         : Panel(services, {.id = L"settings",
-                           .title = L"设置",
+                           .title = Str::Settings,
                            .glyph = kGear,
                            .intent = Intent::Settings,
-                           .size = {380, 240},    // a few lines, for when there are more
-                           .least = {280, 196}}),  // the question, with its line wrapped
+                           .size = {380, 280},
+                           .least = {280, 276}}),  // the three lines and the question, with its line wrapped, in either language
           background_(background),
           replay_(std::move(replay)),
-          hasDiscreteGpu_(hasDiscreteGpu ? std::move(hasDiscreteGpu) : std::function<bool()>(AskDxgi)) {
+          outside_(std::move(outside)) {
+        if (!outside_.hasDiscreteGpu) outside_.hasDiscreteGpu = AskDxgi;
+        if (!outside_.displayLanguage) outside_.displayLanguage = DisplayLanguage;
         background_.Set(overlay::ReadBackground(services.settings.Root()));
     }
 
@@ -87,28 +92,33 @@ public:
         lines.SetGap(theme::kGap);
         const float names = NameWidth();
 
-        choice_ = &AddLine<Segmented>(lines, kBackgroundName, names);
-        choice_->SetChoices({{L"变暗"}, {L"模糊"}});
+        choice_ = &AddLine<Segmented>(lines, Str::OverlayBackground, names);
+        choice_->SetChoices({{Tr(Str::Dim)}, {Tr(Str::Blur)}});
         choice_->onSelect = [this](int selected) { Choose(selected == 1 ? Background::Blur : Background::Dim); };
 
         // Asked in the line itself, under it, only while it is asked.
         question_ = &lines.Add<Column>(theme::kGap);
-        auto& why = question_->Add<Label>(L"未检测到独立显卡　模糊背景在叠层显示期间持续占用显卡");
+        auto& why = question_->Add<Label>(Tr(Str::NoDiscreteGpu));
         why.SetWrap(true);
         auto& answers = question_->Add<Row>(theme::kGap);
-        auto& yes = answers.Add<Button>(L"使用模糊", Button::Kind::Main);
+        auto& yes = answers.Add<Button>(Tr(Str::UseBlur), Button::Kind::Main);
         yes.SetGrow(1);
         yes.onClick = [this] { Take(Background::Blur); };
-        auto& no = answers.Add<Button>(L"取消");
+        auto& no = answers.Add<Button>(Tr(Str::Cancel));
         no.SetHeight(theme::kMainHeight);  // beside the other, as high as it
         no.onClick = [this] {
             asking_ = false;
             Refresh();
         };
 
-        length_ = &AddLine<DropDown>(lines, kLengthName, names);
+        length_ = &AddLine<DropDown>(lines, Str::ReplayBufferLength, names);
         length_->onSelect = [this](int selected) { ChooseLength(lengths_[static_cast<size_t>(selected)]); };
         lengths_.clear();
+
+        // English and 中文 in their own words, whatever the language of the moment: that is how they are found.
+        language_ = &AddLine<DropDown>(lines, Str::LanguageBoth, names);
+        language_->SetChoices({{Tr(Str::Auto)}, {TrIn(Language::English, Str::English)}, {TrIn(Language::Chinese, Str::Chinese)}});
+        language_->onSelect = [this](int selected) { ChooseLanguage(kLanguages[std::clamp(selected, 0, 2)]); };
         return scroll;
     }
 
@@ -118,6 +128,7 @@ public:
         choice_ = nullptr;
         question_ = nullptr;
         length_ = nullptr;
+        language_ = nullptr;
     }
 
     void Refresh() override {
@@ -125,6 +136,8 @@ public:
         choice_->SetSelected(asking_ || background_.Get() == Background::Blur ? 1 : 0);
         question_->SetVisible(asking_);
         ShowLength();
+        const LanguageChoice language = ReadLanguageChoice(services_.settings.Root());
+        language_->SetSelected(static_cast<int>(std::ranges::find(kLanguages, language) - std::begin(kLanguages)));
     }
 
 private:
@@ -148,11 +161,25 @@ private:
         Refresh();
     }
 
+    // Kept in settings.json, and spoken at once: everything that can be seen is told to say it again. That includes this
+    // panel, whose view is made anew; nothing of the old one is touched after that.
+    void ChooseLanguage(LanguageChoice choice) {
+        if (choice == ReadLanguageChoice(services_.settings.Root())) return Refresh();
+        services_.settings.Set(L"language", LanguageChoiceText(choice));
+        services_.settings.SaveSoon();
+        const Language now = Resolve(choice, outside_.displayLanguage());
+        Log(L"settings: the language is %ls, which is %ls here", LanguageChoiceText(choice), now == Language::Chinese ? L"Chinese" : L"English");
+        if (now == CurrentLanguage()) return Refresh();
+        SetLanguage(now);
+        if (services_.languageChanged) services_.languageChanged();
+        else Refresh();
+    }
+
     void Choose(Background background) {
         asking_ = false;
         // DXGI is asked only about a background that needs the GPU.
         if (background != background_.Get() && overlay::LookOf(background).busiesGpu &&
-            overlay::AskBeforeChoosing(background, hasDiscreteGpu_())) {
+            overlay::AskBeforeChoosing(background, outside_.hasDiscreteGpu())) {
             asking_ = true;
             return Refresh();
         }
@@ -172,21 +199,22 @@ private:
 
     overlay::BackgroundChoice& background_;
     const std::shared_ptr<Replay> replay_;
-    const std::function<bool()> hasDiscreteGpu_;
+    SettingsOutside outside_;
 
     // Only with a view.
-    bool asking_ = false;  // whether 模糊 may keep the GPU busy
+    bool asking_ = false;  // whether blur may keep the GPU busy
     Segmented* choice_ = nullptr;
     Column* question_ = nullptr;
     DropDown* length_ = nullptr;
     std::vector<int> lengths_;  // what length_ offers, in seconds
+    DropDown* language_ = nullptr;
 };
 
 }  // namespace
 
 std::unique_ptr<Panel> MakeSettingsPanel(Services& services, overlay::BackgroundChoice& background, std::shared_ptr<Replay> replay,
-                                         std::function<bool()> hasDiscreteGpu) {
-    return std::make_unique<SettingsPanel>(services, background, std::move(replay), std::move(hasDiscreteGpu));
+                                         SettingsOutside outside) {
+    return std::make_unique<SettingsPanel>(services, background, std::move(replay), std::move(outside));
 }
 
 }  // namespace mixbar

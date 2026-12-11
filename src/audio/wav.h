@@ -25,7 +25,7 @@ std::array<uint8_t, kWavHeaderBytes> WavHeader(uint32_t frames);
 // `out` has room for kWavFrameBytes a frame.
 void ToPcm24(const Frame* in, size_t count, uint8_t* out);
 
-// 「回放 2026-12-07 14-03-22.wav」, with 「 (2)」 and so on before the dot from the second attempt. What
+// "Replay 2026-12-07 14-03-22.wav", with " (2)" and so on before the dot from the second attempt. What
 // `what` contains that a file name cannot is left out.
 std::wstring RecordingName(const std::wstring& what, const SYSTEMTIME& at, int attempt);
 

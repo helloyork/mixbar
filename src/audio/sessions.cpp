@@ -15,6 +15,7 @@
 
 #include "core/log.h"
 #include "core/reach.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 
 namespace mixbar::audio {
@@ -394,7 +395,7 @@ void Mixer::ReadSessions() {
 void Mixer::Identify(Session& s, RunningProcesses& processes) {
     if (s.system) {
         s.program = L"system";
-        s.name = L"系统声音";
+        s.name = Tr(Str::SystemSounds);
         return;
     }
     if (const std::optional<Process> p = processes.Find(s.pid)) s.path = p->path;
@@ -403,7 +404,7 @@ void Mixer::Identify(Session& s, RunningProcesses& processes) {
     const std::optional<Process> owner = processes.Find(s.owner);
     s.ownerPath = owner ? owner->path : s.path;
     s.program = s.ownerPath.empty() ? Fmt(L"pid:%u", s.owner) : Lower(s.ownerPath);
-    s.name = s.ownerPath.empty() ? Fmt(L"进程 %u", s.owner) : FriendlyName(s.ownerPath);
+    s.name = s.ownerPath.empty() ? Tr(Str::ProcessNumber, s.owner) : FriendlyName(s.ownerPath);
 }
 
 void Mixer::ReadValues(Held& h) {

@@ -1,4 +1,4 @@
-// 「发声记录」: the last minute as tracks, one for each program that was heard, and the sector that leads to it.
+// Sound history: the last minute as tracks, one for each program that was heard, and the sector that leads to it.
 //
 // It records from being opened to being closed, and what was before that nobody knows: that part of the minute is
 // drawn as unknown, not as silent.
@@ -23,11 +23,11 @@ std::unique_ptr<Panel> MakeWhoPanel(Services& services, std::shared_ptr<Listenin
 
 // ---- What it says and where it draws. Pure. Times are in ms, as in activity.h.
 
-// Under the name of a program, about its last sound: 「12 秒前」, 「正在发声」.
+// Under the name of a program, about its last sound: "12 s ago", "Playing now".
 std::wstring WhenHeard(const audio::Sound& last, double now);
 
-// The tip of a sound: 「14:26:28，持续 0.3 秒」, 「自 14:25:57 起」 while it goes on. One that was there when recording began
-// may have been longer, and says 「至少」. `clock` says what time on the clock a moment was.
+// The tip of a sound: "14:26:28, lasted 0.3 s", "Since 14:25:57" while it goes on. One that was there when recording began
+// may have been longer, and says "at least". `clock` says what time on the clock a moment was.
 std::wstring AboutSound(const audio::Sound& sound, double recordingSince, const std::function<std::wstring(double at)>& clock);
 
 wheel::Item WhoSector(bool recording, const audio::ActivitySnapshot& heard);

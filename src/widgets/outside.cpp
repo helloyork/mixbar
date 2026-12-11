@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/log.h"
+#include "core/tr.h"
 #include "ui/window.h"
 
 namespace mixbar::widgets {
@@ -19,7 +20,7 @@ namespace {
 class WidgetWindow : public Float {
 public:
     WidgetWindow() {
-        window_.Create({.mouseThrough = true, .title = L"Mixbar 挂件"});
+        window_.Create({.mouseThrough = true, .title = Tr(Str::WidgetWindow).c_str()});
         window_.onMonitorsChanged = [this] { ui::Call(onMonitorsChanged); };
     }
     ui::Scene& GetScene() override { return window_.GetScene(); }

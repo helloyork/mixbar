@@ -20,7 +20,9 @@ constexpr float kGlyph = 20, kGlyphAt = 10, kNameAt = 36;
 
 class Rail::Button : public Pressable {
 public:
-    explicit Button(Panel& panel) : panel(panel), name_(panel.Info().title, TextStyle::Caption) { name_.SetAlign(TextAlign::Center); }
+    explicit Button(Panel& panel) : panel(panel), name_(Tr(panel.Info().railName.value_or(panel.Info().title)), TextStyle::Caption) {
+        name_.SetAlign(TextAlign::Center);
+    }
 
     void SetOpen(bool open) {
         if (open == open_) return;
@@ -28,7 +30,9 @@ public:
         Invalidate();
     }
     void SetNamed(bool named) {
-        SetTip(named ? L"" : panel.Info().title);
+        // The whole title where the rail does not show it.
+        const std::wstring& title = Tr(panel.Info().title);
+        SetTip(named && name_.Text() == title ? L"" : title);
         if (named == named_) return;
         named_ = named;
         Invalidate();

@@ -54,6 +54,9 @@ public:
 
     // How dark the screen is under the rail and the panels, from 0 to 1. At once, also while it is shown.
     void SetVeil(float opacity);
+    // The language has changed: the rail, the panels' title bars and their views are made again where they are, at once.
+    // Guests are told to dismiss what they show of their own (Guests::Dismiss).
+    void Retell();
 
     // ---- What can be done to a panel from outside: by the rail, the wheel, another feature.
 

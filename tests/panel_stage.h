@@ -67,7 +67,7 @@ public:
         // Room round it for the shadow.
         scene.Resize({size.w + 2 * kRoom, size.h + 2 * kRoom}, scale);
         layer_ = &scene.AddLayer();
-        auto& frame = layer_->SetRoot<PanelFrame>(panel.Info().title);
+        auto& frame = layer_->SetRoot<PanelFrame>(mixbar::Tr(panel.Info().title));
         panel.Start();
         std::unique_ptr<View> view = panel.CreateView();
         content = view.get();

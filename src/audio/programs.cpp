@@ -5,6 +5,7 @@
 
 #include "core/log.h"
 #include "core/start.h"
+#include "core/tr.h"
 
 namespace mixbar::audio {
 
@@ -161,7 +162,7 @@ Target ProgramOfWindow(HWND window) {
         t.path = PathOf(process);
         CloseHandle(process);
     }
-    t.name = t.path.empty() ? Fmt(L"进程 %u", t.pid) : FriendlyName(t.path);
+    t.name = t.path.empty() ? Tr(Str::ProcessNumber, t.pid) : FriendlyName(t.path);
     return t;
 }
 

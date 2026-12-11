@@ -4,6 +4,7 @@
 
 #include "audio/background.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 
 namespace mixbar {
@@ -86,12 +87,12 @@ bool OutputChoice::Center(wheel::Center* center) const {
     if (!known_) return true;
     const OutputList list = Rotation();
     if (!pick_) {
-        *center = {L"—", devices_.empty() ? L"无输出设备" : L"无其他设备"};
+        *center = {L"—", Tr(devices_.empty() ? Str::NoDevices : Str::NoOtherDevices)};
         return true;
     }
     const OutputDevice* d = Find(devices_, pick_->id);
     if (!d) {
-        *center = {L"—", L"设备已断开"};
+        *center = {L"—", Tr(Str::DeviceDisconnected)};
         return true;
     }
     const auto place = std::find_if(list.begin(), list.end(), [&](const OutputDevice& o) { return o.id == d->id; });
@@ -127,20 +128,20 @@ ui::Notice OutputNotice(const OutputChoice::Decision& decision, const audio::Swi
         if (result.Ok()) {
             n.tone = ui::Notice::Tone::Plain;  // the device it is now is all there is to say
         } else if ((result.roles & (audio::kConsole | audio::kMultimedia)) == (audio::kConsole | audio::kMultimedia)) {
-            n.text = L"通话设备未切换";
+            n.text = Tr(Str::NotSwitchedForCommunications);
             n.tone = ui::Notice::Tone::Plain;
         } else {
-            n.text = L"切换失败";
+            n.text = Tr(Str::CouldNotSwitch);
         }
         break;
     case Kind::NoDevices:
-        n.title = L"无输出设备";
+        n.title = Tr(Str::NoOutputDevices);
         n.glyph = kSpeakers;
         break;
-    case Kind::OnlyOne: n.text = L"无其他设备"; break;
-    case Kind::AllSkipped: n.text = L"其他设备已排除"; break;
-    case Kind::Already: n.text = L"当前设备"; break;
-    case Kind::Gone: n.text = L"已断开"; break;
+    case Kind::OnlyOne: n.text = Tr(Str::NoOtherDevices); break;
+    case Kind::AllSkipped: n.text = Tr(Str::OtherDevicesExcluded); break;
+    case Kind::Already: n.text = Tr(Str::CurrentDevice); break;
+    case Kind::Gone: n.text = Tr(Str::Disconnected); break;
     }
     return n;
 }
@@ -220,7 +221,7 @@ public:
     SwitchOutput(Services& services, std::shared_ptr<Outputs> outputs)
         : services_(services), outputs_(std::move(outputs)) {}
 
-    wheel::Item Describe(HWND) override { return {L"输出设备", kSpeakers}; }
+    wheel::Item Describe(HWND) override { return {Tr(Str::OutputDevice), kSpeakers}; }
 
     // The devices are only looked up once there is scrolling, and then followed until the sector is left.
     // The first notch does not wait for them: the candidate appears when they are there.

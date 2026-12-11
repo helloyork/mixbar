@@ -29,7 +29,7 @@ public:
     virtual void ToggleWidgets() = 0;
     virtual bool WidgetsShown() const = 0;
     virtual bool HasWidgets() const { return true; }
-    // The window that 「静音应用」 and Solo mean at this moment: the one in front, or, while the overlay has
+    // The window that Mute app and Solo mean at this moment: the one in front, or, while the overlay has
     // the focus, the one that had it before. Ask when it is needed: the user can go to another at any time.
     virtual HWND Foreground() const { return GetForegroundWindow(); }
 };
@@ -46,6 +46,10 @@ struct Services {
     // another window since the question was put, so keep an answer together with the window it is
     // about, and have Describe use it for that window only.
     std::function<void()> sectorsChanged = [] {};
+    // The language was changed in the settings (core/language.h has the new one already). Whatever can be seen is made
+    // again, panels included: called from a panel, the panel's view is gone when this returns. Empty where nothing is
+    // seen but the panel, as in tests.
+    std::function<void()> languageChanged;
 };
 
 // What a wheel sector does. `foreground` is always the window that was in front when the wheel was

@@ -1,4 +1,4 @@
-// What the panels 「发声记录」 and 「实时声源」 have in common, apart from how it looks: the record they share,
+// What the panels Sound history and Live sources have in common, apart from how it looks: the record they share,
 // muting a program from its row, and rows that stay where they are long enough to be clicked on.
 //
 // UI thread only.
@@ -12,6 +12,7 @@
 
 #include "audio/activity.h"
 #include "audio/sessions.h"
+#include "core/tr.h"
 #include "features/panels/time_words.h"
 #include "ui/notice.h"
 
@@ -41,8 +42,11 @@ private:
     audio::Activity activity_;
 };
 
-// In either panel, in place of what was heard, while nothing can be.
-inline constexpr wchar_t kNoOutput[] = L"无输出设备";
+// What a row calls whoever was heard: its name, and the system sounds in the language of the moment, which may not be the
+// one they were first heard in.
+inline std::wstring ShownName(const audio::Source& who) {
+    return who.system ? Tr(Str::SystemSounds) : who.name;
+}
 
 // How long the bar of a sound is: 0 to 1. Even steps of loudness are even steps of length, from -70 dBFS up, which is
 // the least that counts as a sound (audio::kAudible). Those people look for here are often faint, and a linear scale

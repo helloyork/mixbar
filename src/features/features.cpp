@@ -1,6 +1,7 @@
 #include "features/features.h"
 
 #include "audio/sessions.h"
+#include "core/tr.h"
 #include "features/media.h"
 #include "features/mute.h"
 #include "features/output.h"
@@ -21,7 +22,7 @@ namespace {
 class OpenOverlay : public SectorAction {
 public:
     explicit OpenOverlay(Shell& shell) : shell_(shell) {}
-    wheel::Item Describe(HWND) override { return {L"叠层", 0xE8A9}; }  // ViewAll
+    wheel::Item Describe(HWND) override { return {Tr(Str::Overlay), 0xE8A9}; }  // ViewAll
     void Run(HWND) override { shell_.ToggleOverlay(); }
 
 private:
@@ -32,8 +33,8 @@ class ToggleWidgets : public SectorAction {
 public:
     explicit ToggleWidgets(Shell& shell) : shell_(shell) {}
     wheel::Item Describe(HWND) override {
-        if (!shell_.HasWidgets()) return {L"添加挂件", 0xE710};                                               // Add
-        return shell_.WidgetsShown() ? wheel::Item{L"隐藏挂件", 0xE77A} : wheel::Item{L"显示挂件", 0xE718, true};  // Unpin, Pin
+        if (!shell_.HasWidgets()) return {Tr(Str::AddWidget), 0xE710};  // Add
+        return shell_.WidgetsShown() ? wheel::Item{Tr(Str::HideWidgets), 0xE77A} : wheel::Item{Tr(Str::ShowWidgets), 0xE718, true};  // Unpin, Pin
     }
     void Run(HWND) override { shell_.ToggleWidgets(); }
 

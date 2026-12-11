@@ -2,6 +2,8 @@
 
 #include <shellapi.h>
 
+#include "core/tr.h"
+
 namespace mixbar {
 
 namespace {
@@ -46,6 +48,15 @@ void Tray::Restore() {
     if (owner_) Add(owner_, tip_);
 }
 
+void Tray::SetTip(const std::wstring& tip) {
+    tip_ = tip;
+    if (!owner_) return;
+    NOTIFYICONDATAW nid = Data(owner_);
+    nid.uFlags = NIF_TIP | NIF_SHOWTIP;
+    wcsncpy_s(nid.szTip, tip_.c_str(), _TRUNCATE);
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+}
+
 void Tray::Remove() {
     if (!owner_) return;
     NOTIFYICONDATAW nid = Data(owner_);
@@ -61,8 +72,8 @@ UINT Tray::ShowMenu(POINT at, const AtLogon& atLogon) {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (atLogon.shown)
         AppendMenuW(menu, MF_STRING | (atLogon.on ? MF_CHECKED : MF_UNCHECKED) | (atLogon.changeable ? 0 : MF_GRAYED), kAtLogon,
-                    L"登录时启动");
-    AppendMenuW(menu, MF_STRING, kExit, L"退出");
+                    Tr(Str::StartAtSignIn).c_str());
+    AppendMenuW(menu, MF_STRING, kExit, Tr(Str::Exit).c_str());
     // The menu only dismisses on an outside click if its owner is in front.
     SetForegroundWindow(owner_);
     const UINT cmd = static_cast<UINT>(

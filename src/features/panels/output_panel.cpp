@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/tr.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
 #include "ui/scroll.h"
@@ -40,7 +41,7 @@ public:
         auto& top = all.Add<Row>(4.0f);
         glyph_ = &top.Add<Icon>(wchar_t(0), 24.0f);
         calls_ = &top.Add<Badge>(kPhone);
-        calls_->SetTip(L"通话设备");
+        calls_->SetTip(Tr(Str::DefaultForCommunications));
         calls_->onClick = [this] { Call(onClick); };
         all.Add<View>().SetGrow(1);
         name_ = &all.Add<Label>(L"", TextStyle::Strong);
@@ -58,7 +59,7 @@ public:
         name_->SetText(label.name);
         kind_->SetText(label.kind);
         calls_->SetVisible(calls);
-        skip_->SetTip(skipped ? L"加入轮盘切换" : L"从轮盘切换中排除");
+        skip_->SetTip(Tr(skipped ? Str::IncludeInWheelSwitching : Str::ExcludeFromWheelSwitching));
         SetMark(current ? Mark::Chosen : Mark::None);
         SetFaint(skipped);
         OnLook();
@@ -103,7 +104,8 @@ class OutputPanel : public Panel {
 public:
     OutputPanel(Services& services, std::shared_ptr<Outputs> outputs)
         : Panel(services, {.id = L"output",
-                           .title = L"输出设备",
+                           .title = Str::OutputDevices,
+                           .railName = Str::RailOutputDevices,
                            .glyph = kSpeakers,
                            .intent = Intent::Control,
                            .size = {344, 246},   // four devices
@@ -116,7 +118,7 @@ public:
         tiles_ = &content->Add<TileList>(kTileWidth, kTileHeight);
         tiles_->SetGrow(1);
         tiles_->Content().SetPadding({theme::kPadding, 0, theme::kPadding, theme::kPadding - 1});
-        nothing_ = &content->Add<Placeholder>(L"无输出设备");
+        nothing_ = &content->Add<Placeholder>(Tr(Str::NoOutputDevices));
         nothing_->SetGrow(1);
 
         alive_ = std::make_shared<int>(0);

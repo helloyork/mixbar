@@ -3,7 +3,11 @@
 //   MixbarSetup.exe                       the window that installs (or updates), as the user, not elevated
 //   MixbarSetup.exe --uninstall           the window that removes it; Settings > Apps starts it so
 //   MixbarSetup.exe --elevated ...        the part that does the work, started by the window through UAC (install.h)
-//   MixbarSetup.exe --render <folder>     the window in every state, as PNGs, with nothing shown and nothing changed
+//   MixbarSetup.exe --render <folder>     the window in every state, as PNGs, with nothing shown and nothing changed;
+//                                         --lang zh-CN for the Chinese (English without it)
+//
+// The window is in the language Windows is displayed in: Chinese for Chinese of any kind, English otherwise. There is no
+// settings file to ask, before Mixbar is installed or after it is gone.
 //
 // The window waits for the elevated part, shows what came of it, and is the one that starts Mixbar afterwards, so
 // that Mixbar is started as the user. UAC declined: the window stays, and says so in one line.
@@ -507,10 +511,17 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         // elsewhere. What came of it is the exit code.
         rc = RunElevated(*request);
     } else if (const std::wstring* folder = Arg(args, L"--render")) {
+        // --lang en|zh-CN, English unless it says otherwise.
+        SetLanguage(LanguageArgument(args));
         rc = Render(*folder);
     } else {
         // Elevated, no log: the user's temp folder is the user's to point elsewhere.
         if (!Elevated()) LogInit(TempFolder() + L"MixbarSetup.log");
+        // There are no settings yet, or none any more: it speaks the language Windows is displayed in.
+        const std::wstring display = DisplayLanguage();
+        SetLanguage(Resolve(LanguageChoice::Auto, display));
+        Log(L"setup: Windows is displayed in %ls, so the window is in %ls", display.empty() ? L"a language it does not say" : display.c_str(),
+            CurrentLanguage() == Language::Chinese ? L"Chinese" : L"English");
         const bool uninstall = Flag(args, L"--uninstall");
         if (uninstall && Inside(logon_task::OwnPath(), RealPlaces().folder) && HandOverToCopy()) {
             rc = 0;

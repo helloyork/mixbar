@@ -95,7 +95,7 @@ bool Accepts(const Player& player, Command command);
 // plays. Never beyond the end, and never before the beginning.
 Milliseconds PositionAt(const Player& player, Clock::time_point now);
 
-// One line for what is playing, the most telling part first: 「曲名 - 艺术家」, or whatever there is of it;
+// One line for what is playing, the most telling part first: "Title - Artist", or whatever there is of it;
 // the player's name when it says nothing about the piece.
 std::wstring NowPlaying(const Player& player);
 

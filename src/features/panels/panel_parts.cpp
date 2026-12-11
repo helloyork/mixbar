@@ -88,7 +88,7 @@ void MuteButton::Set(ProgramMutes::State state) {
     const bool muted = state == ProgramMutes::State::Muted;
     SetGlyph(muted ? kMute : kVolume);
     SetTint(muted ? std::optional<Color>(theme::kOff) : std::nullopt);
-    SetTip(muted ? L"取消静音" : L"静音");
+    SetTip(Tr(muted ? Str::Unmute : Str::Mute));
     SetEnabled(state != ProgramMutes::State::Gone);
 }
 

@@ -1,4 +1,4 @@
-// The panel 「媒体」 (`media`): what is playing, where in it, and the buttons for it; and which player the panel and
+// The panel Media (`media`): what is playing, where in it, and the buttons for it; and which player the panel and
 // the sectors control (media.player, see features/media.h).
 //
 // Nothing is held while the panel cannot be seen. With a view, it is subscribed to the players, covers included.

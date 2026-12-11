@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 
+#include "core/tr.h"
+
 #include "setup/install.h"
 #include "ui/controls.h"
 #include "ui/layout.h"
@@ -26,14 +28,14 @@ struct SetupState {
     bool uninstall = false;
     std::wstring version;                   // of this setup, or for uninstalling of what is installed
     std::optional<std::wstring> installed;  // what is installed already, when installing
-    bool choice = true;  // 登录时启动 when installing, 同时删除设置和布局 when uninstalling
+    bool choice = true;  // Start at sign-in when installing, Also remove settings and layouts when uninstalling
     Phase phase = Phase::Ready;
     bool restarted = false;  // Done: Mixbar was running, and has been started again
     Outcome outcome;         // Failed: what went wrong
     std::wstring folder;     // the install folder, for the tip on the main button
 };
 
-// What went wrong, in a few words.
+// What went wrong, in a few words, in the language of the moment.
 std::wstring Problem(const SetupState& state);
 
 class SetupCard : public ui::Card {
