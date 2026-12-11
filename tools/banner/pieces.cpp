@@ -173,25 +173,31 @@ float DrawVolume(Sheet& sheet, Point at, Size size, float scale, const Mixer& m)
 
 // ---- Output devices
 
+// Devices as Windows names them: what the endpoint is, and the adapter it is on. The panel puts the adapter first,
+// and a display's own name.
 float DrawOutputs(Sheet& sheet, Point at, Size size, float scale, bool many) {
     using audio::DeviceForm;
     const auto system = std::make_shared<FakeOutputs>();
     std::vector<std::wstring> skipped;
     if (!many) {
-        system->Set({{L"1", L"Speakers", L"Built-in Audio", DeviceForm::Speakers},
+        system->Set({{L"1", L"Speakers", L"Realtek Audio", DeviceForm::Speakers},
                      {L"2", L"Headphones", L"USB Headphones", DeviceForm::Headphones},
-                     {L"3", L"Monitor", L"Display Audio", DeviceForm::Display},
-                     {L"4", L"Digital Output", L"Built-in Audio", DeviceForm::Digital}},
+                     {L"3", L"Monitor", L"HDMI Audio", DeviceForm::Display},
+                     {L"4", L"Line out", L"Realtek Audio", DeviceForm::Other}},
                     L"2");
         skipped = {L"4"};
     } else {
-        audio::OutputList list;
-        for (int i = 0; i < 14; ++i) {
-            const std::wstring id = std::to_wstring(i);
-            list.push_back({id, Fmt(L"Line %d", i + 1), i % 3 == 1 ? L"" : L"USB Audio Interface", static_cast<DeviceForm>(i % 6)});
-            if (i % 4 == 2) skipped.push_back(id);
-        }
-        system->Set(list, L"3", L"0");
+        // A desk with more plugged in: the headphones for everything, the headset for calls.
+        system->Set({{L"1", L"Speakers", L"Realtek Audio", DeviceForm::Speakers},
+                     {L"2", L"Headphones", L"USB Headphones", DeviceForm::Headphones},
+                     {L"3", L"Monitor", L"HDMI Audio", DeviceForm::Display},
+                     {L"4", L"TV", L"Intel Display Audio", DeviceForm::Display},
+                     {L"5", L"Line out", L"Realtek Audio", DeviceForm::Other},
+                     {L"6", L"Headset", L"Bluetooth Headset", DeviceForm::Headset},
+                     {L"7", L"Speakers", L"Bluetooth Speaker", DeviceForm::Speakers},
+                     {L"8", L"Optical out", L"Realtek Audio", DeviceForm::Digital}},
+                    L"2", L"6");
+        skipped = {L"4", L"8"};
     }
     return DrawPanel(
         sheet, at, size, scale,
@@ -606,19 +612,34 @@ float DrawPiece(Sheet& sheet, Piece piece, Point at, Size size, float scale) {
     return 0;
 }
 
-Size DrawNotice(Sheet& sheet, const ui::Notice& notice, Point at, float scale) {
-    double time = 100;
-    ui::Scene scene;
-    scene.clock = [&time] { return time; };
+namespace {
+
+// The card in a layer of its own, as large as it wants to be, in DIPs.
+Size PutNotice(ui::Scene& scene, const ui::Notice& notice) {
     ui::Layer& layer = scene.AddLayer();
     layer.SetOutset(ui::theme::kNoticeShadow.Extent());
     layer.SetRoot<ui::NoticeView>().Set(notice);
     const Size size = layer.Measure({600, 64});
-    scene.Resize({size.w + 2 * kRoom, size.h + 2 * kRoom}, scale);
     layer.SetBounds({kRoom, kRoom, size.w, size.h});
+    return size;
+}
+
+}  // namespace
+
+Size MeasureNotice(const ui::Notice& notice, float scale) {
+    ui::Scene scene;
+    const Size size = PutNotice(scene, notice);
+    return {std::round(size.w * scale), std::round(size.h * scale)};
+}
+
+void DrawNotice(Sheet& sheet, const ui::Notice& notice, Point at, float scale) {
+    double time = 100;
+    ui::Scene scene;
+    scene.clock = [&time] { return time; };
+    const Size size = PutNotice(scene, notice);
+    scene.Resize({size.w + 2 * kRoom, size.h + 2 * kRoom}, scale);
     Settle({&scene}, time);
     sheet.Paint(scene, {at.x - kRoom * scale, at.y - kRoom * scale}, scale);
-    return {std::round(size.w * scale), std::round(size.h * scale)};
 }
 
 bool DrawWheel(Sheet& sheet, Point center, float diameter, uint32_t accent) {

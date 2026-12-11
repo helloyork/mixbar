@@ -36,8 +36,10 @@ void SetCover(const std::wstring& path);
 // Its shadow falls round it. Returns how high it is in pixels: the widget card is as tall as it wants, whatever `size` says.
 float DrawPiece(Sheet& sheet, Piece piece, mixbar::ui::Point at, mixbar::ui::Size size, float scale);
 
-// A notice card as wide as it wants, with its top left on the whole pixel `at`. Returns its size in pixels.
-mixbar::ui::Size DrawNotice(Sheet& sheet, const mixbar::ui::Notice& notice, mixbar::ui::Point at, float scale);
+// A notice card, as large as it wants to be: its size in pixels, and the card itself with its top left on the whole pixel
+// `at`.
+mixbar::ui::Size MeasureNotice(const mixbar::ui::Notice& notice, float scale);
+void DrawNotice(Sheet& sheet, const mixbar::ui::Notice& notice, mixbar::ui::Point at, float scale);
 
 // The paths of programs whose icons the pieces show.
 std::wstring EdgePath();

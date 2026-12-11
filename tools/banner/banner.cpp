@@ -52,47 +52,59 @@ constexpr float kColumn = 196, kGap = 14;
 constexpr float kPanelWidth = 341;
 constexpr float kPieceScale = kColumn * kScale / kPanelWidth;
 constexpr float kLeft = (kWide - (kColumns * kColumn + (kColumns - 1) * kGap)) / 2;
-constexpr float kStart[kColumns] = {-60, -170, -40, -118, -96, -24};
+constexpr float kStart[kColumns] = {-60, -170, -40, -118, -88, -24};
 
 struct Tile {
     Piece piece = Piece::Volume;
     float height = 0;  // in the panel's DIPs
     bool wheel = false;
+    int notice = -1;  // which of Notices(), in a gap of the column of its own
 };
 constexpr Tile Panel(Piece piece, float height) { return {piece, height, false}; }
 constexpr Tile kWheel{Piece::Volume, 0, true};
+constexpr Tile NoticeAt(int which) { return {Piece::Volume, 0, false, which}; }
 
 const std::vector<Tile> kWall[kColumns] = {
     {Panel(Piece::VolumeMuted, 360), Panel(Piece::MediaLive, 199), Panel(Piece::LiveHours, 240), Panel(Piece::HistoryMany, 400),
      Panel(Piece::OutputsMany, 300)},
     {Panel(Piece::ReplayBegun, 240), Panel(Piece::MediaLong, 470), Panel(Piece::Settings, 230), Panel(Piece::VolumeSolo, 360)},
     {Panel(Piece::MediaArt, 470), Panel(Piece::Outputs, 246), Panel(Piece::History, 317), Panel(Piece::Settings, 230)},
-    {Panel(Piece::Replay, 340), Panel(Piece::Widgets, 324), Panel(Piece::Media, 199), Panel(Piece::Live, 285)},
+    {Panel(Piece::Replay, 340), NoticeAt(0), Panel(Piece::Widgets, 324), Panel(Piece::Media, 199), Panel(Piece::Live, 320)},
     {Panel(Piece::VolumeSolo, 360), kWheel, Panel(Piece::WidgetCard, 0), Panel(Piece::OutputsMany, 300)},
-    {Panel(Piece::Volume, 360), Panel(Piece::OutputsMany, 300), Panel(Piece::HistoryMany, 400), Panel(Piece::MediaLive, 199)},
+    {Panel(Piece::Volume, 360), Panel(Piece::OutputsMany, 300), NoticeAt(1), Panel(Piece::HistoryMany, 400), Panel(Piece::MediaLive, 199)},
 };
 
+// Notices come up as they do over the desktop: in a gap between panels, where they hide nothing.
+std::vector<mixbar::ui::Notice> Notices() {
+    using Tone = mixbar::ui::Notice::Tone;
+    return {{L"Windows Media Player", mixbar::Tr(mixbar::Str::Muted), MediaPlayerPath(), 0xE74F, Tone::Off},
+            {L"Microsoft Edge", mixbar::Tr(mixbar::Str::Unmuted), EdgePath(), 0xE767, Tone::Plain}};
+}
+constexpr float kNoticeScale = kPieceScale * 1.1f;  // a little larger than the panels, as it is in front of them
+
 void Wall(Sheet& sheet) {
+    const std::vector<mixbar::ui::Notice> notices = Notices();
+    std::vector<std::pair<int, Point>> floating;  // drawn last, over the shadows of what is round them
     for (int c = 0; c < kColumns; ++c) {
         const float x = std::round((kLeft + c * (kColumn + kGap)) * kScale), width = kColumn * kScale;
         float y = std::round(kStart[c] * kScale);
         for (size_t i = 0; y < kHigh * kScale; ++i) {
             const Tile& tile = kWall[c][i % kWall[c].size()];
             float height = width;
-            if (tile.wheel) DrawWheel(sheet, {x + width / 2, y + width / 2}, width, kAccent);
-            else height = DrawPiece(sheet, tile.piece, {x, y}, {kPanelWidth, tile.height}, kPieceScale);
+            if (tile.wheel) {
+                DrawWheel(sheet, {x + width / 2, y + width / 2}, width, kAccent);
+            } else if (tile.notice >= 0) {
+                const mixbar::ui::Size size = MeasureNotice(notices[tile.notice], kNoticeScale);
+                floating.push_back({tile.notice, {std::round(x + (width - size.w) / 2), y}});
+                height = size.h;
+            } else {
+                height = DrawPiece(sheet, tile.piece, {x, y}, {kPanelWidth, tile.height}, kPieceScale);
+            }
             y += height + kGap * kScale;
         }
     }
-    // Notices float over the wall as they come up over the desktop.
-    using Tone = mixbar::ui::Notice::Tone;
-    const float scale = kPieceScale * 1.1f;
-    DrawNotice(sheet, {L"Windows Media Player", mixbar::Tr(mixbar::Str::Muted), MediaPlayerPath(), 0xE74F, Tone::Off}, {688 * kScale, 46 * kScale},
-               scale);
-    DrawNotice(sheet, {L"Microsoft Edge", mixbar::Tr(mixbar::Str::Unmuted), EdgePath(), 0xE767, Tone::Plain}, {1000 * kScale, 452 * kScale},
-               scale);
+    for (const auto& [which, at] : floating) DrawNotice(sheet, notices[which], at, kNoticeScale);
 }
-
 // ---------------------------------------------------------------- around it
 
 ComPtr<ID2D1GradientStopCollection> Stops(ID2D1DeviceContext* dc, const std::vector<D2D1_GRADIENT_STOP>& stops) {
