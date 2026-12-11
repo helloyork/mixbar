@@ -62,6 +62,7 @@ bool Sheet::PlaceCentred(const std::wstring& png, mixbar::ui::Point center) {
     ComPtr<IWICBitmapDecoder> decoder;
     ComPtr<IWICBitmapFrameDecode> frame;
     ComPtr<IWICFormatConverter> premultiplied;
+    ComPtr<IWICBitmap> pixels;
     ComPtr<ID2D1Bitmap1> bitmap;
     HRESULT hr;
     if (FAILED(hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) ||
@@ -69,7 +70,9 @@ bool Sheet::PlaceCentred(const std::wstring& png, mixbar::ui::Point center) {
         FAILED(hr = decoder->GetFrame(0, &frame)) || FAILED(hr = wic->CreateFormatConverter(&premultiplied)) ||
         FAILED(hr = premultiplied->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nullptr, 0,
                                               WICBitmapPaletteTypeCustom)) ||
-        FAILED(hr = dc_->CreateBitmapFromWicBitmap(premultiplied.Get(), nullptr, &bitmap)))
+        // Read into memory now: a bitmap made from the decoder itself keeps it, and the file, open for as long as it lives.
+        FAILED(hr = wic->CreateBitmapFromSource(premultiplied.Get(), WICBitmapCacheOnLoad, &pixels)) ||
+        FAILED(hr = dc_->CreateBitmapFromWicBitmap(pixels.Get(), nullptr, &bitmap)))
         return Failed(L"reading a picture", hr);
     const D2D1_SIZE_U size = bitmap->GetPixelSize();
     const int x = static_cast<int>(std::lround(center.x - size.width / 2.0f)), y = static_cast<int>(std::lround(center.y - size.height / 2.0f));
