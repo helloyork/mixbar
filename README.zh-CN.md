@@ -1,3 +1,5 @@
+![Mixbar：Windows 上的所有声音，一个热键就能掌控](docs/banner.png)
+
 # Mixbar
 
 [English](README.md)

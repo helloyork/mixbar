@@ -1,3 +1,5 @@
+![Mixbar: every sound on Windows, one hotkey away](docs/banner.png)
+
 # Mixbar
 
 [简体中文](README.zh-CN.md)
