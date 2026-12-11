@@ -3,6 +3,7 @@
 #include "audio/programs.h"
 #include "audio/sessions.h"
 #include "check.h"
+#include "core/language.h"
 #include "core/start.h"
 
 using namespace mixbar::audio;
@@ -126,6 +127,19 @@ TEST(SessionsAreGroupedByProgram) {
     CHECK(p[2].system && p[2].name == L"系统声音" && p[2].path.empty());  // last, one for all devices
     CHECK((p[2].sessions == std::vector<size_t>{0, 4}));
     CHECK(GroupByProgram({}).empty());
+}
+
+// A session keeps the name it got when it was found; the names Mixbar makes up follow the language chosen since.
+TEST(MadeUpNamesFollowTheLanguage) {
+    Session unseen = Playing(7, L"");
+    unseen.name = L"进程 7";
+    std::vector<Session> s = {SystemSounds(L"speakers"), Playing(2, L"chrome"), unseen};
+    mixbar::SpeakingIn english(mixbar::Language::English);
+    RetellNames(s);
+    CHECK(s[0].name == L"System sounds");
+    CHECK(s[1].name == L"chrome");  // the name of its file stays
+    CHECK(s[2].name == L"Process 7");
+    CHECK(GroupByProgram(s).back().name == L"System sounds");
 }
 
 TEST(AProgramsSessionsAreThoseOfItsExecutable) {

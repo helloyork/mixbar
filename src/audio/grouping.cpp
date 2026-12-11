@@ -2,6 +2,7 @@
 #include <algorithm>
 
 #include "audio/sessions.h"
+#include "core/tr.h"
 
 namespace mixbar::audio {
 
@@ -13,6 +14,13 @@ DWORD ProcessOf(const Listing& list, const std::wstring& program, DWORD exited) 
         if (!any) any = s.owner;
     }
     return any;
+}
+
+void RetellNames(std::vector<Session>& sessions) {
+    for (Session& s : sessions) {
+        if (s.system) s.name = Tr(Str::SystemSounds);
+        else if (s.ownerPath.empty()) s.name = Tr(Str::ProcessNumber, s.owner);
+    }
 }
 
 std::vector<Program> GroupByProgram(const std::vector<Session>& sessions) {

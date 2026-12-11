@@ -77,6 +77,10 @@ struct Listing {
 // Groups sessions by their `program`. Pure.
 std::vector<Program> GroupByProgram(const std::vector<Session>& sessions);
 
+// The names Mixbar gives itself, to the system sounds and to a process whose file it cannot see, told again in the
+// language spoken now: a session keeps the name it got when it was found, and the language may have changed since.
+void RetellNames(std::vector<Session>& sessions);
+
 // The sessions that stand for a program when someone says "mute this one": those of its executable,
 // or, if it has none, those of its helpers. Indexes. Pure.
 std::vector<size_t> SessionsOf(const Target& target, const std::vector<Session>& sessions);

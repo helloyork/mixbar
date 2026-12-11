@@ -661,6 +661,7 @@ void Work(Shared& shared) {
         const auto list = [&](HWND front) {
             auto l = std::make_shared<Listing>();
             l->sessions = mixer.Sessions();
+            RetellNames(l->sessions);
             l->programs = GroupByProgram(l->sessions);
             l->applied = shared.applied;
             if (front) l->front = ProgramOfWindow(front);
