@@ -7,7 +7,8 @@
 //                                         --lang zh-CN for the Chinese (English without it)
 //
 // The window is in the language Windows is displayed in: Chinese for Chinese of any kind, English otherwise. There is no
-// settings file to ask, before Mixbar is installed or after it is gone.
+// settings file to ask, before Mixbar is installed or after it is gone. --lang en|zh-CN puts the window in that language
+// instead, to look at it in the other one.
 //
 // The window waits for the elevated part, shows what came of it, and is the one that starts Mixbar afterwards, so
 // that Mixbar is started as the user. UAC declined: the window stays, and says so in one line.
@@ -517,10 +518,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     } else {
         // Elevated, no log: the user's temp folder is the user's to point elsewhere.
         if (!Elevated()) LogInit(TempFolder() + L"MixbarSetup.log");
-        // There are no settings yet, or none any more: it speaks the language Windows is displayed in.
+        // There are no settings yet, or none any more: it speaks the language Windows is displayed in, unless --lang says.
         const std::wstring display = DisplayLanguage();
-        SetLanguage(Resolve(LanguageChoice::Auto, display));
-        Log(L"setup: Windows is displayed in %ls, so the window is in %ls", display.empty() ? L"a language it does not say" : display.c_str(),
+        SetLanguage(Arg(args, L"--lang") ? LanguageArgument(args) : Resolve(LanguageChoice::Auto, display));
+        Log(L"setup: Windows is displayed in %ls; the window is in %ls", display.empty() ? L"a language it does not say" : display.c_str(),
             CurrentLanguage() == Language::Chinese ? L"Chinese" : L"English");
         const bool uninstall = Flag(args, L"--uninstall");
         if (uninstall && Inside(logon_task::OwnPath(), RealPlaces().folder) && HandOverToCopy()) {
