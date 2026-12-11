@@ -7,7 +7,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/language.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "fake_sessions.h"
 #include "overlay/desk.h"
 #include "ui/offscreen.h"
@@ -215,7 +217,7 @@ struct PanelAlone : Clock {
         panel = MakeWidgetsPanel(services, *host);
         if (!size.w) size = panel->Info().size;
         ui::Layer& layer = scene.AddLayer();
-        frame = &layer.SetRoot<ui::PanelFrame>(panel->Info().title);
+        frame = &layer.SetRoot<ui::PanelFrame>(Tr(panel->Info().title));
         frame->SetContent(panel->CreateView());
         frame->SetBar(panel->CreateBar());
         panel->Refresh();
@@ -264,15 +266,15 @@ bool DrawScreens(const std::wstring& folder, const std::shared_ptr<const audio::
 }
 
 bool DrawPanels(const std::wstring& folder, const std::shared_ptr<const audio::Ring>& sound, audio::Ticks now) {
-    constexpr const wchar_t* kLongName = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+    const std::wstring kLongName = Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)");
     const WaveSettings bars, filled{.style = WaveStyle::Filled, .lineWidth = 1.5f}, line{.style = WaveStyle::Line, .lineWidth = 2};
     const std::vector<Waveform> one{{filled}};
     const std::vector<Waveform> five{{filled},
                                      {From(L"Spotify", bars)},
                                      {From(L"Microsoft Edge", line)},
-                                     {From(kLongName, {.style = WaveStyle::Bars, .accent = false, .lineWidth = 4, .mirrored = false})},
+                                     {From(kLongName.c_str(), {.style = WaveStyle::Bars, .accent = false, .lineWidth = 4, .mirrored = false})},
                                      {From(L"Windows Media Player", {.style = WaveStyle::Filled, .accent = false, .lineWidth = 1, .mirrored = false})}};
-    const std::vector<Waveform> apart{{filled}, {From(kLongName, bars), 1}, {From(L"Spotify", line), 1}};
+    const std::vector<Waveform> apart{{filled}, {From(kLongName.c_str(), bars), 1}, {From(L"Spotify", line), 1}};
 
     struct State {
         const std::vector<Waveform>& widgets;
@@ -331,10 +333,10 @@ bool DrawCards(const std::wstring& folder) {
     const std::vector<State> states{
         {{}, {}, {}},
         {From(L"Spotify", {.style = WaveStyle::Line, .accent = false, .lineWidth = 6, .mirrored = false, .fade = false}),
-         {.opacity = 0.4f, .background = true, .hideOverFullScreen = true, .hideFromCapture = true}, {L"等待播放"}, 0, 0, {60, 456}},
-        {{.style = WaveStyle::Filled}, {}, {L"此版本 Windows 不支持单个应用"}, 0xFFB900},
-        {{}, {}, {L"无输出设备"}, 0x0B1F5C, 0, {150, 238}},
-        {{}, {}, {L"无法获取音频", L"错误 0x88890004"}, 0x000000, 320, {240, 20}},
+         {.opacity = 0.4f, .background = true, .hideOverFullScreen = true, .hideFromCapture = true}, {Tr(Str::WaitingForPlayback)}, 0, 0, {60, 456}},
+        {{.style = WaveStyle::Filled}, {}, {Tr(Str::CannotCaptureOneApp)}, 0xFFB900},
+        {{}, {}, {Tr(Str::NoOutputDevices)}, 0x0B1F5C, 0, {150, 238}},
+        {{}, {}, {Tr(Str::CouldNotGetAudio), Tr(Str::ErrorNumber, L"0x88890004")}, 0x000000, 320, {240, 20}},
     };
     bool good = true;
     for (const float scale : kScales) {

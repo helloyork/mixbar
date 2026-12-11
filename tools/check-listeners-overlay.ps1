@@ -1,13 +1,13 @@
 ﻿# Checks the panels that listen and record where they belong: on the overlay of a real Mixbar.
 #
-#   tools\check-listeners-overlay.ps1 -Work D:\tmp\mixbar-listeners [-Cost]
+#   tools\check-listeners-overlay.ps1 -Work D:\tmp\mixbar-listeners [-Cost] [-Language en|zh-CN]
 #
 # Mixbar runs on a hidden desktop with data of its own, sees no programs but copies of tone.exe at -55 dBFS and below
 # (--sessions-under), and gets the messages that its keyboard hook, the tray icon and the mouse would send it. What the
 # panels say is in the pictures (<work>\*.png): next to each, result.txt has what it must show. What they do is checked
 # here: the log, state.json, the mute in the volume mixer, the files that were saved.
 #
-# 「回放缓冲」 records one program here, never everything: nobody's own sound gets into the files.
+# Replay buffer records one program here, never everything: nobody's own sound gets into the files.
 #
 # About a minute and a half. -Cost measures instead what Mixbar uses while each panel is seen, open but not seen, and
 # closed, with a tone playing (about five minutes).
@@ -15,6 +15,7 @@ param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
     [switch]$Cost,
+    [ValidateSet('en', 'zh-CN')][string]$Language = 'en',  # what Mixbar speaks: written into its settings.json
     [switch]$Inner
 )
 $ErrorActionPreference = 'Stop'
@@ -35,7 +36,7 @@ if (-not $Inner) {
     Get-ChildItem $Work -Filter *.png | Remove-Item
     $more = if ($Cost) { '-Cost' } else { '' }
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 400 -WorkingDirectory $Work `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" $more -Inner"
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Language $Language $more -Inner"
     Get-Content -LiteralPath $result -Encoding utf8
     Show-Sound $heard
     return
@@ -200,7 +201,7 @@ function Assert-OnlyOurs([string]$log) {
 function Get-Saved { @(Get-ChildItem "$Work\saved" -Filter *.wav -ErrorAction SilentlyContinue | Sort-Object LastWriteTime) }
 
 function Test-Panels {
-    Say '发声记录, from its sector'
+    Say 'Sound history (发声记录), from its sector'
     Start-Mixbar
     $log = Get-Log
     Check 'nothing is open at first' (-not ($log -match 'panel \S+ starts'))
@@ -211,7 +212,7 @@ function Test-Panels {
     Check 'and opens the panel, which starts' ($log -match 'panel who starts')
     Assert-OnlyOurs $log
     $who = Get-Place 'who'
-    [void](Save-Shot 'who-1-opened' $who '暂无记录, nearly all of the minute hatched')
+    [void](Save-Shot 'who-1-opened' $who 'Nothing yet (暂无记录), nearly all of the minute hatched')
     Send-Hook 6
     Check 'Esc puts the overlay away' (Wait-Seen $false)
     $ding = Get-Heard (Start-Tone 'ding' '--seconds 0.08 --db -55') 'ding'
@@ -228,7 +229,7 @@ function Test-Panels {
     Say ("look  who-3-later.png must show: the same, {0:0.00} s ago" -f (($when - $ding[1]) / 1000))
     Check 'the panel went on while nobody saw it' (-not ((Get-Log) -match 'panel'))
 
-    Say "`n实时声源, from the rail, next to it"
+    Say "`nLive sources (实时声源), from the rail, next to it"
     Click-Rail 'noise'
     Check 'starts' ((Get-Log) -match 'panel noise starts')
     $noise = Get-Place 'noise'
@@ -257,19 +258,19 @@ function Test-Panels {
     Close-Panel 'who'
     Check 'closing the other stops that' ((Get-Log) -match 'panel who stops')
 
-    Say "`n回放缓冲, of one program"
+    Say "`nReplay buffer (回放缓冲), of one program"
     Click-Rail 'replay'
     Check 'starts' ((Get-Log) -match 'panel replay starts')
     $replay = Get-Place 'replay'
-    [void](Save-Shot 'replay-1-waits' $replay '等待 one 播放 where the wave would be, nothing drawn, the button grey, nothing under it')
+    [void](Save-Shot 'replay-1-waits' $replay 'Waiting for one to play (等待 one 播放) where the wave would be, nothing drawn, the button grey, nothing under it')
     $other = Start-Tone 'hum' '--seconds 16 --hz 3000'
     $tone = Start-Tone 'one' '--seconds 16 --hz 1000 --on 300 --off 200'
     Start-Sleep -Milliseconds 6000
-    [void](Save-Shot 'replay-2-records' $replay 'its pulses at the right on a line in the accent colour, no red dot, 保存最近 about 5 秒')
+    [void](Save-Shot 'replay-2-records' $replay 'its pulses at the right on a line in the accent colour, no red dot, Save last (保存最近) about 5 s')
     # The large button: above it the wave, and below it the line of what happened last, 36 high, 8 from the edge.
     Click-In $replay ($replay.w / 2) ($replay.h - 1 - 52 - 24)
     Start-Sleep -Milliseconds 900
-    [void](Save-Shot 'replay-3-saved' $replay 'under the button one line, lit: 已保存, the time, about 5 秒, and the folder icon')
+    [void](Save-Shot 'replay-3-saved' $replay 'under the button one line, lit: Saved (已保存), the time, about 5 s, and the folder icon')
     Check 'its button saves a file' ((Get-Saved).Count -eq 1) ((Get-Saved).Name -join ', ')
     # Pressing the line would open Explorer on the desktop people look at: what it would ask for is read from state.json,
     # where the line takes it from (the tests press it with Explorer left out).
@@ -367,7 +368,7 @@ if (Test-Path "$Work\saved") { Remove-Item "$Work\saved" -Recurse }
 New-Item -ItemType Directory -Force $data, "$Work\saved" | Out-Null
 $folder = "$Work\saved".Replace('\', '\\')
 $key = "$tones\one.exe".ToLower().Replace('\', '\\')
-[IO.File]::WriteAllText("$data\settings.json", "{`"wheel`":{`"sectors`":[`"who`",`"replay.save`",`"overlay`",`"nothing`"]},`"replay`":{`"seconds`":30,`"folder`":`"$folder`"}}")
+[IO.File]::WriteAllText("$data\settings.json", "{`"language`":`"$Language`",`"wheel`":{`"sectors`":[`"who`",`"replay.save`",`"overlay`",`"nothing`"]},`"replay`":{`"seconds`":30,`"folder`":`"$folder`"}}")
 [IO.File]::WriteAllText("$data\state.json", "{`"overlay`":{`"open`":[]},`"panels`":{`"replay`":{`"program`":{`"key`":`"$key`",`"name`":`"one`"}}}}")
 
 try {

@@ -1,6 +1,8 @@
-// listeners: 「发声记录」, 「实时声源」 and 「回放缓冲」 without the overlay.
+// listeners: Sound history, Live sources and Replay buffer without the overlay.
 //
-//   listeners draw <folder> [--dpi N] [--only <part of a name>]
+// All of it in English, or in Chinese with --lang zh-CN: what the panels say, and the made-up names.
+//
+//   listeners draw <folder> [--dpi N] [--only <part of a name>] [--lang en|zh-CN]
 //       Each panel in many states, with made-up sounds, as <panel>-<state>-<dpi>.png. Shows nothing and
 //       records nothing. Look at these after changing anything in src/features/panels.
 //
@@ -14,7 +16,7 @@
 //         leftover      presses the button that saves what another source has left over
 //         file          presses the line of the file saved last; prints `reveal <path>` instead of opening Explorer
 //         mute <name>   presses the button in the row of a program
-//         length <n>    chooses the n-th of the lengths, as 「设置」 does
+//         length <n>    chooses the n-th of the lengths, as Settings does
 //         source <n>    chooses the n-th of the sources
 //         about <name>  prints the tip of the last sound on the track of a program
 //         away, look   puts the panel out of sight, and shows it again
@@ -26,7 +28,7 @@
 //       again, for so long each.
 //
 // Both have a window, and refuse to run on the desktop people look at: use tools\run-hidden.ps1. They see no
-// programs but those in the folder given with --in, so nothing else can be muted; only 「回放缓冲」 without
+// programs but those in the folder given with --in, so nothing else can be muted; only Replay buffer without
 // --program records everything. --program is what it records instead.
 
 #include <windows.h>
@@ -46,8 +48,10 @@
 #include <vector>
 
 #include "audio/capture.h"
+#include "core/language.h"
 #include "core/log.h"
 #include "core/store.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "fake_listening.h"
 #include "fake_replay.h"
@@ -87,7 +91,7 @@ void Print(const std::wstring& line) {
 // A panel in its frame, as the overlay shows it.
 ui::Layer& PutInFrame(ui::Scene& scene, Panel& panel, const ui::Rect& bounds) {
     ui::Layer& layer = scene.AddLayer();
-    auto& frame = layer.SetRoot<ui::PanelFrame>(panel.Info().title);
+    auto& frame = layer.SetRoot<ui::PanelFrame>(Tr(panel.Info().title));
     frame.SetContent(panel.CreateView());
     frame.SetBar(panel.CreateBar());
     layer.SetBounds(bounds);
@@ -108,11 +112,17 @@ ui::ListRow* RowOf(ui::View& in, const std::wstring& name) {
     Each<ui::ListRow>(in, [&](ui::ListRow& row) { Each<ui::Label>(row, [&](ui::Label& l) { found = l.Text() == name ? &row : found; }); });
     return found;
 }
-// The row with a text that begins so, or null.
-ui::ListRow* RowStarting(ui::View& in, const std::wstring& start) {
+// The row with a text that says this, with anything where its {0} is; or null.
+ui::ListRow* RowSaying(ui::View& in, Str what) {
+    const std::wstring& text = Tr(what);
+    const size_t gap = text.find(L"{0}");
+    const std::wstring before = text.substr(0, gap), after = gap == std::wstring::npos ? L"" : text.substr(gap + 3);
     ui::ListRow* found = nullptr;
     Each<ui::ListRow>(in, [&](ui::ListRow& row) {
-        Each<ui::Label>(row, [&](ui::Label& l) { found = l.Text().starts_with(start) ? &row : found; });
+        Each<ui::Label>(row, [&](ui::Label& l) {
+            const bool says = gap == std::wstring::npos ? l.Text() == text : l.Text().starts_with(before) && l.Text().ends_with(after);
+            found = says ? &row : found;
+        });
     });
     return found;
 }
@@ -126,8 +136,9 @@ std::wstring PointAtLastSound(ui::Scene& scene, ui::View& in, const std::wstring
     std::wstring tip;
     for (float x = r.Right(); x > r.x && tip.empty(); x -= 2) {
         scene.PointerMove({x, r.Center().y});
+        // Every tip in the row but those of the name and the mute button is about a sound.
         Each<ui::View>(*row, [&](ui::View& v) {
-            if (v.Tip().find(L"持续") != std::wstring::npos || v.Tip().ends_with(L" 起")) tip = v.Tip();
+            if (!v.Tip().empty() && v.Tip() != name && v.Tip() != Tr(Str::Mute) && v.Tip() != Tr(Str::Unmute)) tip = v.Tip();
         });
     }
     return tip;
@@ -230,7 +241,7 @@ std::vector<Made> OneDing(const Programs& p) { return {{L"Windows PowerShell", p
 
 std::vector<Made> Evening(const Programs& p) {
     std::vector<Made> all = OneDing(p);
-    all.push_back({L"系统声音", L"", {Heard(47, 46.2, -22), Heard(31, 30.4, -20)}, 0, 0, false, false, true});
+    all.push_back({Tr(Str::SystemSounds), L"", {Heard(47, 46.2, -22), Heard(31, 30.4, -20)}, 0, 0, false, false, true});
     all.push_back({L"Microsoft Edge", p.Edge(), {Heard(44, 0, -9)}, 0.18f, 44});
     all.push_back({L"Windows Media Player", p.Player(), {Heard(700, 52, -12)}});
     return all;
@@ -240,14 +251,21 @@ std::vector<Made> Evening(const Programs& p) {
 std::vector<Made> Hours(const Programs& p) {
     return {{L"Microsoft Edge", p.Edge(), {Heard(7600, 0, -9)}, 0.18f, 3900},
             {L"Windows Media Player", p.Player(), {Heard(700, 0, -12)}, 0.06f, 745},
-            {L"系统声音", L"", {Heard(4, 0, -22)}, 0.02f, 4, false, false, true},
+            {Tr(Str::SystemSounds), L"", {Heard(4, 0, -22)}, 0.02f, 4, false, false, true},
             {L"Windows PowerShell", p.System(L"WindowsPowerShell\\v1.0\\powershell.exe"), {Heard(36.5, 0, -50)}, 0.002f, 36.5},
-            {L"记事本", p.System(L"notepad.exe"), {Heard(20, 0, -20)}, 0.01f, 20, true}};
+            {Sample(L"Notepad", L"记事本"), p.System(L"notepad.exe"), {Heard(20, 0, -20)}, 0.01f, 20, true}};
 }
 
 std::vector<Made> Twelve(const Programs& p) {
     std::vector<Made> all = Evening(p);
-    const wchar_t* const names[] = {L"记事本", L"计算器", L"画图", L"任务管理器", L"控制面板", L"远程桌面连接", L"字符映射表", L"没有图标的应用"};
+    const wchar_t* const names[] = {Sample(L"Notepad", L"记事本"),
+                                    Sample(L"Calculator", L"计算器"),
+                                    Sample(L"Paint", L"画图"),
+                                    Sample(L"Task Manager", L"任务管理器"),
+                                    Sample(L"Control Panel", L"控制面板"),
+                                    Sample(L"Remote Desktop Connection", L"远程桌面连接"),
+                                    Sample(L"Character Map", L"字符映射表"),
+                                    Sample(L"App without an icon", L"没有图标的应用")};
     const wchar_t* const files[] = {L"notepad.exe", L"calc.exe", L"mspaint.exe", L"Taskmgr.exe", L"control.exe", L"mstsc.exe", L"charmap.exe", L"none.exe"};
     for (int i = 0; i < 8; ++i) {
         Made m{names[i], p.System(files[i]), {}};
@@ -267,9 +285,9 @@ std::vector<Made> Twelve(const Programs& p) {
 }
 
 std::vector<Made> LongNames(const Programs& p) {
-    return {{L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", p.System(L"mmc.exe"), {Heard(3.2, 2.5, -10)}, 0, 0, true},
+    return {{Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"), p.System(L"mmc.exe"), {Heard(3.2, 2.5, -10)}, 0, 0, true},
             {L"Very Long Application Name That Does Not Fit Anywhere (64-bit)", p.Player(), {Heard(700, 0, -16)}, 0.1f, 700},
-            {L"已经退出的应用", p.System(L"none.exe"), {Heard(25, 24.9, -30)}, 0, 0, false, true}};
+            {Sample(L"App that has closed", L"已经退出的应用"), p.System(L"none.exe"), {Heard(25, 24.9, -30)}, 0, 0, false, true}};
 }
 
 // Somebody speaking over music, so that it looks like sound: loud and quiet in phrases, with pauses.
@@ -283,7 +301,7 @@ constexpr double kClock = 1796106401;  // a day in December 2026
 
 void AddFile(json::Value& files, const wchar_t* what, double seconds, double ago, bool silent = false) {
     json::Value f = json::Value::Object();
-    f.Set(L"path", Fmt(L"D:\\%ls %.0f.wav", what, ago));
+    f.Set(L"path", Fmt(L"D:\\%ls %.0f.wav", Tr(Str::ReplayFile).c_str(), ago));
     f.Set(L"what", what);
     f.Set(L"seconds", seconds);
     f.Set(L"at", kClock - ago);
@@ -324,7 +342,7 @@ public:
         who(L"short", Evening(p), 22, usual);
         who(L"nodevice", {}, 3600, usual, false);
         who(L"tip", Evening(p), 3600, usual, true, [](Stage& s) {
-            PointAtLastSound(s.scene, s.scene.Layers().back()->Root(), L"系统声音");
+            PointAtLastSound(s.scene, s.scene.Layers().back()->Root(), Tr(Str::SystemSounds));
             s.Settle(1.5);
         });
         std::vector<Made> loud{Evening(p)[2]};
@@ -374,14 +392,15 @@ private:
                 r.EndSave(s);
             };
         };
-        const SavedReplay saved{SavedReplay::Outcome::Done, L"D:\\回放.wav", L"D:\\", 30};
+        const SavedReplay saved{SavedReplay::Outcome::Done, Sample(L"D:\\Replay.wav", L"D:\\回放.wav"), L"D:\\", 30};
         const SavedReplay full{SavedReplay::Outcome::Failed, {}, L"C:\\Users\\someone\\Music\\Mixbar", 0, false, ERROR_DISK_FULL};
-        const std::wstring longName = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+        const std::wstring longName = Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)");
+        const std::wstring gone = Sample(L"Racing Game", L"没在运行的游戏");
         for (const Named& size : {usual, least, large}) {
             draw(L"full", {}, size);
             draw(L"begun", {.held = 11, .files = 0}, size);
             draw(L"diskfull", {.then = save(full)}, size);
-            draw(L"waiting", {.held = 0, .program = L"没在运行的游戏"}, size);
+            draw(L"waiting", {.held = 0, .program = gone}, size);
             draw(L"longname", {.program = longName}, size);
         }
         draw(L"opened", {.held = 0.3, .files = 0}, usual);
@@ -394,7 +413,7 @@ private:
         draw(L"custom", {.held = 45, .files = 1, .seconds = 45}, usual);
         draw(L"program", {.program = L"Microsoft Edge"}, usual);
         draw(L"muted", {.gain = 0, .program = L"Windows Media Player"}, usual);
-        draw(L"exited", {.program = L"没在运行的游戏", .then = [](FakeReplay& r) { r.state.capture.ended = true; }}, usual);
+        draw(L"exited", {.program = gone, .then = [](FakeReplay& r) { r.state.capture.ended = true; }}, usual);
         draw(L"nodevice", {.held = 12, .gain = 0, .then = is(Kind::NoDevice)}, usual);
         draw(L"inuse", {.then = is(Kind::InUse)}, usual);
         draw(L"unsupported", {.held = 0, .program = L"Microsoft Edge", .then = is(Kind::Unsupported)}, usual);
@@ -414,7 +433,7 @@ private:
     bool OneReplay(const std::wstring& name, const Recorded& r, ui::Size size) {
         const auto sessions = std::make_shared<FakeSessions>();
         DWORD pid = 100;
-        for (const wchar_t* n : {L"Microsoft Edge", L"Windows Media Player", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"}) {
+        for (const wchar_t* n : {L"Microsoft Edge", L"Windows Media Player", Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)")}) {
             FakeSessions::Session& s = sessions->Play(n, ++pid);
             s.muted = std::wstring(n) == L"Windows Media Player";
         }
@@ -428,7 +447,7 @@ private:
             if (r.files > 1) AddFile(files, L"Microsoft Edge", 30, 2700);
             if (r.files > 2) {
                 AddFile(files, L"整台电脑", 12.4, 3000, true);
-                AddFile(files, L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)", 120, 20000);
+                AddFile(files, Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)"), 120, 20000);
                 AddFile(files, L"整台电脑", 80, 200000);
             }
             mine.Set(L"files", std::move(files));
@@ -588,10 +607,10 @@ public:
         if (verb == L"mute")
             if (ui::ListRow* row = RowOf(layer_->Root(), object)) Each<MuteButton>(*row, [&](MuteButton& b) { target = &b; });
         if (verb == L"leftover")
-            if (ui::ListRow* row = RowStarting(layer_->Root(), L"切换前的")) Each<ui::IconButton>(*row, [&](ui::IconButton& b) { target = &b; });
-        if (verb == L"file") target = RowStarting(layer_->Root(), L"已保存");
+            if (ui::ListRow* row = RowSaying(layer_->Root(), Str::BeforeSwitching)) Each<ui::IconButton>(*row, [&](ui::IconButton& b) { target = &b; });
+        if (verb == L"file") target = RowSaying(layer_->Root(), Str::Saved);
         if (verb == L"length" && replay_) {
-            // As the line in 「设置」 does it: that panel is not shown here.
+            // As the line in Settings does it: that panel is not shown here.
             const std::vector<int> lengths = ReplayLengths(static_cast<int>(std::lround(replay_->Now().seconds)));
             const size_t n = static_cast<size_t>(_wtoi(object.c_str())) - 1;
             if (n < lengths.size()) SetReplayLength(settings_, *replay_, lengths[n]);
@@ -623,7 +642,7 @@ public:
                                                       : Fmt(L"(%lsbar %.0f%%)", row->Steady() ? L"accent " : L"", row->Share() * 100));
                 if (const auto* button = dynamic_cast<SayingButton*>(&v)) texts.push_back(L"[" + button->Says() + L"]");
             });
-        std::erase(texts, panel_->Info().title);
+        std::erase(texts, Tr(panel_->Info().title));
         if (texts == said_) return;
         said_ = texts;
         std::wstring line = Fmt(L"%.0f", Ms());
@@ -661,7 +680,7 @@ private:
     FakeNotices notices_;
     FakeShell shell_;
     Services services_{settings_, state_, notices_, shell_};
-    std::shared_ptr<Replay> replay_;  // for 「回放缓冲」
+    std::shared_ptr<Replay> replay_;  // for Replay buffer
     std::unique_ptr<Panel> panel_;
     ui::Window window_;
     ui::Layer* layer_ = nullptr;
@@ -749,6 +768,7 @@ int RunCost() {
 
 int wmain(int argc, wchar_t** argv) {
     for (int i = 1; i < argc; ++i) g_args.emplace_back(argv[i]);
+    SetLanguage(LanguageArgument(g_args));
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     ui_thread::Init();
     int result = -1;

@@ -1,10 +1,12 @@
-// panels: draws the control panels of the overlay, 「回放缓冲」 and 「设置」 into PNGs, with made-up data.
+// panels: draws the control panels of the overlay, Replay buffer and Settings into PNGs, with made-up data.
 //
-//   panels <folder> [name]
+//   panels <folder> [name] [--lang en|zh-CN] [--cover <image file>]
 //
 // The usual, the crowded, the failing and the empty case of each, at the size it opens with, the least it can have
 // and a large one side by side, at 96, 144 and 192 DPI. With a name ("volume-many"), only the cases that have it in
-// theirs. Nothing is shown, heard or changed.
+// theirs. In English unless --lang says otherwise, and the made-up names and titles with it. --cover: the media panels
+// show this picture (JPEG, PNG, whatever WIC reads) as the cover instead of the drawn one. Nothing is shown, heard or
+// changed.
 
 #include <windows.h>
 
@@ -15,11 +17,15 @@
 #include <cmath>
 #include <cstdio>
 #include <deque>
+#include <fstream>
+#include <iterator>
 #include <functional>
 #include <string>
 #include <vector>
 
+#include "core/language.h"
 #include "core/log.h"
+#include "core/tr.h"
 #include "core/ui_thread.h"
 #include "fake_outputs.h"
 #include "fake_players.h"
@@ -95,7 +101,7 @@ bool Draw(const Shot& shot, const std::wstring& folder, int dpi) {
     return out.Save(folder + L"\\" + shot.name + Fmt(L"-%d.png", dpi));
 }
 
-// ---- 应用音量
+// ---- App volume
 
 // Says about Solo what the picture needs.
 struct PaintedSolo : SoloStatus::Control {
@@ -111,7 +117,7 @@ struct World {
     std::shared_ptr<PaintedSolo> painted = std::make_shared<PaintedSolo>();
     std::shared_ptr<SoloStatus> solo = std::make_shared<SoloStatus>();
     Microsoft::WRL::ComPtr<FakeVolume> volume = Microsoft::WRL::Make<FakeVolume>();
-    audio::VolumeEndpoint device{volume, L"扬声器 (Realtek(R) Audio)", audio::DeviceForm::Speakers};
+    audio::VolumeEndpoint device{volume, Sample(L"Speakers (Realtek(R) Audio)", L"扬声器 (Realtek(R) Audio)"), audio::DeviceForm::Speakers};
 
     void Add(const std::wstring& name, const std::wstring& path, float volume_, float peak, bool muted = false) {
         FakeSessions::Session& s = sessions->Play(path, static_cast<DWORD>(sessions->world.size() + 100));
@@ -123,7 +129,7 @@ struct World {
     }
     void AddSystemSounds(float volume_, bool muted = false) {
         FakeSessions::Session& s = sessions->PlaySystemSounds();
-        s.name = L"系统声音";
+        s.name = Tr(Str::SystemSounds);
         s.volume = volume_;
         s.active = false;
         s.muted = muted;
@@ -154,7 +160,9 @@ std::wstring Folder(const wchar_t* variable) {
     return path;
 }
 
-const wchar_t kLongName[] = L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)";
+const wchar_t* LongName() {
+    return Sample(L"A Game with a Very Long Name: Ultimate Deluxe Edition of the Year", L"名字很长的一个游戏：终极豪华年度完整版 (Ultimate Edition)");
+}
 
 // The first `count` of them, and the system sounds.
 World Programs(int count) {
@@ -165,9 +173,9 @@ World Programs(int count) {
     };
     add(L"Microsoft Edge", p + L"\\Microsoft\\Edge\\Application\\msedge.exe", 0.72f, 0.42f);
     add(L"Windows Media Player", p + L"\\Windows Media Player\\wmplayer.exe", 1.0f, 0.18f);
-    add(L"资源管理器", w + L"\\explorer.exe", 0.46f, 0, true);
-    add(kLongName, w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
-    add(L"没有图标的应用", w + L"\\no-such-program.exe", 0.30f, 0.06f);
+    add(Sample(L"Windows Explorer", L"资源管理器"), w + L"\\explorer.exe", 0.46f, 0, true);
+    add(LongName(), w + L"\\System32\\mmc.exe", 0.88f, 0.75f);
+    add(Sample(L"App without an icon", L"没有图标的应用"), w + L"\\no-such-program.exe", 0.30f, 0.06f);
     world.AddSystemSounds(0.24f);
     world.sessions->front = {100, p + L"\\Microsoft\\Edge\\Application\\msedge.exe", L"Microsoft Edge"};
     return world;
@@ -182,10 +190,12 @@ World ManyPrograms() {
     World world;
     world.device.form = audio::DeviceForm::Headphones;
     for (int i = 0; i < 20; ++i) {
-        std::wstring name = i % 4 == 1   ? Fmt(L"第 %d 个应用，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)", i + 1)
+        std::wstring name = i % 4 == 1   ? Fmt(Sample(L"App number %d, with a name too long for a panel of any width, and more (Definitive Edition)",
+                                                L"第 %d 个应用，名字长得在任何宽度的面板里都放不下，后面还有 (Definitive Edition)"),
+                                         i + 1)
                             : i % 4 == 2 ? Fmt(L"Program-without-a-single-space-in-its-name-%d", i + 1)
                             : i % 4 == 3 ? Fmt(L"%d", i + 1)
-                                         : Fmt(L"应用 %d", i + 1);
+                                         : Fmt(Sample(L"App %d", L"应用 %d"), i + 1);
         world.Add(name, s + files[i], static_cast<float>((i * 37) % 101) / 100, i < 12 ? 0.05f + 0.08f * i : 0, i % 7 == 3);
     }
     world.AddSystemSounds(1);
@@ -217,14 +227,14 @@ std::vector<Shot> VolumeShots() {
     shots.push_back(muted.Make(L"muted"));
     {
         World solo = Programs(5);
-        solo.SoloFor(L"Microsoft Edge", L"资源管理器", solo.sessions->front.path);
+        solo.SoloFor(L"Microsoft Edge", Sample(L"Windows Explorer", L"资源管理器"), solo.sessions->front.path);
         shots.push_back(solo.Make(L"solo"));
     }
     {
         // Solo from the wheel for a program that has no sound.
         World solo = Programs(5);
-        solo.SoloFor(L"记事本", L"资源管理器", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe");
-        solo.sessions->front = {7, solo.solo->Target().path, L"记事本"};
+        solo.SoloFor(Sample(L"Notepad", L"记事本"), Sample(L"Windows Explorer", L"资源管理器"), Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe");
+        solo.sessions->front = {7, solo.solo->Target().path, Sample(L"Notepad", L"记事本")};
         shots.push_back(solo.Make(L"solo-soundless"));
     }
     {
@@ -242,7 +252,7 @@ std::vector<Shot> VolumeShots() {
             stage.scene.PointerMove(at(0.6f));
             world.sessions->Quit(101);
             World more = world;
-            more.Add(L"刚打开的应用", Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
+            more.Add(Sample(L"App just opened", L"刚打开的应用"), Folder(L"%SystemRoot%") + L"\\System32\\notepad.exe", 0.6f, 0.5f);
             world.sessions->Tell();
         };
         shots.push_back(shot);
@@ -254,7 +264,7 @@ std::vector<Shot> VolumeShots() {
     return shots;
 }
 
-// ---- 输出设备
+// ---- Output devices
 
 struct Devices {
     std::shared_ptr<FakeOutputs> system = std::make_shared<FakeOutputs>();
@@ -276,10 +286,10 @@ struct Devices {
 
 std::vector<Shot> OutputShots() {
     using audio::DeviceForm;
-    const audio::OutputList usual = {{L"1", L"扬声器", L"Realtek(R) Audio", DeviceForm::Speakers},
-                                     {L"2", L"头戴式耳机", L"3- WH-1000XM5", DeviceForm::Headphones},
+    const audio::OutputList usual = {{L"1", Sample(L"Speakers", L"扬声器"), L"Realtek(R) Audio", DeviceForm::Speakers},
+                                     {L"2", Sample(L"Headphones", L"头戴式耳机"), L"3- WH-1000XM5", DeviceForm::Headphones},
                                      {L"3", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
-                                     {L"4", L"数字输出", L"Realtek(R) Audio", DeviceForm::Digital}};
+                                     {L"4", Sample(L"Digital Output", L"数字输出"), L"Realtek(R) Audio", DeviceForm::Digital}};
     const auto tile = [](PanelStage& stage, const wchar_t* id) -> ui::View* {
         const auto* tiles = FindView<ui::TileList>(*stage.content);
         return tiles ? tiles->RowFor(id) : nullptr;
@@ -315,7 +325,8 @@ std::vector<Shot> OutputShots() {
     audio::OutputList list;
     for (int i = 0; i < 14; ++i) {
         const std::wstring id = std::to_wstring(i);
-        list.push_back({id, i % 3 == 0 ? Fmt(L"名字很长的输出设备，写满一整行还不够 %d (S/PDIF)", i + 10) : Fmt(L"Line %d", i + 10),
+        list.push_back({id, i % 3 == 0 ? Fmt(Sample(L"Output device with a name too long for a whole line %d (S/PDIF)", L"名字很长的输出设备，写满一整行还不够 %d (S/PDIF)"), i + 10)
+                                       : Fmt(L"Line %d", i + 10),
                         i % 3 == 1 ? L"" : L"Focusrite Scarlett 18i20 USB Audio Interface (3rd Generation)",
                         static_cast<DeviceForm>(i % 6)});
         if (i % 4 == 2) many.skipped.push_back(id);
@@ -330,8 +341,8 @@ std::vector<Shot> OutputShots() {
     Devices twins;
     twins.system->Set({{L"1", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
                        {L"2", L"UHD Monitor", L"NVIDIA High Definition Audio", DeviceForm::Display},
-                       {L"3", L"扬声器", L"2- Gaming Headset", DeviceForm::Speakers},
-                       {L"4", L"扬声器", L"3- Gaming Headset", DeviceForm::Headset}},
+                       {L"3", Sample(L"Speakers", L"扬声器"), L"2- Gaming Headset", DeviceForm::Speakers},
+                       {L"4", Sample(L"Speakers", L"扬声器"), L"3- Gaming Headset", DeviceForm::Headset}},
                       L"1");
     shots.push_back(twins.Make(L"twins"));
 
@@ -344,10 +355,19 @@ std::vector<Shot> OutputShots() {
     return shots;
 }
 
-// ---- 媒体
+// ---- Media
 
-// A picture that looks like a cover: a bitmap file, wider than it is high.
+// --cover: the picture the media panels show, as a file of an image. Never checked in.
+std::wstring g_cover;
+
+// A picture that looks like a cover: a bitmap file, wider than it is high. Or the one --cover names.
 std::shared_ptr<const media::Cover> MakeCover() {
+    if (!g_cover.empty()) {
+        std::ifstream in(g_cover, std::ios::binary);
+        auto bytes = std::make_shared<media::Cover>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        if (!bytes->empty()) return bytes;
+        std::printf("could not read %ls; the drawn cover instead\n", g_cover.c_str());
+    }
     constexpr int w = 480, h = 360;
     auto f = std::make_shared<media::Cover>(54 + w * h * 4);
     const auto put = [&](size_t at, uint32_t v, int bytes) {
@@ -382,8 +402,8 @@ struct Players {
         media::Player p;
         p.ref = {L"Spotify.exe", 0};
         p.name = L"Spotify";
-        p.title = L"海边的日落";
-        p.artist = L"晨间电台";
+        p.title = Sample(L"Sunset by the Sea", L"海边的日落");
+        p.artist = Sample(L"Morning Radio", L"晨间电台");
         p.cover = MakeCover();
         p.playback = media::Playback::Playing;
         p.can = {false, true, true, true, true, true};
@@ -399,7 +419,7 @@ struct Players {
         shot.name = L"media-" + name;
         shot.large = large;
         shot.make = [p = *this](Surroundings& around) {
-            p.system->names = {{L"cloudmusic.exe", L"网易云音乐"}};
+            p.system->names = {{Sample(L"wmplayer.exe", L"cloudmusic.exe"), Sample(L"Windows Media Player", L"网易云音乐")}};
             if (!p.chosen.empty()) around.settings.Section(L"media").Set(L"player", p.chosen);
             return MakeMediaPanel(around.services, std::make_shared<PlayerControl>(around.services, p.system), Time);
         };
@@ -430,9 +450,11 @@ std::vector<Shot> MediaShots() {
     shots.push_back(single.Make(L"single"));
 
     media::Player longer = Players::Music();
-    longer.title = L"Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto – Allegro assai – 为四位独唱、合唱与乐队而作的终曲（2024 年重制版）";
-    longer.artist = L"Berliner Philharmoniker, Herbert von Karajan, Wiener Singverein, 以及其他许多没有写下来的人";
-    longer.name = L"一个名字也很长很长的播放器 (Preview Edition)";
+    longer.title = Sample(L"Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto – Allegro assai – Finale for four soloists, choir and orchestra (2024 remaster)",
+                          L"Symphony No. 9 in D minor, Op. 125 \"Choral\": IV. Presto – Allegro assai – 为四位独唱、合唱与乐队而作的终曲（2024 年重制版）");
+    longer.artist = Sample(L"Berliner Philharmoniker, Herbert von Karajan, Wiener Singverein, and many others nobody wrote down",
+                           L"Berliner Philharmoniker, Herbert von Karajan, Wiener Singverein, 以及其他许多没有写下来的人");
+    longer.name = Sample(L"A Player with a Very, Very Long Name (Preview Edition)", L"一个名字也很长很长的播放器 (Preview Edition)");
     longer.duration = 2h + 4min + 9s;
     longer.position = 1h + 2min + 45s;
     longer.playback = media::Playback::Paused;
@@ -446,7 +468,7 @@ std::vector<Shot> MediaShots() {
     // A stream in a browser: no cover, no end, nothing before or after it, no seeking.
     media::Player live = Players::Music();
     live.cover = nullptr;
-    live.title = L"深夜电台直播";
+    live.title = Sample(L"Late Night Radio, Live", L"深夜电台直播");
     live.artist = L"";
     live.duration = 0s;
     live.can = {false, true, true, false, false, false};
@@ -470,7 +492,7 @@ std::vector<Shot> MediaShots() {
 
     shots.push_back(Players().Make(L"none"));
     Players closed = with(Players::Music());
-    closed.chosen = L"cloudmusic.exe";
+    closed.chosen = Sample(L"wmplayer.exe", L"cloudmusic.exe");
     shots.push_back(closed.Make(L"closed"));
 
     shots.push_back(with(Players::Music()).Make(L"choosing"));
@@ -482,7 +504,7 @@ std::vector<Shot> MediaShots() {
     return shots;
 }
 
-// ---- 回放缓冲
+// ---- Replay buffer
 
 constexpr double kClock = 1796106401;  // a day in December 2026
 
@@ -495,7 +517,7 @@ float Speech(double ago) {
 
 void AddFile(json::Value& files, const wchar_t* what, double seconds, double ago, bool silent = false) {
     json::Value f = json::Value::Object();
-    f.Set(L"path", Fmt(L"D:\\%ls %.0f.wav", what, ago));
+    f.Set(L"path", Fmt(L"D:\\%ls %.0f.wav", Tr(Str::ReplayFile).c_str(), ago));
     f.Set(L"what", what);
     f.Set(L"seconds", seconds);
     f.Set(L"at", kClock - ago);
@@ -529,7 +551,7 @@ Shot ReplayShot(const Recorded& r) {
         auto w = std::make_shared<ReplayWorld>();
         w->sessions = std::make_shared<FakeSessions>();
         DWORD pid = 100;
-        for (const wchar_t* n : {L"Microsoft Edge", L"Windows Media Player", kLongName}) w->sessions->Play(n, ++pid).muted = n[0] == L'W';
+        for (const wchar_t* n : {L"Microsoft Edge", L"Windows Media Player", LongName()}) w->sessions->Play(n, ++pid).muted = n[0] == L'W';
         around.settings.Section(L"replay").Set(L"seconds", 30);
         json::Value& mine = around.state.Section(L"panels").At(L"replay");
         mine = json::Value::Object();
@@ -581,7 +603,7 @@ std::vector<Shot> ReplayShots() {
             clock += later;  // so many seconds have passed since
         };
     };
-    const SavedReplay saved{SavedReplay::Outcome::Done, L"D:\\回放.wav", L"D:\\", 30};
+    const SavedReplay saved{SavedReplay::Outcome::Done, Sample(L"D:\\Replay.wav", L"D:\\回放.wav"), L"D:\\", 30};
     const SavedReplay full{SavedReplay::Outcome::Failed, {}, L"C:\\Users\\someone\\Music\\Mixbar", 0, false, ERROR_DISK_FULL};
     std::vector<Shot> shots;
     for (const Recorded& r : std::vector<Recorded>{
@@ -589,7 +611,7 @@ std::vector<Shot> ReplayShots() {
              {L"quiet", 8, 0},
              {L"saved", 30, 1, 3, {}, save(saved, 2)},
              {L"diskfull", 30, 1, 3, {}, save(full, 0)},
-             {L"waiting", 0, 1, 3, L"没在运行的游戏"},
+             {L"waiting", 0, 1, 3, Sample(L"Racing Game", L"没在运行的游戏")},
              {L"changed", 7, 1, 2, L"Microsoft Edge", [](FakeReplay& r, double&) { r.state.leftover = Replay::Leftover{L"", 30}; }},
              {L"first", 0.3, 1, 0},
          })
@@ -597,10 +619,10 @@ std::vector<Shot> ReplayShots() {
     return shots;
 }
 
-// ---- 设置
+// ---- Settings
 
-// The blur chosen or not, the question that comes first where there is no discrete GPU, and a length of the replay
-// buffer from settings.json that is none of those offered, with the list of them open.
+// The blur chosen or not, the question that comes first where there is no discrete GPU, a length of the replay buffer
+// from settings.json that is none of those offered, with the list of them open, and the list of the languages.
 std::vector<Shot> SettingsShots() {
     const auto make = [](const wchar_t* name, const wchar_t* background, bool discrete, int seconds = 0) {
         Shot shot;
@@ -611,7 +633,7 @@ std::vector<Shot> SettingsShots() {
             if (background) around.settings.Section(L"overlay").Set(L"background", background);
             if (seconds) around.settings.Section(L"replay").Set(L"seconds", seconds);
             return MakeSettingsPanel(around.services, chosen.emplace_back(), std::make_shared<FakeReplay>(around.settings),
-                                     [discrete] { return discrete; });
+                                     {.hasDiscreteGpu = [discrete] { return discrete; }, .displayLanguage = [] { return std::wstring(L"en-US"); }});
         };
         return shot;
     };
@@ -622,6 +644,8 @@ std::vector<Shot> SettingsShots() {
     };
     shots.push_back(make(L"length", nullptr, false, 45));
     shots.back().pose = [](PanelStage& stage) { stage.Click(*FindView<ui::DropDown>(*stage.content)); };
+    shots.push_back(make(L"language", nullptr, false));
+    shots.back().pose = [](PanelStage& stage) { stage.Click(*FindViews<ui::DropDown>(*stage.content).back()); };
     return shots;
 }
 
@@ -651,9 +675,19 @@ int wmain(int argc, wchar_t** argv) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     ui_thread::Init();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    std::vector<std::wstring> args(argv + 1, argv + argc), plain;
+    SetLanguage(LanguageArgument(args));
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == L"--lang" || args[i] == L"--cover") {
+            if (i + 1 < args.size() && args[i] == L"--cover") g_cover = args[i + 1];
+            ++i;
+        } else {
+            plain.push_back(args[i]);
+        }
+    }
     int result = 2;
-    if (argc > 1) result = Render(argv[1], argc > 2 ? argv[2] : L"");
-    else std::printf("panels <folder> [name]\n");
+    if (!plain.empty()) result = Render(plain[0], plain.size() > 1 ? plain[1] : L"");
+    else std::printf("panels <folder> [name] [--lang en|zh-CN] [--cover <image file>]\n");
     ui_thread::Shutdown();
     CoUninitialize();
     return result;

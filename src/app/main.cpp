@@ -402,8 +402,9 @@ float AimArg(const std::vector<std::wstring>& args) {
     return aim ? static_cast<float>(_wtof(aim->c_str())) : -1.0f;
 }
 
-// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N]: paints the wheel that settings.json
-// asks for into a PNG and exits. --on paints these sectors as switches that are on.
+// --render-wheel <png> [--dpi N] [--select N] [--aim DEG] [--on N,N] [--lang en|zh-CN]: paints the wheel that settings.json
+// asks for into a PNG and exits. --on paints these sectors as switches that are on. Like the other pictures, in English
+// unless --lang says otherwise.
 int RenderWheel(HINSTANCE instance, const std::vector<std::wstring>& args) {
     wheel::Wheel w;
     if (!w.Create(instance)) {
@@ -494,7 +495,7 @@ void TimeWheel(App& app, int n) {
     }
 }
 
-// --render-ui <folder> [--dpi N]: paints the controls, a sample panel and the notices into PNGs.
+// --render-ui <folder> [--dpi N] [--lang en|zh-CN]: paints the controls, a sample panel and the notices into PNGs.
 int RenderUi(const std::vector<std::wstring>& args) {
     const std::wstring& folder = *Arg(args, L"--render-ui");
     const std::wstring* text = Arg(args, L"--dpi");
@@ -502,7 +503,7 @@ int RenderUi(const std::vector<std::wstring>& args) {
     return ui::RenderGallery(folder, dpi) && ui::RenderNotices(folder, dpi, words::All()) ? 0 : 3;
 }
 
-// --render-overlay <folder> [--screen WxH@DPI]: paints the whole overlay with the sample panels into PNGs, for this
+// --render-overlay <folder> [--screen WxH@DPI] [--lang en|zh-CN]: paints the whole overlay with the sample panels into PNGs, for this
 // screen or for three usual ones.
 int RenderOverlay(const std::vector<std::wstring>& args, const std::optional<overlay::Screen>& screen) {
     std::vector<overlay::Screen> screens{{1920, 1080, 96}, {2560, 1440, 144}, {3840, 2160, 192}};

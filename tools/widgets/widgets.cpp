@@ -4,7 +4,7 @@
 //        the waveform in every style, on dark and on light, at 100, 150 and 200 % (wave-96.png, -144, -192), and ten
 //        pictures in a row of each style, a sixtieth of a second apart (wave-frames.png). Of made-up music, or of
 //        what the program with this process id plays during the next seconds (tone.exe, say)
-//   widgets screens <folder>
+//   widgets screens <folder> [--lang en|zh-CN]
 //        whole screens, with made-up music: two waveforms on the overlay with the settings of one, one of them being
 //        dragged, and both after the overlay has gone (card-1920-96.png, drag-, alone-, and on three other screens); the
 //        panel in all its states (panels-96.png, -144, -192), and the settings card (cards-96.png, ...)
@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "audio/capture.h"
+#include "core/language.h"
 #include "core/measure.h"
 #include "core/ui_thread.h"
 #include "screens.h"
@@ -343,6 +344,7 @@ int Live(const std::wstring& file) {
 
 int wmain(int argc, wchar_t** argv) {
     g_args.assign(argv + 1, argv + argc);
+    SetLanguage(LanguageArgument(g_args));  // what the pictures say: English unless --lang zh-CN
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     ui_thread::Init();
     int result = 2;

@@ -1,7 +1,7 @@
 # Checks the overlay, the panel of the programs' volumes and that of the player as they are used, on the real sound
 # stack, with programs of its own.
 #
-#   tools\check-overlay.ps1 -Work D:\tmp\mixbar-overlay
+#   tools\check-overlay.ps1 -Work D:\tmp\mixbar-overlay [-Language en|zh-CN]
 #
 # Mixbar runs on a hidden desktop with its own data folder and with --sessions-under, so that it sees the sound of
 # copies of tone.exe only, 60 dB below full scale. Its windows get the messages that the mouse and the keyboard hook
@@ -26,6 +26,7 @@
 param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
+    [ValidateSet('en', 'zh-CN')][string]$Language = 'en',  # what Mixbar speaks: written into its settings.json
     [switch]$Inner
 )
 $ErrorActionPreference = 'Stop'
@@ -49,7 +50,7 @@ if (-not $Inner) {
     $before = @(Others)
     $player = Start-Process "$Bin\player.exe" "--id Mixbar.Test.Overlay --log `"$Work\player.log`" --seconds 290 --title Nocturne --duration 600000 --position 30000" -PassThru -WindowStyle Hidden
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 300 -WorkingDirectory $Work `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Inner"
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Language $Language -Inner"
     if (-not $player.HasExited) { Stop-Process -Id $player.Id -Force }
     $after = @(Others)
     $changed = @(Compare-Object $before $after)
@@ -295,7 +296,7 @@ function Click-Solo([int]$strip) { $at = StripPoint $strip 'solo'; Click $at[0] 
 
 try {
     # The wheel has the overlay and Solo; other sectors would reach what the user is listening to.
-    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["overlay", "none", "solo", "none", "none", "none", "none", "none"] }, "media": { "player": "Mixbar.Test.Overlay" } }'
+    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value "{ `"language`": `"$Language`", `"wheel`": { `"sectors`": [`"overlay`", `"none`", `"solo`", `"none`", `"none`", `"none`", `"none`", `"none`"] }, `"media`": { `"player`": `"Mixbar.Test.Overlay`" } }"
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": ["volume"], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "volume", "x": 100, "y": 12, "w": 575, "h": 400, "collapsed": false } ] } ] } }')
     Start-Tone game '--window --hz 300'
@@ -456,7 +457,7 @@ try {
     # The choice is at the right end of the first line: dim the left half, blur the right one, each 54 wide.
     $right = $s.x + $s.w - 14; $line = $s.y + 40 + 16
     Leave; [Win]::Shot((Overlay), "$Work\13-settings.png")
-    Say 'look  13-settings.png must show: the gear filled at the bottom of the rail, below a line; the settings with two lines, 叠层背景 with the left half of its choice taken, 回放缓冲时长 30 秒'
+    Say 'look  13-settings.png must show: the gear filled at the bottom of the rail, below a line; the settings with three lines, Overlay background (叠层背景) with the left half of its choice taken, Replay buffer length (回放缓冲时长) 30 s, Language / 语言 with Auto (自动)'
     Click ($right - 28) $line
     $log = LogSince
     Check 'blur is taken at once on this computer, which has a discrete GPU' (($log -match 'gpu: .*there is a discrete one') -and ($log -match 'overlay background now blur, blurred')) (($log -split "`n" | Where-Object { $_ -match 'gpu:|background' }) -join ' / ')

@@ -1,6 +1,6 @@
 # Checks the sectors "mute this program" and "Solo" on the real sound stack, with programs of its own.
 #
-#   tools\check-solo.ps1 -Work D:\tmp\mixbar-solo
+#   tools\check-solo.ps1 -Work D:\tmp\mixbar-solo [-Language en|zh-CN]
 #
 # The programs are copies of tone.exe under different names, 60 dB below full scale. Mixbar runs on a
 # hidden desktop with its own data folder and with --sessions-under, so that it neither sees nor changes
@@ -12,6 +12,7 @@
 param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
+    [ValidateSet('en', 'zh-CN')][string]$Language = 'en',  # what Mixbar speaks: written into its settings.json
     [switch]$Inner
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,7 @@ if (-not $Inner) {
     function Others { & "$Bin\sessions.exe" | Where-Object { $_ -notlike "*$tones*" } | ForEach-Object { $_ -replace '  (playing|-      )  peak \S+', '' } }
     $before = @(Others)
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 150 -WorkingDirectory $Work `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Inner"
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Language $Language -Inner"
     $after = @(Others)
     Get-Content -LiteralPath $result -Encoding utf8
     "`nEverybody else, before:"; $before
@@ -109,7 +110,7 @@ function Start-Mixbar {
 # Opens the wheel over a window, steers to a sector and lets go. The wheel has nothing else on it: the other
 # sectors would switch the output device or the player of whoever is using the computer.
 $sectors = @{ solo = 2; mute = 3 }
-$settings = '{ "wheel": { "sectors": ["none", "none", "solo", "mute.foreground", "none", "none", "none", "none"] } }'
+$settings = "{ `"language`": `"$Language`", `"wheel`": { `"sectors`": [`"none`", `"none`", `"solo`", `"mute.foreground`", `"none`", `"none`", `"none`", `"none`"] } }"
 function Invoke-Sector([string]$sector, $tone) {
     Assert-Sound $heard
     $message = 0x8000 + 10  # kMsgWheel in src\app\main.cpp; the events are wheel::Event

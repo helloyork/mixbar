@@ -4,7 +4,7 @@
 #
 # The panels run in listeners.exe on a hidden desktop and see no programs but copies of tone.exe, at -55 dBFS and
 # below. These say themselves when they were heard, and what the panels show is held against that: who it was,
-# how long ago, for how long something has been humming. What 「回放缓冲」 saves is measured by record.exe.
+# how long ago, for how long something has been humming. What Replay buffer saves is measured by record.exe.
 #
 # One step records everything the default device plays, for five seconds and with a tone of 17000 Hz in it. That
 # is the sound of whoever uses the computer: the file is measured and deleted at once, and not played.
@@ -45,9 +45,10 @@ function Check([string]$what, [bool]$good, [string]$detail = '') {
     if (-not $good) { $script:wrong++ }
     Say ("{0,-5} {1}{2}" -f $(if ($good) { 'ok' } else { 'WRONG' }), $what, $(if ($detail) { ": $detail" }))
 }
+# In Chinese: the texts this script looks for are the Chinese ones.
 function Start-Panel([string]$arguments) {
     $script:out = Join-Path $Work 'panel.out'
-    $p = Start-Process "$Bin\listeners.exe" "$arguments --data `"$Work\data`" --in `"$tones`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput $script:out
+    $p = Start-Process "$Bin\listeners.exe" "$arguments --lang zh-CN --data `"$Work\data`" --in `"$tones`"" -PassThru -WindowStyle Hidden -RedirectStandardOutput $script:out
     $null = $p.Handle
     $p
 }

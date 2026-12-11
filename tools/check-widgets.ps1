@@ -1,11 +1,11 @@
 # Checks the widgets as they are used, in a real Mixbar: added, moved, set up, hidden, shown, and there again after a
 # restart.
 #
-#   tools\check-widgets.ps1 -Work D:\tmp\mixbar-widgets [-Cost]
+#   tools\check-widgets.ps1 -Work D:\tmp\mixbar-widgets [-Cost] [-Language en|zh-CN]
 #
 # Mixbar runs on a hidden desktop with data of its own, sees no programs but copies of tone.exe (--sessions-under), and
 # its windows get the messages that the keyboard hook and the mouse would send. Nothing is pressed or moved on the user's
-# desktop, and no panel is open but 「挂件」, so nothing can reach the real volume or the real devices.
+# desktop, and no panel is open but Widgets, so nothing can reach the real volume or the real devices.
 #
 # A new waveform listens to everything the computer plays, so for a few seconds this one does too. It keeps nothing, and
 # there are no pictures before it has been given one of the tones to listen to.
@@ -22,6 +22,7 @@ param(
     [Parameter(Mandatory)][string]$Work,
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
     [switch]$Cost,
+    [ValidateSet('en', 'zh-CN')][string]$Language = 'en',  # what Mixbar speaks: written into its settings.json
     [switch]$Inner
 )
 $ErrorActionPreference = 'Stop'
@@ -41,7 +42,7 @@ if (-not $Inner) {
     Get-ChildItem $Work -Filter *.png | Remove-Item
     $more = if ($Cost) { '-Cost' } else { '' }
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds 300 -WorkingDirectory $Work `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" $more -Inner"
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Language $Language $more -Inner"
     Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8
     Show-Sound $heard
     return
@@ -448,7 +449,7 @@ function Measure-Widgets {
 
 $perMs = [Win]::CyclesPerMs()
 try {
-    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value '{ "wheel": { "sectors": ["widgets", "none", "none", "none", "none", "none", "none", "none"] } }'
+    Set-Content -LiteralPath "$data\settings.json" -Encoding ascii -Value "{ `"language`": `"$Language`", `"wheel`": { `"sectors`": [`"widgets`", `"none`", `"none`", `"none`", `"none`", `"none`", `"none`", `"none`"] } }"
     Set-Content -LiteralPath "$data\state.json" -Encoding ascii -Value ('{ "overlay": { "open": [], "places": [ { "width": 1920, "height": 1080, "dpi": 96, "panels": [' +
         ' { "id": "widgets", "x": 100, "y": 12, "w": 340, "h": 231, "collapsed": false } ] } ] } }')
     if ($Cost) { Measure-Widgets } else { Test-Widgets }

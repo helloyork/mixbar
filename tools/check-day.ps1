@@ -2,7 +2,7 @@
 # overlay with every panel, a widget, a restart, and Windows logging off in the middle of a Solo. The other checks look
 # at one part closely; this one looks at whether the parts get along.
 #
-#   tools\check-day.ps1 -Work D:\tmp\mixbar-day [-Screen 3840x2160@192] [-Openings 800]
+#   tools\check-day.ps1 -Work D:\tmp\mixbar-day [-Screen 3840x2160@192] [-Openings 800] [-Language en|zh-CN]
 #
 # Mixbar runs on a hidden desktop with data of its own and sees no programs but copies of tone.exe (--sessions-under),
 # at 90 dB below full scale. Its windows get the messages that the keyboard hook and the mouse would send. It does not
@@ -19,6 +19,7 @@ param(
     [string]$Bin = '',  # build\x64\bin\Release of this checkout
     [ValidatePattern('^\d+x\d+@\d+$')][string]$Screen = '1920x1080@96',
     [int]$Openings = 0,
+    [ValidateSet('en', 'zh-CN')][string]$Language = 'en',  # what Mixbar speaks: written into its settings.json
     [switch]$Inner
 )
 $ErrorActionPreference = 'Stop'
@@ -39,7 +40,7 @@ if (-not $Inner) {
     Get-ChildItem $Work -Filter *.png | Remove-Item
     Get-ChildItem "$Work\saved" -Filter *.wav | Remove-Item
     & "$PSScriptRoot\run-hidden.ps1" -Exe powershell.exe -Seconds (600 + 2 * $Openings) -WorkingDirectory $Work `
-        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Screen $Screen -Openings $Openings -Inner"
+        -Arguments "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Work `"$Work`" -Bin `"$Bin`" -Screen $Screen -Openings $Openings -Language $Language -Inner"
     $said = @(Get-Content -LiteralPath "$Work\result.txt" -Encoding utf8)
     $said
     if ($said[-1] -notmatch '^\d+ wrong$') { 'WRONG it was ended before it was through'; '1 wrong' }
@@ -409,7 +410,7 @@ $script:mixbar = $null
 try {
     $folder = "$Work\saved".Replace('\', '\\')
     $key = "$tones\music.exe".ToLower().Replace('\', '\\')
-    [IO.File]::WriteAllText("$data\settings.json", "{ `"wheel`": { `"sectors`": [ `"$($sectors -join '", "')`" ] }, `"media`": { `"player`": `"Mixbar.Test.Day`" }, `"replay`": { `"folder`": `"$folder`" } }")
+    [IO.File]::WriteAllText("$data\settings.json", "{ `"language`": `"$Language`", `"wheel`": { `"sectors`": [ `"$($sectors -join '", "')`" ] }, `"media`": { `"player`": `"Mixbar.Test.Day`" }, `"replay`": { `"folder`": `"$folder`" } }")
     # The widget and the replay listen to one of the programs, not to what the user hears.
     $program = "`"program`": { `"key`": `"$key`", `"name`": `"music`" }"
     $widget = "{ `"id`": 1, `"type`": `"waveform`", `"settings`": { `"program`": `"$key`", `"programName`": `"music`" } }"
