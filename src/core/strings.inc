@@ -12,6 +12,8 @@
 MIXBAR_STR(AppVolume, L"App volume", L"应用音量")
 MIXBAR_STR(OutputDevices, L"Output devices", L"输出设备")
 MIXBAR_STR(OutputDevice, L"Output device", L"输出设备")
+// The wheel's sector of the outputs: "Output device" is wider than the top sector leaves room for.
+MIXBAR_STR(WheelOutput, L"Output", L"输出设备")
 MIXBAR_STR(Media, L"Media", L"媒体")
 MIXBAR_STR(SoundHistory, L"Sound history", L"发声记录")
 MIXBAR_STR(LiveSources, L"Live sources", L"实时声源")

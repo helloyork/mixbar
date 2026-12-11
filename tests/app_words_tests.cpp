@@ -121,7 +121,7 @@ TEST(AppSaysItInEnglish) {
     CHECK(words::CannotStart(L"D:\\x\\mixbar.log").find(L"D:\\x\\mixbar.log") != std::wstring::npos);
 
     const std::vector<wheel::Item> items = DescribeSectors(SectorIds(Store()), Actions(), nullptr);
-    const std::vector<std::wstring> names{L"Output device", L"Play/pause", L"Solo", L"Mute app", L"Hide widgets", L"Save replay", L"Overlay", L"Sound history"};
+    const std::vector<std::wstring> names{L"Output", L"Play/pause", L"Solo", L"Mute app", L"Hide widgets", L"Save replay", L"Overlay", L"Sound history"};
     CHECK(items.size() == names.size());
     for (size_t i = 0; i < items.size() && i < names.size(); ++i) CHECK(items[i].label == names[i]);
 }
@@ -152,7 +152,7 @@ float WheelWidth(const std::wstring& text, float size, bool semibold = false) {
 // Every word the wheel can show fits where it is drawn, in both languages: a label 84 DIPs wide, the line under it 68,
 // and in the centre a value and a caption 88 wide. None of them ends in an ellipsis that the Chinese did not have.
 TEST(AppWheelWordsFitTheWheelInBothLanguages) {
-    const Str labels[] = {Str::OutputDevice, Str::PlayPause, Str::Play, Str::Pause, Str::Previous, Str::Next, Str::Solo, Str::MuteApp, Str::Unmute,
+    const Str labels[] = {Str::WheelOutput, Str::PlayPause, Str::Play, Str::Pause, Str::Previous, Str::Next, Str::Solo, Str::MuteApp, Str::Unmute,
                           Str::HideWidgets, Str::ShowWidgets, Str::AddWidget, Str::SaveReplay, Str::ReplayBuffer, Str::Overlay, Str::SoundHistory};
     const Str details[] = {Str::Off, Str::Waiting, Str::Empty, Str::NothingYet, Str::LessThanASecond, Str::SystemShort};
     const Str captions[] = {Str::NoDevices, Str::NoOtherDevices, Str::DeviceDisconnected};

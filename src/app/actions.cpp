@@ -22,7 +22,7 @@ struct Plain {
 // and to getting the widgets out of sight. Glyphs are Segoe Fluent Icons code points that the Segoe MDL2 Assets of
 // Windows 10 has as well. The one that comes with Windows 11 is newer and says nothing about that.
 const Plain kDefaults[] = {
-    {L"output", Str::OutputDevice, 0xE7F5},        // Speakers
+    {L"output", Str::WheelOutput, 0xE7F5},         // Speakers
     {L"media.play_pause", Str::PlayPause, 0xE768},  // Play
     {L"solo", Str::Solo, 0, kSoloIcon},
     {L"mute.foreground", Str::MuteApp, 0xE74F},  // Mute

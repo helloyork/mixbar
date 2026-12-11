@@ -221,7 +221,7 @@ public:
     SwitchOutput(Services& services, std::shared_ptr<Outputs> outputs)
         : services_(services), outputs_(std::move(outputs)) {}
 
-    wheel::Item Describe(HWND) override { return {Tr(Str::OutputDevice), kSpeakers}; }
+    wheel::Item Describe(HWND) override { return {Tr(Str::WheelOutput), kSpeakers}; }
 
     // The devices are only looked up once there is scrolling, and then followed until the sector is left.
     // The first notch does not wait for them: the candidate appears when they are there.

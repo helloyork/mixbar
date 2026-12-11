@@ -198,6 +198,7 @@ TEST(StringsUseTheWordsOfTheInterfaceRules) {
     CHECK(en(Str::Wheel) == L"Wheel" && en(Str::Overlay) == L"Overlay" && en(Str::Widgets) == L"Widgets");
     CHECK(en(Str::ReplayBuffer) == L"Replay buffer" && en(Str::Solo) == L"Solo" && en(Str::AppVolume) == L"App volume");
     CHECK(en(Str::OutputDevices) == L"Output devices" && en(Str::OutputDevice) == L"Output device" && en(Str::Media) == L"Media");
+    CHECK(en(Str::WheelOutput) == L"Output");  // the wheel's sector only, for room
     CHECK(en(Str::SoundHistory) == L"Sound history" && en(Str::LiveSources) == L"Live sources" && en(Str::Settings) == L"Settings");
     CHECK(en(Str::SystemAudio) == L"System audio" && en(Str::MasterVolume) == L"Master volume" && en(Str::SystemSounds) == L"System sounds");
     CHECK(en(Str::SaveReplay) == L"Save replay" && en(Str::ReplaySaved) == L"Replay saved" && en(Str::CouldNotSave) == L"Couldn't save");

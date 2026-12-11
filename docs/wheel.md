@@ -18,7 +18,7 @@ The wheel doesn't take the focus: the app in front goes on as before. If a UAC p
 
 | Direction | Sector | When the hotkey is let go |
 | --- | --- | --- |
-| Up | Output device | Switches to the next one; scroll on the sector to pick one |
+| Up | Output | Switches to the next one; scroll on the sector to pick one |
 | Up right | Play/pause | Controls the current player; the sector shows what is playing |
 | Right | Solo | Only the app in front is heard, every other app is muted; choose it again to undo |
 | Down right | Mute app | Mutes the app in front; choose it again to unmute |
