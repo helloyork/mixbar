@@ -1,7 +1,8 @@
 // Writes Mixbar's icons into res/. The mark is five capsule bars of a waveform, symmetric about the middle row, with
-// the middle and tallest one lit. In colour the lit bar is in the accent and the others are grey; in one colour the
-// lit bar is solid and the others are at 42 % opacity. There is no plate: the background is transparent. The colours
-// are fixed, so the mark does not follow the user's Windows accent colour.
+// the middle and tallest one lit (tools/mark.h, which the banner's logo is drawn from too). In colour the lit bar is in
+// the accent and the others are grey; in one colour the lit bar is solid and the others are at 42 % opacity. There is no
+// plate: the background is transparent. The colours are fixed, so the mark does not follow the user's Windows accent
+// colour.
 //
 // Each size has bars placed for it, not a large picture scaled down, so that the bars' straight sides land on whole
 // pixels at every scale; Direct2D draws them. Run it after changing the mark; the files are checked in, and they are
@@ -24,17 +25,17 @@
 #include <string>
 #include <vector>
 
+#include "mark.h"
+
 using Microsoft::WRL::ComPtr;
 
 namespace {
 
-constexpr int kBars = 5;
-constexpr int kLit = 2;  // the middle bar, which is also the tallest
-
-struct Bar {
-    float x0, y0, x1, y1;
-};
-using Bars = std::array<Bar, kBars>;
+using mark::Bar;
+using mark::Bars;
+using mark::FromDrawing;
+using mark::kBars;
+using mark::kLit;
 
 // 16 and 24 px are drawn on their own pixel grid rather than scaled down: two-pixel bars one pixel apart at 16, three-
 // pixel bars two apart at 24, every height even so that each bar is centred on the middle row. 32 and 48 px are these
@@ -57,28 +58,8 @@ Bars FromGrid(const Grid& g, int scale) {
     return bars;
 }
 
-// The drawing for every other size, in a 256-unit square: bars 32 wide and 16 apart, centred, of these heights.
-constexpr float kWidth = 32, kGap = 16;
-constexpr float kHeights[kBars] = {92, 160, 232, 128, 68};
-
-// The drawing scaled to n px with the bar width, the gap and each bar's top rounded to whole pixels, so that all bars
-// have one width and one pitch and the straight sides stay sharp; each bar is mirrored about the middle row. An odd
-// pixel left over across goes to the left, as on the 24 px grid. n / 256 is a binary fraction, so the products are
-// exact and the halves round the same way every time.
-Bars FromDrawing(int n) {
-    const float k = n / 256.0f;
-    const auto round = [](float v) { return std::floor(v + 0.5f); };
-    const float w = round(kWidth * k), gap = round(kGap * k);
-    const float x0 = std::ceil((n - (kBars * w + (kBars - 1) * gap)) / 2);
-    Bars bars{};
-    for (int i = 0; i < kBars; ++i) {
-        const float x = x0 + i * (w + gap);
-        const float top = round((128 - kHeights[i] / 2) * k);
-        bars[i] = {x, top, x + w, n - top};
-    }
-    return bars;
-}
-
+// Every other size is the drawing in mark.h, scaled (mark::FromDrawing); an odd pixel left over across goes to the
+// left there, as on the 24 px grid.
 Bars Layout(int n) {
     switch (n) {
         case 16: return FromGrid(k16, 1);
@@ -93,7 +74,7 @@ struct Style {
     D2D1_COLOR_F lit, rest;
     float restOpacity;
 };
-const Style kColour{D2D1::ColorF(0xC4624A), D2D1::ColorF(0x8E9099), 1.0f};
+const Style kColour{D2D1::ColorF(mark::kLitColour), D2D1::ColorF(mark::kRestColour), 1.0f};
 const Style kWhite{D2D1::ColorF(0xFFFFFF), D2D1::ColorF(0xFFFFFF), 0.42f};
 const Style kBlack{D2D1::ColorF(0x000000), D2D1::ColorF(0x000000), 0.42f};
 
