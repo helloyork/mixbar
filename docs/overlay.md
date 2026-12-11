@@ -1,41 +1,41 @@
-# 叠层、面板和挂件
+# The overlay, panels and widgets
 
-## 叠层
+## Overlay
 
-Win+Shift+X、轮盘上的「叠层」或单击托盘图标打开叠层；再按一次、按 Esc 或点击空白处收起，焦点回到原来的应用。
+Open the overlay with Win+Shift+X, the Overlay sector of the wheel or a click on the tray icon; press it again, press Esc or click an empty spot to put it away, and the focus goes back to the app it came from.
 
-左侧的面板栏打开和关闭面板，首次打开叠层时前三个已经打开。面板可以拖动、缩放和折叠，靠近屏幕边缘或其他面板时自动对齐。打开的面板及其位置在重启后保留，不同大小的屏幕分别保存。鼠标停留在只有图标的按钮上时显示名称。
+The rail on the left opens and closes panels; the first time the overlay opens, the first three are open. Panels can be moved, resized and collapsed, and snap to the edges of the screen and to each other. Which panels are open, and where, is kept across restarts, separately for each size of screen. Buttons with only an icon, and the shorter names on the rail, show the whole name when the pointer rests on them.
 
-**收起叠层不会关闭面板**：打开的面板继续工作，重启后也是如此。
+**Putting the overlay away doesn't close the panels**: open panels keep working, after a restart too.
 
-## 面板
+## Panels
 
-| 面板 | 用途 |
+| Panel | What it is for |
 | --- | --- |
-| 应用音量 | 调音台：主音量和每个应用各一条推子，推子中显示电平，下方是静音和 Solo。在推子上滚动滚轮以 1% 为步长调节 |
-| 输出设备 | 每个设备一块磁贴，点击切换；右上角的按钮决定设备是否参与轮盘切换 |
-| 媒体 | 播放、切换曲目、调整进度；轮盘控制的播放器在标题栏上选择 |
-| 发声记录 | 最近 60 秒内各应用何时发声，可以直接静音。只记录响度和时间，不录制声音 |
-| 实时声源 | 正在发声的应用，按响度排列；持续 10 秒以上的标出时长 |
-| 回放缓冲 | 保留最近一段声音，按「保存」才写入 WAV 文件；录制时波形中线为强调色。来源（系统音频或单个应用）在标题栏上选择，时长在「设置」面板上选择。按钮下方一行是最近的结果：保存失败的原因、更换来源前的声音（一分钟内点击仍可保存）或最近保存的文件（点击在资源管理器中选中）。只在面板打开时录制，关闭面板即清除 |
-| 挂件 | 点击「+」添加波形，点击磁贴打开它的设置；标题栏上的开关显示或隐藏全部挂件 |
-| 设置 | 面板栏底部的齿轮。叠层背景可选「变暗」或「模糊」；模糊在叠层显示期间一直占用显卡，没有独立显卡时先提示。回放缓冲时长可选 15 秒到 2 分钟，正在录制时立即生效 |
+| App volume | A mixer: a fader for the master volume and one for each app, with the level shown in it, and Mute and Solo under it. Scroll on a fader to change it 1% at a time |
+| Output devices | A tile for each device; a click switches to it. The button at the top right decides whether the device takes part in the wheel's switching |
+| Media | Play, change tracks, move through the track; the player the wheel controls is chosen on the title bar |
+| Sound history | When each app was heard in the last 60 seconds, with a button to mute it. Only loudness and times are kept, no sound |
+| Live sources | The apps playing now, the loudest first; those playing for more than 10 seconds show for how long |
+| Replay buffer | Keeps the last stretch of sound, and writes a WAV file only when you select Save; while it records, the line through the waveform has the accent color. The source (System audio or one app) is chosen on the title bar, the length in the Settings panel. The line under the button has the latest outcome: why saving failed, the sound from before the source changed (which can still be saved for a minute) or the file saved last (a click selects it in File Explorer). It records only while the panel is open, and closing the panel clears it |
+| Widgets | Select + to add a waveform, a tile to open its settings; the switch on the title bar shows or hides all widgets |
+| Settings | The gear at the bottom of the rail. Overlay background: Dim or Blur; blur keeps the GPU busy while the overlay is shown, and without a discrete GPU you are asked first. Replay buffer length: 15 seconds to 2 minutes, at once while it records. Language / 语言: Auto (the Windows display language), English or 中文, at once |
 
-「发声记录」「实时声源」和「回放缓冲」只在面板打开时听声音，关闭后不再占用处理器。
+Sound history, Live sources and Replay buffer listen only while their panel is open, and use no processor time once it is closed.
 
-## 挂件
+## Widgets
 
-挂件把正在播放的声音显示为波形：来源为系统音频或单个应用，样式为线条、填充或柱状，颜色、粗细、平滑和不透明度可以调节。声音只用于显示，不保存。
+A widget shows what is playing as a waveform: the source is System audio or one app, the style Line, Filled or Bars, and the color, thickness, smoothing and opacity can be changed. The sound is only shown, never kept.
 
-挂件显示在其他窗口之上，不影响鼠标操作，也不抢焦点，无声时自动淡出。叠层打开时可以拖动挂件，拖动边缘改变大小；位置按显示器的组合分别保存。每个挂件可以设为「全屏时隐藏」或「录屏时隐藏」（截图中也不出现）。轮盘上的「隐藏挂件」隐藏全部挂件，隐藏期间挂件完全停止。
+Widgets are above other windows, out of the way of the mouse, never take the focus, and fade out in silence. While the overlay is open they can be dragged, and their edges resize them; where they are is kept for each arrangement of displays. Each widget can be set to Hide in full screen or Hide from screen capture (screenshots don't show it either). Hide widgets on the wheel hides them all, and hidden widgets stop completely.
 
-## 提示
+## Notices
 
-静音、Solo、切换输出设备、保存回放之后，屏幕底部以一行显示结果，随后自动消失。提示不抢焦点，也不影响鼠标操作。
+After muting, Solo, switching the output device or saving a replay, a line at the bottom of the screen says what happened, then goes away. Notices never take the focus and are out of the way of the mouse.
 
-## 已知限制
+## Known limitations
 
-- 应用以独占方式使用输出设备时，「发声记录」「实时声源」和「回放缓冲」无法获取它的声音。
-- 打开叠层时，Windows 有时不把焦点交给它。面板和 Esc 仍然可用，但游戏可能要点击叠层后才释放鼠标。
-- 挂件只有波形一种。
-- 尚未在真机上验证：独占全屏的游戏、拔出耳机和蓝牙断开、两台显示器缩放不同、多声道设备。
+- While an app uses an output device in exclusive mode, Sound history, Live sources and Replay buffer can't get its sound.
+- Windows sometimes doesn't give the overlay the focus when it opens. The panels and Esc still work, but a game may keep the mouse until the overlay is clicked.
+- Waveform is the only widget.
+- Not yet tried on real hardware: games in exclusive full screen, unplugging headphones and Bluetooth disconnecting, two displays with different scaling, multichannel devices.

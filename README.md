@@ -1,33 +1,35 @@
 # Mixbar
 
-Windows 上的「声音 Game Bar」。按住热键呼出轮盘，指向一个方向再松开，即可切换输出设备、静音前台应用、只保留它的声音，或者保存最近 30 秒的声音。更细的操作在叠层上，波形挂件可以常驻屏幕。闲置时不占用处理器。
+[简体中文](README.zh-CN.md)
 
-支持 64 位的 Windows 11 和 Windows 10 2004 及以上版本，x64 和 ARM64。尚未发布，需要[自行编译](#构建)。
+A Game Bar for sound on Windows. Hold a hotkey to bring up the wheel, point in a direction and let go: switch the output device, mute the app in front, hear only that app, or save the last 30 seconds of sound. The overlay has the finer controls, and a waveform widget can stay on the screen. Idle, it uses no processor time.
 
-## 功能
+For 64-bit Windows 11 and Windows 10 version 2004 or later, x64 and ARM64. In English or Simplified Chinese, following the Windows display language. Not released yet: [build it yourself](#build).
 
-- **轮盘**：按住 Win+Shift+Z 呼出，切换输出设备、播放/暂停、Solo、静音前台应用、隐藏挂件、保存回放、打开叠层和面板，松开热键执行。按住热键滚动滚轮调节主音量。Win+Shift+M 不打开轮盘，直接静音前台应用。
-- **叠层**：Win+Shift+X 或单击托盘图标打开。应用音量、输出设备、媒体、发声记录、实时声源、回放缓冲、挂件和设置，每块面板都可以拖动、缩放和折叠，收起叠层后继续工作。
-- **挂件**：把正在播放的声音显示为波形，位于其他窗口之上，不影响鼠标操作。
+## Features
 
-不控制麦克风，也没有按应用自动切换、自动静音之类的规则。
+- **Wheel**: hold Win+Shift+Z to bring it up. Switch the output device, play/pause, Solo, mute the app in front, hide widgets, save a replay, open the overlay and its panels; letting go of the hotkey does it. Scroll while holding the hotkey to change the master volume. Win+Shift+M mutes the app in front without the wheel.
+- **Overlay**: open it with Win+Shift+X or a click on the tray icon. App volume, Output devices, Media, Sound history, Live sources, Replay buffer, Widgets and Settings: every panel can be moved, resized and collapsed, and keeps working after the overlay is put away.
+- **Widgets**: what is playing, as a waveform above other windows, out of the way of the mouse.
 
-用法：[轮盘和热键](docs/wheel.md)、[叠层、面板和挂件](docs/overlay.md)、[设置文件](docs/settings.md)。
+Mixbar doesn't control microphones, and has no rules that switch or mute by app.
 
-## 安装
+How to use it: [the wheel and the hotkeys](docs/wheel.md), [the overlay, panels and widgets](docs/overlay.md), [the settings file](docs/settings.md).
 
-运行 `MixbarSetup.exe`，点「安装」，在管理员权限提示中选「是」，完成后点「启动 Mixbar」。Mixbar 没有主窗口，只在任务栏右下角显示托盘图标；退出时右键单击托盘图标，选「退出」。
+## Install
 
-- 文件装在 `%ProgramFiles%\Mixbar`，开始菜单和「设置 → 应用」中出现 Mixbar。
-- 安装后 Mixbar 在登录时以管理员权限启动，不弹提示，因此以管理员身份运行的应用在前台时热键照样可用。不想随 Windows 启动，在托盘菜单中取消「登录时启动」。
-- 更新：运行新版本的 `MixbarSetup.exe`，点「更新」，设置和布局不变。
-- 卸载：在「设置 → 应用」中卸载。勾选「同时删除设置和布局」时才删除 `%LOCALAPPDATA%\Mixbar`；保存的回放从不删除。
+Run `MixbarSetup.exe`, select **Install**, answer **Yes** when Windows asks for administrator permission, then select **Start Mixbar**. Mixbar has no main window, only an icon in the notification area at the right of the taskbar. To exit, right-click the icon and select **Exit**.
 
-不安装、直接运行 `mixbar.exe` 也可以，但它不以管理员权限运行，也不随 Windows 启动。
+- The files go to `%ProgramFiles%\Mixbar`; Mixbar appears in the Start menu and in Settings > Apps.
+- Once installed, Mixbar starts at sign-in with administrator rights and without a prompt, so its hotkeys work while an app that runs as administrator is in front. To keep it from starting with Windows, clear **Start at sign-in** in the tray icon's menu.
+- Update: run `MixbarSetup.exe` of the new version and select **Update**. Settings and layouts stay as they are.
+- Uninstall: in Settings > Apps. `%LOCALAPPDATA%\Mixbar` is removed only with **Also remove settings and layouts** selected; saved replays are never removed.
 
-## 构建
+`mixbar.exe` also runs without being installed, but then without administrator rights and without starting with Windows.
 
-需要 Visual Studio 2022 或更新版本的 C++ 生成工具（含 Windows SDK）和 CMake 3.25 以上，没有其他依赖。
+## Build
+
+Needs the C++ build tools of Visual Studio 2022 or later (with the Windows SDK) and CMake 3.25 or later, nothing else.
 
 ```
 cmake --preset x64
@@ -35,8 +37,8 @@ cmake --build build\x64 --config Release
 build\x64\bin\Release\mixbar_tests.exe
 ```
 
-生成 `build\x64\bin\Release\mixbar.exe` 和内含它的安装程序 `MixbarSetup.exe`；ARM64 用 `cmake --preset arm64`。参与开发见 [CONTRIBUTING.md](CONTRIBUTING.md)，各版本的变化见 [CHANGELOG.md](CHANGELOG.md)。
+This makes `build\x64\bin\Release\mixbar.exe` and the installer `MixbarSetup.exe` that contains it; for ARM64, `cmake --preset arm64`. To take part, see [CONTRIBUTING.md](CONTRIBUTING.md); what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-## 许可证
+## License
 
 [Mozilla Public License 2.0](LICENSE)

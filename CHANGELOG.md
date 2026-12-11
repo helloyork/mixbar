@@ -1,58 +1,59 @@
-# 更新日志
+# Changelog
 
-格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。只记使用者能察觉的变化；重构、测试、CI 不记。
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/). Only changes people can notice are here; refactoring, tests and CI are not.
 
-## 未发布
+## Unreleased
 
-尚未发布过，以下均为新增。
+Nothing has been released yet; everything below is new.
 
-### 轮盘
+### Wheel
 
-- 按住 Win+Shift+Z 呼出：I / J / K / L 或鼠标方向选择扇区，松开执行，Esc 取消。轮盘不抢焦点。按着热键时弹出 UAC 提示、锁屏或切到管理员窗口，轮盘自动收起，什么都不执行。
-- 中心显示当前输出设备和主音量，滚轮以 1% 为步长调节。轮盘打开时，音量或输出设备在别处改变，中心随之更新。已开启的扇区亮起。
-- 「输出设备」：松开切换到下一个；在扇区上滚动滚轮可以指定一个。
-- 「播放/暂停」：显示松开后播放还是暂停，以及正在播放的内容。默认控制系统当前的播放器，也可以指定一个。
-- 「Solo」：只保留前台应用的声音，其他应用全部静音，再选一次恢复。原本静音的应用仍然静音，Solo 期间新发声的应用也会静音。目标应用退出、Mixbar 退出或 Windows 注销时自动恢复；Mixbar 意外退出时，下次启动恢复。
-- 「静音应用」：静音前台应用，再选一次取消。已静音时扇区显示「取消静音」。
-- Win+Shift+M：不打开轮盘，直接静音前台应用，再按一次取消，提示与「静音应用」扇区相同。可以用 `settings.json` 的 `mute.hotkey` 更改；`none` 表示不使用，Win+Shift+M 仍由 Windows 处理（还原最小化的窗口）。托盘图标的提示中列出该热键。
-- 「隐藏挂件」：隐藏全部挂件，再选一次显示。隐藏时挂件完全停止，重启后仍然隐藏。尚无挂件时扇区显示「添加挂件」，打开「挂件」面板。
-- 「保存回放」：回放缓冲开启时，将最近 30 秒的声音保存为 WAV 文件，位于「音乐」中的 `Mixbar` 文件夹。未开启时不录制，扇区显示「未开启」，松开打开它的面板。
-- 「叠层」和「发声记录」：打开叠层，或者直接打开该面板。
-- 扇区可以用 `settings.json` 的 `wheel.sectors` 更改，另有「下一首」和「上一首」（`media.next`、`media.previous`）可选。
+- Hold Win+Shift+Z to bring it up: I / J / K / L or the direction of the mouse chooses a sector, letting go does it, Esc cancels. The wheel doesn't take the focus. If a UAC prompt comes up, the screen locks or an administrator window comes to the front while the hotkey is held, the wheel goes away and does nothing.
+- The centre shows the current output device and the master volume, and the scroll wheel changes the volume 1% at a time. If the volume or the output device changes elsewhere while the wheel is open, the centre follows. Sectors that are on are lit.
+- Output device: letting go switches to the next one; scrolling on the sector picks one.
+- Play/pause: shows whether letting go will play or pause, and what is playing. It controls the current player of Windows, or one that is chosen.
+- Solo: only the app in front is heard, every other app is muted; choosing it again undoes it. Apps that were muted stay muted, and apps that start playing during Solo are muted too. When the app heard exits, Mixbar exits or you sign out of Windows, everything is as it was; if Mixbar ends unexpectedly, the next start puts it back.
+- Mute app: mutes the app in front, and unmutes it the next time. While it is muted the sector says Unmute.
+- Win+Shift+M: mutes the app in front without the wheel, and unmutes it the next time, with the same notice as the Mute app sector. `mute.hotkey` in `settings.json` changes it; with `none` Win+Shift+M stays with Windows (which restores minimized windows with it). The tip of the tray icon lists this hotkey.
+- Hide widgets: hides all widgets, and shows them the next time. Hidden widgets stop completely, and stay hidden after a restart. While there are no widgets the sector says Add widget and opens the Widgets panel.
+- Save replay: while the replay buffer is on, saves the last 30 seconds of sound as a WAV file in the `Mixbar` folder in Music. While it is off nothing is recorded, the sector says Off, and letting go opens its panel.
+- Overlay and Sound history: open the overlay, or that panel directly.
+- `wheel.sectors` in `settings.json` changes the sectors; Next and Previous (`media.next`, `media.previous`) can be chosen as well.
 
-### 叠层和面板
+### Overlay and panels
 
-- Win+Shift+X、轮盘上的「叠层」或单击托盘图标打开叠层，再按一次、按 Esc 或点击空白处收起。收起后焦点回到原来的应用。热键可以用 `settings.json` 的 `overlay.hotkey` 更改，`none` 表示不使用热键。
-- 左侧的面板栏按用途排列，每个按钮带图标和名称。面板可以拖动、缩放、折叠，靠近屏幕边缘或其他面板时自动对齐。收起叠层后，打开的面板继续工作；打开的面板及其位置在重启后保留，不同大小的屏幕分别保存。
-- 影响整个面板的选项在标题栏上。只有图标的按钮、被截断的名称和精确数值有悬停提示。
-- 「应用音量」：调音台。主音量和每个应用各一条竖直推子，推子中显示电平。前台应用排在最前，正在发声的其次；鼠标在面板上时顺序不变。每条推子下方有静音和 Solo 按钮，可以直接开始、转移或结束 Solo。在推子上滚动滚轮以 1% 为步长调节；应用较多时横向滚动。
-- 「输出设备」：每个设备一块磁贴，点击切换，当前设备以强调色填充。磁贴右上角的按钮将设备从轮盘切换中排除或重新加入。通话使用另一个设备时，该设备带有电话图标。
-- 「媒体」：封面、曲名、播放、暂停、切换曲目和调整进度。在标题栏上可以指定播放器，轮盘上的媒体扇区随之改变。
-- 「发声记录」：最近 60 秒的时间轨道，每个应用一条，最近发声的在最上方并以强调色标出，可以直接静音。只在面板打开时记录，只记录响度和时间，不录制声音。
-- 「实时声源」：正在发声的应用按响度排列，横条的长度表示响度；持续 10 秒以上的以强调色标出并显示时长，可以直接静音。
-- 「回放缓冲」：保留最近一段声音并显示波形，按「保存最近 30 秒」写入 WAV 文件。录制时波形中线为强调色，无声时也是如此；无法录制时原因写在波形中间，按钮同时变灰。在标题栏上选择来源（系统音频或单个应用）。按钮下方一行只显示最近的结果：保存失败及原因；更换来源前的声音，至少一分钟内点击即可保存；或者最近保存的文件，点击在资源管理器中选中它。面板打开时持续录制，重启 Mixbar 后继续；关闭面板即停止，未保存的声音随即清除。文件夹可以用 `settings.json` 的 `replay.folder` 指定。
-- 「设置」：面板栏底部的齿轮打开。「叠层背景」可选「变暗」（默认）或「模糊」，立即生效，叠层显示时也是如此。模糊由 Windows 在叠层显示期间持续渲染，收起后即停止；未检测到独立显卡时，切换前先提示。也可以用 `settings.json` 的 `overlay.background`（`dim` 或 `blur`）指定。「回放缓冲时长」可选 15 秒、30 秒、1 分钟或 2 分钟，正在录制的回放缓冲立即改用新时长，已录下的声音保留；也可以用 `settings.json` 的 `replay.seconds`（5 到 300）指定。
+- Win+Shift+X, the Overlay sector or a click on the tray icon opens the overlay; pressing it again, Esc or a click on an empty spot puts it away. The focus then goes back to the app it came from. `overlay.hotkey` in `settings.json` changes the hotkey, and `none` means no hotkey.
+- The rail on the left has the panels in order of what they are for, each button with an icon and a name. Panels can be moved, resized and collapsed, and snap to the edges of the screen and to other panels. Open panels keep working after the overlay is put away; which panels are open, and where, is kept across restarts, separately for each size of screen.
+- Choices that affect a whole panel are on its title bar. Buttons with only an icon, names that are cut short and exact values have tips.
+- App volume: a mixer. A vertical fader for the master volume and one for each app, with the level shown in it. The app in front comes first, then those playing; while the pointer is on the panel the order stays. Under each fader are Mute and Solo, which start, move or end Solo. Scrolling on a fader changes it 1% at a time; with many apps the panel scrolls sideways.
+- Output devices: a tile for each device, a click switches to it, and the current one is filled with the accent color. The button at the top right of a tile leaves the device out of the wheel's switching or brings it back. When calls use another device, that one has a phone.
+- Media: the cover, the title, play, pause, changing tracks and moving through the track. The player can be chosen on the title bar, and the wheel's media sectors follow.
+- Sound history: the last 60 seconds as tracks, one for each app, the one heard last at the top and marked with the accent color, with a button to mute it. It records only while the panel is open, and only loudness and times, no sound.
+- Live sources: the apps playing now, the loudest first, the length of a bar showing how loud; those playing for more than 10 seconds are marked with the accent color and show for how long, with a button to mute them.
+- Replay buffer: keeps the last stretch of sound and shows its waveform; Save last 30 s writes a WAV file. While it records, the line through the waveform has the accent color, in silence too; when it can't record, the reason is in the middle of the waveform and the button is grey. The source (System audio or one app) is chosen on the title bar. The line under the button shows only the latest outcome: that saving failed, and why; the sound from before the source changed, which a click saves for at least a minute; or the file saved last, which a click selects in File Explorer. It records while the panel is open, after a restart of Mixbar too; closing the panel stops it, and what wasn't saved is gone. `replay.folder` in `settings.json` chooses the folder.
+- Settings: the gear at the bottom of the rail. Overlay background is Dim (the default) or Blur, at once, also while the overlay is shown. Windows draws the blur all the time the overlay is shown, and stops when it is put away; without a discrete GPU you are asked before it is chosen. `overlay.background` in `settings.json` (`dim` or `blur`) chooses it too. Replay buffer length is 15 seconds, 30 seconds, 1 minute or 2 minutes; a replay buffer that records goes on with the new length at once and keeps what it holds. `replay.seconds` in `settings.json` (5 to 300) chooses it too.
 
-### 挂件
+### Widgets
 
-- 波形：将正在播放的声音显示为波形，位于其他窗口之上，不影响鼠标操作，也不抢焦点。来源为系统音频或单个应用；样式为线条、填充或柱状；颜色、粗细、平滑和不透明度可以调节。无声时自动淡出。声音只用于显示，不保存。
-- 「挂件」面板：每个挂件一块磁贴，显示它自己的样式。点击「+」添加，点击磁贴打开设置，数量不限；标题栏上的开关显示或隐藏全部挂件。叠层打开时可以拖动挂件，拖动边缘改变大小。位置按显示器的组合分别保存。
-- 每个挂件可以设为「全屏时隐藏」或「录屏时隐藏」（截图中也不出现），默认关闭。
+- Waveform: what is playing, as a waveform above other windows, out of the way of the mouse and never taking the focus. The source is System audio or one app; the style is Line, Filled or Bars; the color, thickness, smoothing and opacity can be changed. It fades out in silence. The sound is only shown, never kept.
+- The Widgets panel: a tile for each widget, in its own style. Select + to add one and a tile to open its settings, as many as you like; the switch on the title bar shows or hides all widgets. While the overlay is open, widgets can be dragged, and their edges resize them. Where they are is kept for each arrangement of displays.
+- Each widget can be set to Hide in full screen or Hide from screen capture (screenshots don't show it either); both are off by default.
 
-### 安装
+### Installation
 
-- 安装程序 `MixbarSetup.exe`：一个文件，x64 和 ARM64 各一个。点「安装」，在管理员权限提示中选「是」即可；拒绝时窗口留下，并显示「需要管理员权限」。装在 `%ProgramFiles%\Mixbar`，开始菜单和「设置 → 应用」中出现 Mixbar，完成后点「启动 Mixbar」。
-- 安装后 Mixbar 以管理员权限运行，不弹提示：登录时自动启动，从开始菜单启动也一样。以管理员身份运行的应用在前台时，热键照样可用。
-- 「登录时启动」：在安装窗口或托盘菜单中更改，默认开启。
-- 更新：运行新版本的安装程序，点「更新」。正在运行的 Mixbar 退出后重新启动，设置、布局和「登录时启动」不变。
-- 卸载：在「设置 → 应用」中卸载，「设置」先弹出管理员权限提示，选「是」后在卸载窗口中点「卸载」，不留文件。勾选「同时删除设置和布局」才删除 `%LOCALAPPDATA%\Mixbar`，保存的回放从不删除。
-- `mixbar.exe` 带有和托盘相同的图标，开始菜单和「设置 → 应用」中显示它。
+- The installer `MixbarSetup.exe`: one file, one for x64 and one for ARM64. Select Install and answer Yes when Windows asks for administrator permission; if you don't, the window stays and says Administrator permission required. It installs to `%ProgramFiles%\Mixbar`, Mixbar appears in the Start menu and in Settings > Apps, and Start Mixbar starts it at the end.
+- Once installed, Mixbar runs with administrator rights and without a prompt: at sign-in, and when started from the Start menu too. Its hotkeys work while an app that runs as administrator is in front.
+- Start at sign-in: changed in the setup window or in the tray icon's menu; on by default.
+- Update: run the installer of the new version and select Update. A running Mixbar exits and starts again; settings, layouts and Start at sign-in stay as they are.
+- Uninstall: in Settings > Apps, which asks for administrator permission first; after Yes, select Uninstall in the setup window. No files are left behind. `%LOCALAPPDATA%\Mixbar` is removed only with Also remove settings and layouts selected, and saved replays are never removed.
+- `mixbar.exe` has the same icon as the tray, and the Start menu and Settings > Apps show it.
 
-### 其他
+### Other
 
-- 以 Mozilla Public License 2.0 开源。
-- Mixbar 已在运行时再次启动，不再弹出「Mixbar 已在运行」，什么都不出现。
-- 提示卡片：静音、Solo、切换输出设备、保存回放之后，屏幕底部以一行显示结果，随后自动消失。不抢焦点，也不影响鼠标操作。
-- Solo 在轮盘、「应用音量」和提示卡片中都以字母 S 表示，与调音台和音频软件一致；耳机图标只表示耳机设备。
-- 处理器被占满时，轮盘、叠层和提示仍然立即出现。
-- `settings.json` 有错误时仍能启动：错误之前的设置照常生效，并提示错误所在的行；扇区或热键无效时也有提示。改写该文件之前，有错误的或者运行期间被手动编辑过的版本另存为 `settings.json.bak`。磁盘空间不足或没有写入权限时，提示设置或布局保存失败。
+- Mixbar speaks English and Simplified Chinese: every word of the wheel, the overlay, the notices, the tray, the widgets and the installer. It follows the Windows display language (Chinese for Chinese of any kind, English otherwise); Language / 语言 in the Settings panel, or `language` in `settings.json` (`auto`, `en` or `zh-CN`), chooses another, at once. The installer follows the Windows display language.
+- Open source under the Mozilla Public License 2.0.
+- Starting Mixbar while it already runs shows nothing, no longer "Mixbar is already running".
+- Notices: after muting, Solo, switching the output device or saving a replay, a line at the bottom of the screen shows the outcome, then goes away. They never take the focus and are out of the way of the mouse.
+- Solo is the letter S on the wheel, in App volume and on notices, as on mixing desks and in audio software; the headphones icon stands only for headphones.
+- With the processor fully busy, the wheel, the overlay and the notices still come at once.
+- Mixbar starts with an error in `settings.json`: the settings before the error apply, and a notice says on which line it is; an invalid sector or hotkey gets a notice too. Before Mixbar writes the file, a version with an error, or one edited by hand while Mixbar ran, is kept as `settings.json.bak`. When the disk is full or there is no permission to write, a notice says that the settings or the layout couldn't be saved.

@@ -1,41 +1,41 @@
-# 轮盘和热键
+# The wheel and the hotkeys
 
-## 热键
+## Hotkeys
 
-| 热键 | 作用 |
+| Hotkey | What it does |
 | --- | --- |
-| 按住 Win+Shift+Z | 呼出轮盘。用鼠标指向一个扇区，或者按 I / J / K / L（上 / 左 / 下 / 右，相邻两个同时按为斜向），松开热键执行 |
-| 按住 Win+Shift+Z 并滚动滚轮 | 调节主音量，每格 1% |
-| Esc | 取消轮盘；收起叠层 |
-| Win+Shift+X | 打开或收起叠层，可以用 `settings.json` 的 `overlay.hotkey` 更改 |
-| Win+Shift+M | 静音前台应用，再按一次取消，不打开轮盘；与「静音应用」扇区相同。可以用 `settings.json` 的 `mute.hotkey` 更改 |
+| Hold Win+Shift+Z | Brings up the wheel. Point at a sector with the mouse, or press I / J / K / L (up / left / down / right; two neighbours together for a diagonal), then let go of the hotkey |
+| Hold Win+Shift+Z and scroll | Changes the master volume, 1% a notch |
+| Esc | Cancels the wheel; puts the overlay away |
+| Win+Shift+X | Opens or puts away the overlay; `overlay.hotkey` in `settings.json` changes it |
+| Win+Shift+M | Mutes the app in front, and unmutes it the next time, without the wheel; the same as the Mute app sector. `mute.hotkey` in `settings.json` changes it |
 
-未选择扇区时松开热键也是取消。轮盘的热键不能更改。
+Letting go of the hotkey with no sector chosen cancels too. The wheel's hotkey can't be changed.
 
-轮盘不抢焦点，前台应用照常运行。按着热键时弹出 UAC 提示、锁屏或切换到管理员窗口，轮盘自动收起，什么都不执行。
+The wheel doesn't take the focus: the app in front goes on as before. If a UAC prompt comes up, the screen locks or an administrator window comes to the front while the hotkey is held, the wheel goes away and does nothing.
 
-## 扇区
+## Sectors
 
-| 方向 | 扇区 | 松开热键时 |
+| Direction | Sector | When the hotkey is let go |
 | --- | --- | --- |
-| 上 | 输出设备 | 切换到下一个；在扇区上滚动滚轮可以指定一个 |
-| 右上 | 播放/暂停 | 控制当前的播放器，扇区上显示正在播放的内容 |
-| 右 | Solo | 只保留前台应用的声音，其他应用全部静音；再选一次恢复 |
-| 右下 | 静音应用 | 静音前台应用；再选一次取消 |
-| 下 | 隐藏挂件 | 隐藏全部挂件；再选一次显示。尚无挂件时为「添加挂件」 |
-| 左下 | 保存回放 | 将最近 30 秒保存为 WAV；回放缓冲未开启时打开它的面板 |
-| 左 | 叠层 | 打开或收起叠层 |
-| 左上 | 发声记录 | 打开「发声记录」面板 |
+| Up | Output device | Switches to the next one; scroll on the sector to pick one |
+| Up right | Play/pause | Controls the current player; the sector shows what is playing |
+| Right | Solo | Only the app in front is heard, every other app is muted; choose it again to undo |
+| Down right | Mute app | Mutes the app in front; choose it again to unmute |
+| Down | Hide widgets | Hides all widgets; choose it again to show them. Add widget while there are none |
+| Down left | Save replay | Saves the last 30 seconds as WAV; opens the replay buffer's panel while it is off |
+| Left | Overlay | Opens or puts away the overlay |
+| Up left | Sound history | Opens the Sound history panel |
 
-轮盘中心显示当前的输出设备和主音量，已开启的扇区亮起。扇区可以用 `settings.json` 的 `wheel.sectors` 更换，另有「下一首」和「上一首」可选，见[设置文件](settings.md)。
+The centre of the wheel shows the current output device and the master volume; sectors that are on are lit. `wheel.sectors` in `settings.json` changes the sectors, with Next and Previous to choose from as well; see [the settings file](settings.md).
 
 ## Solo
 
-Solo 开启时，原本静音的应用仍然静音，期间新发声的应用也会静音。Solo 的应用退出、Mixbar 退出或 Windows 注销时自动恢复；Mixbar 意外退出时，下次启动恢复。
+While Solo is on, apps that were muted stay muted, and apps that start playing are muted too. When the app heard exits, Mixbar exits or you sign out of Windows, everything is as it was again; if Mixbar ends unexpectedly, the next start puts it back.
 
-「应用音量」面板上每条推子下方也有 Solo 按钮，可以直接开始、转移或结束 Solo。
+Each fader in the App volume panel has a Solo button too, which starts, moves or ends Solo.
 
-## 已知限制
+## Known limitations
 
-- 没有安装、或者不是安装它的用户时，以管理员身份运行的应用在前台，热键不起作用。这是 Windows 的限制，安装后的计划任务正是为此。
-- Mixbar 不拦截鼠标。在游戏中按住热键移动鼠标或滚动滚轮，游戏也会收到。
+- Without the installation, or for another user than the one who installed it, the hotkeys don't work while an app that runs as administrator is in front. That is how Windows works, and what the scheduled task of the installation is for.
+- Mixbar doesn't take the mouse. In a game, moving the mouse or scrolling while the hotkey is held reaches the game as well.
